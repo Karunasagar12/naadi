@@ -1,0 +1,21 @@
+services:
+  naadi:
+    build: .
+    image: naadi:latest
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      # Every variable is optional. With none set, Naadi runs fully on buttons
+      # and the phone's own voice; add the keys in .env to switch on speech.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      CONSOLE_PIN: ${CONSOLE_PIN:-}
+      COOKIE_SECRET: ${COOKIE_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      RETENTION_HOURS: ${RETENTION_HOURS:-24}
+    volumes:
+      - naadi-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  naadi-data:

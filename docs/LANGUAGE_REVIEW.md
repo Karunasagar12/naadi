@@ -1,0 +1,28 @@
+# Language review
+
+Naadi's spoken lines live in `packages/core/src/lines.ts`: 20 lines per language, written for each language rather than translated at run time. The words Naadi listens for live in `packages/core/src/intents.ts`, with tests in `packages/core/test/intents.test.ts`.
+
+## How a line is checked
+
+For each language, a native speaker reads every line aloud, as if to a frightened relative on the floor next to them, and checks:
+
+1. **Meaning.** It says the same thing as the English line. Nothing medical is added or softened.
+2. **Register.** Plain spoken language a family uses at home, not textbook or government wording. Respectful forms where the language has them.
+3. **Speed.** It can be understood in one hearing. Long lines are split.
+4. **Numbers and terms.** "108" and "CPR" are said the way people say them in that language.
+5. **Listening.** The common ways of saying yes, no, not sure, "not breathing", "my arms hurt" and "ambulance is here", including mixed speech such as Hinglish and Tanglish, are in `intents.ts`, and a test case exists for each.
+
+## Status
+
+| Language | Lines | Listening words | Native read-through |
+|---|---|---|---|
+| English | Written | Tested | Done |
+| Hindi | Written | Tested | Pending |
+| Tamil | Written | Tested | Pending |
+| Telugu | Written | Tested | Pending |
+| Kannada | Written | Tested | Not yet |
+| Malayalam | Written | Tested | Not yet |
+| Bengali | Written | Tested | Not yet |
+| Marathi | Written | Tested | Not yet |
+
+Update this table when a read-through is done, with the reviewer's initials and date.
