@@ -37,7 +37,7 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | Variable | Used for | Without it |
 |---|---|---|
 | `SARVAM_API_KEY` | Live speech recognition (Sarvam `saaras:v4` streaming), Indian-language voice (`bulbul:v3`), and translation of the family's words into English for the console (`mayura:v1`) | Buttons instead of listening, the device's own voice, no English line in the console |
-| `ELEVENLABS_API_KEY` | English voice when generating voice packs | English uses Sarvam or the device voice |
+| `ELEVENLABS_API_KEY` | English voice when generating voice packs (`npm run voices`) | English packs use Sarvam |
 | `CONSOLE_PIN` | PIN for the 108 console | Demo PIN `108108`, shown on the login screen |
 | `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
 | `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
@@ -98,7 +98,10 @@ npm run dev:web           # app on :5173, proxies /api to :8080
 npm test                  # core and server tests
 npm run typecheck
 npm run build && npm start
+npm run voices            # regenerate the recorded voice packs (needs SARVAM_API_KEY; ELEVENLABS_API_KEY for English)
 ```
+
+The recorded voices in `apps/web/public/audio` ship with the repo, so the coach speaks in a natural voice even when the server has no keys. A language is used only when all its lines are recorded; otherwise the device voice reads that language.
 
 ## Stack
 
