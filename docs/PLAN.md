@@ -154,10 +154,10 @@ Beat timing is local (WebAudio lookahead scheduler, 25 ms tick, 100 ms horizon).
 
 | When | What | Your part |
 |---|---|---|
-| Thu 27, night | Repo + Docker skeleton that starts with `docker compose up`; CoachMachine, intents, BeatClock with tests; rescuer flow with buttons; console skeleton | Sleep |
-| Fri 28 | Paste keys in the morning. Coach lines in 8 languages + audio packs; Sarvam listening, language lock, commands; translation; handover + QR; practice mode; offline | Evening: try it on your phone, check the Tamil and Hindi lines |
-| Sat 29 | Design pass, code review (/review), QA in a real browser on every language and failure path (/qa), fixes; public HTTPS link; README | Try the public link; pick the video take location |
-| Sun 30 | Deck written from the code, video script and shot list by 12 PM; you record (2-3 takes + a buttons-only backup); final checks | Record video, upload to YouTube, submit by 9 PM (3 h buffer) |
+| Fri 27, night | Repo + Docker skeleton that starts with `docker compose up`; CoachMachine, intents, BeatClock with tests; rescuer flow with buttons; console skeleton | Sleep |
+| Sat 28 | Paste keys in the morning. Coach lines in 8 languages + audio packs; Sarvam listening, language lock, commands; translation; handover + QR; practice mode; offline | Evening: try it on your phone, check the Tamil and Hindi lines |
+| Sun 29 | Design pass, code review (/review), QA in a real browser on every language and failure path (/qa), fixes; public HTTPS link; README; deck draft from the code; video script and shot list | Try the public link; record the video (2-3 takes + a buttons-only backup) |
+| Mon 30 | Buffer and polish: fixes from your testing, final QA on the public link, deck final, re-record if needed | Upload the video to YouTube, submit by 6 PM IST (6 h buffer before 11:59 PM) |
 
 ## 5. Open questions for the user
 1. The organisers' Docker Compose template link (we match its layout before the first feature commit).
