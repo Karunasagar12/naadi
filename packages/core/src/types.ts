@@ -1,0 +1,105 @@
+export const LANGS = ['hi', 'en', 'ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const;
+export type Lang = (typeof LANGS)[number];
+
+export interface LangMeta {
+  code: Lang;
+  /** Name in English, for the 108 console. */
+  name: string;
+  /** Name in its own script, for the language grid. */
+  native: string;
+  /** BCP-47 code Sarvam and the browser use. */
+  bcp47: string;
+  /** Fully checked by a native speaker before the demo. */
+  hero: boolean;
+}
+
+export const LANG_META: Record<Lang, LangMeta> = {
+  hi: { code: 'hi', name: 'Hindi', native: 'हिन्दी', bcp47: 'hi-IN', hero: true },
+  en: { code: 'en', name: 'English', native: 'English', bcp47: 'en-IN', hero: true },
+  ta: { code: 'ta', name: 'Tamil', native: 'தமிழ்', bcp47: 'ta-IN', hero: true },
+  te: { code: 'te', name: 'Telugu', native: 'తెలుగు', bcp47: 'te-IN', hero: true },
+  kn: { code: 'kn', name: 'Kannada', native: 'ಕನ್ನಡ', bcp47: 'kn-IN', hero: false },
+  ml: { code: 'ml', name: 'Malayalam', native: 'മലയാളം', bcp47: 'ml-IN', hero: false },
+  bn: { code: 'bn', name: 'Bengali', native: 'বাংলা', bcp47: 'bn-IN', hero: false },
+  mr: { code: 'mr', name: 'Marathi', native: 'मराठी', bcp47: 'mr-IN', hero: false },
+};
+
+export function isLang(x: unknown): x is Lang {
+  return typeof x === 'string' && (LANGS as readonly string[]).includes(x);
+}
+
+/** Map a BCP-47 code such as "ta-IN" (from Sarvam or the browser) to our Lang. */
+export function langFromBcp47(code: string | null | undefined): Lang | null {
+  if (!code) return null;
+  const base = code.toLowerCase().split(/[-_]/)[0];
+  if (base === 'od' || base === 'or') return null;
+  return isLang(base) ? base : null;
+}
+
+export type Mode = 'live' | 'practice';
+
+export type Intent =
+  | 'YES'
+  | 'NO'
+  | 'UNSURE'
+  | 'NOT_BREATHING'
+  | 'BREATHING'
+  | 'TIRED'
+  | 'AMBULANCE'
+  | 'REPEAT';
+
+export const INTENTS: Intent[] = [
+  'YES',
+  'NO',
+  'UNSURE',
+  'NOT_BREATHING',
+  'BREATHING',
+  'TIRED',
+  'AMBULANCE',
+  'REPEAT',
+];
+
+export type LineId =
+  | 'GREETING'
+  | 'ASK_RESPONSIVE'
+  | 'ASK_BREATHING'
+  | 'ALERT'
+  | 'ALERT_PRACTICE'
+  | 'POSITION'
+  | 'START'
+  | 'ENCOURAGE_1'
+  | 'ENCOURAGE_2'
+  | 'ENCOURAGE_3'
+  | 'SWITCH'
+  | 'TIRED'
+  | 'CONFIRM_BREATHING'
+  | 'CONFIRM_AMBULANCE'
+  | 'KEEP_GOING'
+  | 'RECOVERY'
+  | 'CONSCIOUS'
+  | 'RESTART'
+  | 'HANDOVER'
+  | 'NO_VOICE';
+
+export const LINE_IDS: LineId[] = [
+  'GREETING',
+  'ASK_RESPONSIVE',
+  'ASK_BREATHING',
+  'ALERT',
+  'ALERT_PRACTICE',
+  'POSITION',
+  'START',
+  'ENCOURAGE_1',
+  'ENCOURAGE_2',
+  'ENCOURAGE_3',
+  'SWITCH',
+  'TIRED',
+  'CONFIRM_BREATHING',
+  'CONFIRM_AMBULANCE',
+  'KEEP_GOING',
+  'RECOVERY',
+  'CONSCIOUS',
+  'RESTART',
+  'HANDOVER',
+  'NO_VOICE',
+];

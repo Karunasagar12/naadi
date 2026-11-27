@@ -1,0 +1,16 @@
+{
+  "name": "naadi",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Naadi: a hands-free, multilingual CPR coach for families, with a live 108 console and paramedic handover.",
+  "workspaces": ["packages/core", "apps/server", "apps/web"],
+  "scripts": {
+    "build": "npm run build -w apps/web && npm run build -w apps/server",
+    "test": "npm run test -w packages/core && npm run test -w apps/server",
+    "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "start": "node apps/server/dist/server.js"
+  },
+  "engines": { "node": ">=22" }
+}
