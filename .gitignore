@@ -5,4 +5,4 @@ node_modules/
 dist/
 .gstack/
 *.log
-data/*.db
+data/

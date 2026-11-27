@@ -1,0 +1,325 @@
+import {
+  LINE_IDS,
+  buildHandover,
+  initialState,
+  step,
+  ui,
+  type CoachEvent,
+  type CoachState,
+  type Effect,
+  type HandoverEvent,
+  type HandoverSummary,
+  type Intent,
+  type Lang,
+  type LineId,
+  type Mode,
+  type TimerId,
+} from '@naadi/core';
+import type { AudioEngine } from './audio';
+import { IncidentSync, fetchHandoverAudio, serverConfig, type IncidentHandle } from './api';
+import { SttClient, type Heard, type SttStatus } from './stt';
+
+export interface Caption {
+  lang: Lang;
+  line: LineId;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface View {
+  state: CoachState;
+  caption: Caption | null;
+  heard: { text: string; at: number; matched: boolean } | null;
+  partial: string | null;
+  langGrid: boolean;
+  stt: SttStatus;
+  voiceOk: boolean;
+  online: boolean;
+  alertAt: number | null;
+  handover: HandoverSummary | null;
+  incident: IncidentHandle | null;
+  located: boolean;
+}
+
+const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
+  YES: 'yes',
+  NO: 'no',
+  UNSURE: 'notSure',
+  NOT_BREATHING: 'notBreathing',
+  BREATHING: 'breathing',
+  TIRED: 'tired',
+  AMBULANCE: 'ambulance',
+  REPEAT: 'repeat',
+};
+
+/**
+ * Runs one coaching session: feeds events to the pure state machine and carries out its
+ * effects with real audio, timers, the microphone, location and the network.
+ * Nothing here can stop the beat on its own; only the machine decides that.
+ */
+export class CoachRuntime {
+  private s: CoachState;
+  private view: View;
+  private listeners = new Set<() => void>();
+  private timers = new Map<TimerId, number>();
+  private speechGen = 0;
+  private records: HandoverEvent[] = [];
+  private sync: IncidentSync;
+  private stt: SttClient | null = null;
+  private wakeLock: { release: () => Promise<void> } | null = null;
+  private disposed = false;
+
+  constructor(
+    readonly mode: Mode,
+    private readonly startLang: Lang | null,
+    private readonly audio: AudioEngine,
+  ) {
+    const lang = startLang;
+    this.s = initialState(lang ?? 'en');
+    this.sync = new IncidentSync(mode, lang);
+    this.view = {
+      state: this.s,
+      caption: null,
+      heard: null,
+      partial: null,
+      langGrid: false,
+      stt: 'off',
+      voiceOk: true,
+      online: true,
+      alertAt: null,
+      handover: null,
+      incident: null,
+      located: false,
+    };
+    this.sync.onChange(() => this.patch({ online: this.sync.online, incident: this.sync.handle }));
+    if (lang) audio.preload(lang, LINE_IDS);
+  }
+
+  // ---------- subscription for React ----------
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  snapshot = () => this.view;
+
+  private patch(p: Partial<View>) {
+    this.view = { ...this.view, ...p };
+    for (const l of this.listeners) l();
+  }
+
+  // ---------- lifecycle ----------
+
+  async start() {
+    void this.keepAwake();
+    document.addEventListener('visibilitychange', this.onVisible);
+    this.dispatch({ type: 'START', mode: this.mode, lang: this.startLang, now: Date.now() });
+    const handle = await this.sync.start();
+    const cfg = await serverConfig();
+    if (this.disposed) return;
+    if (handle && cfg.stt && typeof navigator.mediaDevices?.getUserMedia === 'function' && 'audioWorklet' in this.audio.ctx) {
+      this.stt = new SttClient(this.audio, handle, this.s.langLocked ? this.s.lang : null, {
+        onStatus: (stt) => this.patch({ stt }),
+        onFinal: (h) => this.onHeard(h),
+        onPartial: (text) => this.patch({ partial: text }),
+        onSpeech: (talking) => this.onTalking(talking),
+      });
+      void this.stt.start();
+    } else {
+      this.patch({ stt: cfg.stt ? 'error' : 'unavailable' });
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+    this.audio.stopBeat();
+    this.audio.cancelSpeech();
+    this.stt?.stop();
+    void this.wakeLock?.release().catch(() => undefined);
+    document.removeEventListener('visibilitychange', this.onVisible);
+    this.sync.dispose();
+  }
+
+  end() {
+    this.sync.push({ kind: 'ended' });
+    this.dispose();
+  }
+
+  private onVisible = () => {
+    if (document.visibilityState === 'visible') void this.keepAwake();
+  };
+
+  private async keepAwake() {
+    try {
+      const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+      if (wl) this.wakeLock = await wl.request('screen');
+    } catch {
+      /* not supported or denied: the coach still works */
+    }
+  }
+
+  // ---------- input ----------
+
+  /** A button press: the same as saying it, and logged in the family's words. */
+  tap(intent: Intent) {
+    const lang = this.s.lang;
+    this.sync.push({ kind: 'utterance', text: ui(lang, BUTTON_LABEL[intent]), lang, source: 'button', intent });
+    this.dispatch({ type: 'INTENT', intent, source: 'button', now: Date.now() });
+  }
+
+  ready() {
+    this.dispatch({ type: 'READY', now: Date.now() });
+  }
+
+  chooseLang(lang: Lang) {
+    this.audio.preload(lang, LINE_IDS);
+    this.stt?.setLang(lang);
+    this.sync.push({ kind: 'lang', lang });
+    this.dispatch({ type: 'LANG', lang, now: Date.now() });
+  }
+
+  private onHeard(h: Heard) {
+    this.patch({ heard: { text: h.text, at: Date.now(), matched: h.intent != null }, partial: null });
+    const now = Date.now();
+    // First words also tell us the language, unless the family already picked one.
+    if (h.lang && !this.s.langLocked && (h.confidence == null || h.confidence >= 0.5)) {
+      this.audio.preload(h.lang, LINE_IDS);
+      this.stt?.setLang(h.lang);
+      this.sync.push({ kind: 'lang', lang: h.lang });
+      if (h.intent) {
+        // Switch language silently, then act on what they said.
+        this.s = { ...this.s, lang: h.lang, langLocked: true };
+      } else {
+        this.dispatch({ type: 'LANG', lang: h.lang, now });
+        return;
+      }
+    }
+    if (h.intent) this.dispatch({ type: 'INTENT', intent: h.intent, source: 'voice', now });
+  }
+
+  /** While someone is talking, don't let the "no answer" timer fire under them. */
+  private onTalking(talking: boolean) {
+    if (talking && this.timers.has('answer')) {
+      this.clearTimer('answer');
+      this.setTimer('answer', 6000);
+    }
+  }
+
+  // ---------- the machine ----------
+
+  dispatch(e: CoachEvent) {
+    if (this.disposed) return;
+    const before = this.s;
+    const { state, effects } = step(before, e);
+    this.s = state;
+    if (state.phase !== before.phase) {
+      // New state, new words: drop anything still queued from the last one.
+      this.speechGen++;
+      this.audio.cancelSpeech();
+      this.sync.push({ kind: 'phase', phase: state.phase });
+    }
+    this.patch({ state });
+    for (const fx of effects) this.run(fx);
+  }
+
+  private run(fx: Effect) {
+    switch (fx.type) {
+      case 'say':
+        void this.speak(fx.lang, fx.line);
+        break;
+      case 'ask': {
+        const gen = this.speechGen;
+        void this.speak(fx.lang, fx.line).then(() => {
+          if (gen === this.speechGen) this.setTimer('answer', fx.timeoutMs);
+        });
+        break;
+      }
+      case 'timer':
+        if (fx.afterSpeech) {
+          const gen = this.speechGen;
+          void this.audio.idle().then(() => {
+            if (gen === this.speechGen) this.setTimer(fx.id, fx.ms);
+          });
+        } else this.setTimer(fx.id, fx.ms);
+        break;
+      case 'clearTimer':
+        this.clearTimer(fx.id);
+        break;
+      case 'beat':
+        if (fx.on) this.audio.startBeat();
+        else this.audio.stopBeat();
+        break;
+      case 'alert':
+        this.patch({ alertAt: Date.now() });
+        this.locate();
+        break;
+      case 'langGrid':
+        this.patch({ langGrid: fx.show });
+        break;
+      case 'record':
+        this.records.push({ at: Date.now(), kind: fx.kind, detail: fx.detail });
+        this.sync.push({ kind: 'record', record: fx.kind, detail: fx.detail });
+        break;
+      case 'handover': {
+        const summary = buildHandover(this.s, Date.now(), this.records);
+        this.patch({ handover: summary });
+        this.sync.push({ kind: 'handover', lines: summary.lines });
+        break;
+      }
+    }
+  }
+
+  private speak(lang: Lang, line: LineId) {
+    return this.audio.say(lang, line, (durationMs) => {
+      this.patch({ caption: { lang, line, startedAt: performance.now(), durationMs }, voiceOk: this.audio.voiceOk });
+    });
+  }
+
+  /** Read the handover aloud in English for the crew, with the server voice when there is one. */
+  readHandover() {
+    const h = this.view.handover;
+    if (!h) return;
+    const handle = this.sync.handle;
+    void this.audio.sayText(h.spoken, 'en', handle ? () => fetchHandoverAudio(handle, h.spoken, 'en') : undefined);
+  }
+
+  private setTimer(id: TimerId, ms: number) {
+    this.clearTimer(id);
+    this.timers.set(
+      id,
+      window.setTimeout(() => {
+        this.timers.delete(id);
+        this.dispatch({ type: 'TIMER', id, now: Date.now() });
+      }, ms),
+    );
+  }
+
+  private clearTimer(id: TimerId) {
+    const t = this.timers.get(id);
+    if (t != null) clearTimeout(t);
+    this.timers.delete(id);
+  }
+
+  private locate() {
+    if (!('geolocation' in navigator)) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        this.sync.push({
+          kind: 'location',
+          lat: Math.round(p.coords.latitude * 1e5) / 1e5,
+          lng: Math.round(p.coords.longitude * 1e5) / 1e5,
+          accuracy: p.coords.accuracy != null ? Math.round(p.coords.accuracy) : null,
+        });
+        this.patch({ located: true });
+      },
+      () => this.patch({ located: false }),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    );
+  }
+
+  get beatPhase() {
+    return this.audio.beatPhase();
+  }
+}

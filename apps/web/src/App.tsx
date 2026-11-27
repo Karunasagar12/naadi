@@ -1,0 +1,27 @@
+import { lazy, Suspense } from 'react';
+import { useLocation } from './lib/router';
+import { Home } from './screens/Home';
+import { Coach } from './screens/Coach';
+
+const Console = lazy(() => import('./screens/Console'));
+const Report = lazy(() => import('./screens/Report'));
+
+export function App() {
+  const url = useLocation();
+  const path = url.pathname;
+  if (path === '/coach') return <Coach key={url.search} params={url.searchParams} />;
+  if (path === '/console')
+    return (
+      <Suspense fallback={null}>
+        <Console />
+      </Suspense>
+    );
+  const r = path.match(/^\/r\/([\w-]{20,64})$/);
+  if (r)
+    return (
+      <Suspense fallback={null}>
+        <Report token={r[1]!} />
+      </Suspense>
+    );
+  return <Home />;
+}
