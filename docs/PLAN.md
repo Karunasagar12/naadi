@@ -155,8 +155,8 @@ Beat timing is local (WebAudio lookahead scheduler, 25 ms tick, 100 ms horizon).
 | When | What | Your part |
 |---|---|---|
 | Fri 27, night | Repo + Docker skeleton that starts with `docker compose up`; CoachMachine, intents, BeatClock with tests; rescuer flow with buttons; console skeleton | Sleep |
-| Sat 28 | Paste keys in the morning. Coach lines in 8 languages + audio packs; Sarvam listening, language lock, commands; translation; handover + QR; practice mode; offline | Evening: try it on your phone, check the Tamil and Hindi lines |
-| Sun 29 | Design pass, code review (/review), QA in a real browser on every language and failure path (/qa), fixes; public HTTPS link; README; deck draft from the code; video script and shot list | Try the public link; record the video (2-3 takes + a buttons-only backup) |
+| Sat 28 | Paste keys in the morning. Coach lines in 8 languages + audio packs; Sarvam listening, language lock, commands; translation; handover + QR; practice mode; offline; first public HTTPS deploy (QA runs against it) | Evening: try it on your phone, check the Tamil and Hindi lines |
+| Sun 29 | Design pass, code review (/review), QA in a real browser on every language and failure path (/qa against the public link), fixes; README; deck draft from the code; video script and shot list | Try the public link; record the video (2-3 takes + a buttons-only backup) |
 | Mon 30 | Buffer and polish: fixes from your testing, final QA on the public link, deck final, re-record if needed | Upload the video to YouTube, submit by 6 PM IST (6 h buffer before 11:59 PM) |
 
 ## 5. Open questions for the user
@@ -172,3 +172,6 @@ Beat timing is local (WebAudio lookahead scheduler, 25 ms tick, 100 ms horizon).
 - /plan-design-review: DONE without generated mockups (no image model on this machine); screens, states and visual tokens specified
 - /plan-eng-review: DONE, one-container architecture, state machine with tested stop invariant, error map, test plan
 - Mode note: run non-interactively; every auto-decision is listed above for the user's approval.
+
+## QA browser note (27 Nov)
+gstack's own Chromium can't be installed in this cloud computer: browser downloads are switched off here (PLAYWRIGHT_DOWNLOAD_HOST points nowhere, /opt/pw-browsers is empty). We do not work around that. /qa and /design-review run through this session's cloud browser instead, which can only open public https addresses, so the first public deploy moves to Saturday. Unit, server and logic tests run with vitest and need no browser.
