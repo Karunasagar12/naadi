@@ -1,6 +1,6 @@
 # Naadi build plan (locked after gstack reviews)
 
-Status: AWAITING USER GO (Karunasagar)
+Status: APPROVED, building (user delegated the final calls on 27 Nov)
 Inputs: docs/designs/naadi.md (office hours), Round 2 rules, Round 1 pitch.
 Reviews run: office hours, CEO review (scope expansion), design review, engineering review. Decisions below were auto-decided against gstack's 6 principles; anything marked TASTE is the user's call at approval.
 
@@ -25,10 +25,10 @@ A better CPR app is 1x. The 10x version is "a 108 dispatcher's voice in every ho
 | 5 | Offline-capable PWA + screen wake lock + visual pulse | S | ACCEPTED | Bad signal and a sleeping screen are real failure modes in a home emergency. |
 | 6 | Listening fallback chain: Sarvam streaming, then the browser's own speech recognition, then big buttons | M | ACCEPTED | No single point of failure in the one channel that matters. |
 | 7 | Public HTTPS link | S | ACCEPTED, needs user | A phone mic needs HTTPS. Host account is the user's choice. |
-| 8 | Real SMS to family | S | TASTE (see open questions) | Needs an SMS provider account. Default: alert shown in the console + one-tap WhatsApp/SMS share with location, no account needed. |
+| 8 | Real SMS to family | S | SETTLED: console + share link | Needs an SMS provider account. Default: alert shown in the console + one-tap WhatsApp/SMS share with location, no account needed. |
 | 9 | Camera-based compression-rate feedback | L | SKIPPED, roadmap slide | Angle and lighting make it unreliable in 3 days; a misfire on video costs credibility. |
 | 10 | Call-a-number telephone CPR (ElevenLabs phone agent) | XL | DEFERRED, roadmap slide | Telephony accounts and a beat over agent latency are unproven. |
-| 11 | Languages | M | TASTE | Recommended: 8 shipped (Hindi, English, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi; Hinglish/Tanglish understood), 4 hero languages fully QA'd and native-checked (Hindi, Tamil, Telugu, English). Alternative: ship only the 4. |
+| 11 | Languages | M | SETTLED: 8 shipped, 4 fully checked | Recommended: 8 shipped (Hindi, English, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi; Hinglish/Tanglish understood), 4 hero languages fully QA'd and native-checked (Hindi, Tamil, Telugu, English). Alternative: ship only the 4. |
 
 ### Positioning (for the deck, only what the code does)
 - "The one time you can't hold a phone is the time you need it most."
