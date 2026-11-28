@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGS, LINE_IDS, line, type Lang, type LineId } from '@naadi/core';
 import { speak } from './sarvam.js';
@@ -176,6 +176,17 @@ export class VoiceCache {
       const lang = key.split('/')[0]!;
       const row = (out[lang] ??= { mp3: 0, wav: 0 });
       row[audio.type === 'audio/mpeg' ? 'mp3' : 'wav']++;
+    }
+    return out;
+  }
+
+  /** Lines saved on disk per language, which is what survives a restart when the data folder is a volume. */
+  diskStats(): Record<string, number> {
+    const out: Record<string, number> = {};
+    try {
+      for (const lang of readdirSync(this.dir)) out[lang] = readdirSync(path.join(this.dir, lang)).filter((f) => f.endsWith('.mp3') || f.endsWith('.wav')).length;
+    } catch {
+      /* no voice folder yet */
     }
     return out;
   }

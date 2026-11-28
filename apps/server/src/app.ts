@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
@@ -150,6 +150,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       });
   };
 
+  /** Whether the data folder takes writes (a Railway volume mounted for root, with the app not root, doesn't). */
+  const dataWritable = () => {
+    const probe = path.join(config.dataDir, '.write-probe');
+    try {
+      writeFileSync(probe, String(Date.now()));
+      rmSync(probe, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   // ---------- public API ----------
 
   app.get('/api/health', async () => ({
@@ -159,6 +171,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     voiceEngine: config.elevenKey ? 'elevenlabs' : config.sarvamKey ? 'sarvam' : null,
     translate: Boolean(translate),
     voiceCache: voices ? voices.stats() : null,
+    voiceDisk: voices ? voices.diskStats() : null,
+    dataWritable: dataWritable(),
     upstreamErrors: { ...sarvamErrors, ...Object.fromEntries(Object.entries(elevenErrors).map(([k, v]) => [`elevenlabs/${k}`, v])) },
   }));
 
