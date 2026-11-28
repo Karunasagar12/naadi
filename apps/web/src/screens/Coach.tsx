@@ -330,11 +330,11 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       {h && (
         <div className="stat-row">
           <div className="stat hot">
-            <span className="k">CPR time</span>
+            <span className="k">CPR guidance</span>
             <span className="v">{mmss(h.cprMs)}</span>
           </div>
           <div className="stat">
-            <span className="k">Start to first push</span>
+            <span className="k">Start to CPR guidance</span>
             <span className="v">{h.collapseToCprSec != null ? mmss(h.collapseToCprSec * 1000) : '–'}</span>
           </div>
         </div>

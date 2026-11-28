@@ -75,11 +75,11 @@ export default function Report({ token }: { token: string }) {
           <div className="kpis">
             <div className={`kpi ${t.running ? 'hot' : ''}`}>
               <div className="v">{mmss(t.cprMs)}</div>
-              <div className="k">CPR time{t.running ? ' · running' : ''}</div>
+              <div className="k">CPR guidance{t.running ? ' · running' : ''}</div>
             </div>
             <div className="kpi">
               <div className="v">{t.toFirstPushMs != null ? mmss(t.toFirstPushMs) : '–'}</div>
-              <div className="k">Start to first push</div>
+              <div className="k">Start to CPR guidance</div>
             </div>
             <div className="kpi">
               <div className="v">{t.switches}</div>
