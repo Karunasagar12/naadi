@@ -377,7 +377,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   if (voices && deps.warmVoices) {
     app.addHook('onReady', async () => {
-      void voices.warm(undefined, warmStop.signal).then((failed) => app.log.info({ failed }, 'voices ready'));
+      // Hero languages up front; the other four are spoken the first time someone needs them.
+      void voices.warm(['hi', 'en', 'ta', 'te'], warmStop.signal).then((failed) => app.log.info({ failed }, 'voices ready'));
     });
   }
 
