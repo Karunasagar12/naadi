@@ -435,6 +435,7 @@ export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
 /** Makes every spoken line for every language ahead of time, so no rescue waits on a voice. */
 function WarmVoices() {
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const count = async () => {
     const h = (await (await fetch('/api/health')).json()) as { voiceDisk?: Record<string, number> };
     return Object.values(h.voiceDisk ?? {}).reduce((a, b) => a + b, 0);
@@ -443,6 +444,7 @@ function WarmVoices() {
     const r = await fetch('/api/console/voices/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ langs: LANGS }) });
     if (r.status !== 202 && r.status !== 409) return setMsg(r.status === 503 ? 'Voice is off' : 'Could not start');
     setMsg('Preparing…');
+    setBusy(true);
     const all = LINE_IDS.length * LANGS.length;
     let last = -1;
     let still = 0;
@@ -455,9 +457,10 @@ function WarmVoices() {
       if (still >= 6) break; // nothing new for 30 s: stopped or out of credit
       last = n;
     }
+    setBusy(false);
   };
   return (
-    <button className="chip" disabled={msg != null && !msg.startsWith(String(LINE_IDS.length * LANGS.length))} onClick={() => void go()} title="Make every spoken line ahead of time">
+    <button className="chip" disabled={busy} onClick={() => void go()} title="Make every spoken line ahead of time">
       {msg ?? 'Prepare voices'}
     </button>
   );
