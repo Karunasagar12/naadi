@@ -153,7 +153,7 @@ const PHRASES: Record<Lang, Phrases> = {
       'oopiri aagi',
       'swasa ledu',
     ],
-    AMBULANCE: ['అంబులెన్స్', 'డాక్టర్ వచ్చ'],
+    AMBULANCE: ['అంబులెన్స్', 'ఆంబులెన్స్', 'యాంబులెన్స్', 'డాక్టర్ వచ్చ'],
     UNSURE: ['తెలియదు', 'తెలీదు', 'తెలియట్లేదు', 'చెప్పలేను', 'teliyadu', 'teliyadhu', 'teledu'],
     BREATHING: [
       'ఊపిరి తీసుకుంటున్నారు',

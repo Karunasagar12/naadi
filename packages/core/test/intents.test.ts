@@ -43,6 +43,8 @@ const cases: Array<[Lang, string, Intent]> = [
   ['te', 'అవును', 'YES'],
   ['te', 'లేదు', 'NO'],
   ['te', 'అంబులెన్స్ వచ్చింది', 'AMBULANCE'],
+  // How ElevenLabs Scribe spelled it on the live voice test, 28 Nov.
+  ['te', 'ఆంబులెన్స్ వచ్చింది', 'AMBULANCE'],
   ['kn', 'ಉಸಿರಾಡುತ್ತಿಲ್ಲ', 'NOT_BREATHING'],
   ['kn', 'ಹೌದು', 'YES'],
   ['ml', 'ശ്വസിക്കുന്നില്ല', 'NOT_BREATHING'],
