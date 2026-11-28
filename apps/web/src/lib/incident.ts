@@ -43,10 +43,12 @@ export function totals(events: ServerEvent[], now: number) {
   let cprMs = 0;
   let beatSince: number | null = null;
   let cprStartedAt: number | null = null;
+  let startedAt: number | null = null;
   let switches = 0;
   let tired = 0;
   for (const e of events) {
     if (e.kind === 'record') {
+      if (e.record === 'started') startedAt ??= e.at;
       if (e.record === 'cpr_started' || e.record === 'cpr_resumed') {
         cprStartedAt ??= e.at;
         beatSince ??= e.at;
@@ -64,5 +66,7 @@ export function totals(events: ServerEvent[], now: number) {
     }
   }
   if (beatSince != null) cprMs += now - beatSince;
-  return { cprMs, cprStartedAt, switches, tired, running: beatSince != null };
+  // Measured from the phone's own start, rounded like the handover on the phone, so all three screens agree.
+  const toFirstPushMs = cprStartedAt != null && startedAt != null ? Math.round((cprStartedAt - startedAt) / 1000) * 1000 : null;
+  return { cprMs, cprStartedAt, toFirstPushMs, switches, tired, running: beatSince != null };
 }

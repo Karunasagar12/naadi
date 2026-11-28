@@ -64,7 +64,7 @@ export default function Report({ token }: { token: string }) {
               <div className="k">CPR time{t.running ? ' · running' : ''}</div>
             </div>
             <div className="kpi">
-              <div className="v">{t.cprStartedAt && data ? mmss(t.cprStartedAt - data.createdAt) : '–'}</div>
+              <div className="v">{t.toFirstPushMs != null ? mmss(t.toFirstPushMs) : '–'}</div>
               <div className="k">Start to first push</div>
             </div>
             <div className="kpi">

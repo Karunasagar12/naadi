@@ -280,7 +280,7 @@ function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: 
           <div className="k">CPR time</div>
         </div>
         <div className="kpi">
-          <div className="v">{t.cprStartedAt ? mmss(t.cprStartedAt - detail.createdAt) : '–'}</div>
+          <div className="v">{t.toFirstPushMs != null ? mmss(t.toFirstPushMs) : '–'}</div>
           <div className="k">To first push</div>
         </div>
         <div className="kpi">
