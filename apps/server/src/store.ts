@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Lang, Mode } from '@naadi/core';
+import type { Lang, Mode, NetEvent } from '@naadi/core';
 
 export interface GeoPoint {
   lat: number;
@@ -17,6 +17,8 @@ export type IncidentEventBody =
   | { kind: 'location'; lat: number; lng: number; accuracy: number | null }
   | { kind: 'lang'; lang: Lang }
   | { kind: 'handover'; lines: string[] }
+  /** The rescue network (server-written only; clients can't post it). */
+  | { kind: 'net'; ev: NetEvent }
   | { kind: 'ended' };
 
 export type IncidentEvent = IncidentEventBody & {

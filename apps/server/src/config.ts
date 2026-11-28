@@ -20,6 +20,8 @@ export interface Config {
   publicUrl: string | null;
   retentionMs: number;
   secureCookies: boolean;
+  /** How long one simulated minute of the rescue network lasts, in ms. */
+  netMinuteMs: number;
 }
 
 export const DEMO_PIN = '108108';
@@ -45,5 +47,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl,
     retentionMs: Number(env.RETENTION_HOURS ?? 24) * 3600_000,
     secureCookies: publicUrl?.startsWith('https://') ?? false,
+    netMinuteMs: Math.max(100, Number(env.NET_MINUTE_MS ?? 10_000)),
   };
 }

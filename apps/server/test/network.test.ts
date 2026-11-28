@@ -1,0 +1,102 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { netState } from '../src/sim.js';
+import { Store } from '../src/store.js';
+
+let dir: string;
+let app: FastifyInstance;
+let store: Store;
+
+beforeEach(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'naadi-net-'));
+  // One simulated minute = 20 ms, so a whole rescue plays out in well under a second.
+  const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', CONSOLE_PIN: '4321', COOKIE_SECRET: 'x'.repeat(32), NET_MINUTE_MS: '20' });
+  config.netMinuteMs = 20;
+  store = new Store(dir, config.retentionMs);
+  app = await buildApp({ config, store, synth: null });
+});
+afterEach(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function login() {
+  const res = await app.inject({ method: 'POST', url: '/api/console/login', payload: { pin: '4321' } });
+  return String(res.headers['set-cookie']).split(';')[0]!;
+}
+async function create() {
+  const res = await app.inject({ method: 'POST', url: '/api/incidents', payload: { mode: 'practice', lang: 'ta' } });
+  return res.json() as { id: string; token: string };
+}
+const act = (cookie: string, id: string, action: string, responderId?: string) =>
+  app.inject({ method: 'POST', url: `/api/staff/incidents/${id}/act`, headers: { cookie }, payload: { action, responderId } });
+
+describe('rescue network', () => {
+  it('needs the staff sign-in, and phones cannot post network events', async () => {
+    const inc = await create();
+    expect((await app.inject({ method: 'POST', url: `/api/staff/incidents/${inc.id}/act`, payload: { action: 'dispatch_ambulance' } })).statusCode).toBe(401);
+    const forged = await app.inject({
+      method: 'POST',
+      url: `/api/incidents/${inc.id}/events`,
+      headers: { 'x-incident-token': inc.token },
+      payload: { events: [{ cid: 'x', at: 1, kind: 'net', ev: { net: 'ambulance', status: 'arrived' } }] },
+    });
+    expect(forged.statusCode).toBe(400);
+  });
+
+  it('plays a whole rescue: responders, ambulance countdown and arrival, hospital ready', async () => {
+    const cookie = await login();
+    const inc = await create();
+    expect((await act(cookie, inc.id, 'alert_responders')).statusCode).toBe(200);
+    expect((await act(cookie, inc.id, 'alert_responders')).statusCode).toBe(409);
+    expect((await act(cookie, inc.id, 'dispatch_ambulance')).statusCode).toBe(200);
+    expect((await act(cookie, inc.id, 'prealert_hospital')).statusCode).toBe(200);
+    await sleep(20 * 12);
+    const s = netState(store.get(inc.id)!);
+    expect(s.responders.find((r) => r.role === 'security')?.status).toBe('declined');
+    expect(s.responders.find((r) => r.role === 'nurse')?.status).toBe('arrived');
+    expect(s.ambulance.status).toBe('arrived');
+    expect(s.hospital.status).toBe('ready');
+    expect(s.approved.sort()).toEqual(['alert_responders', 'dispatch_ambulance', 'prealert_hospital']);
+    // Every write was meaningful: no duplicate arrivals left behind by the timers.
+    const arrivals = store.get(inc.id)!.events.filter((e) => e.kind === 'net' && e.ev.net === 'ambulance' && e.ev.status === 'arrived');
+    expect(arrivals).toHaveLength(1);
+  });
+
+  it('stops the simulation when the incident ends', async () => {
+    const cookie = await login();
+    const inc = await create();
+    await act(cookie, inc.id, 'dispatch_ambulance');
+    await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, headers: { 'x-incident-token': inc.token }, payload: { events: [{ cid: 'e', at: Date.now(), kind: 'ended' }] } });
+    const before = store.get(inc.id)!.events.length;
+    await sleep(20 * 12);
+    expect(store.get(inc.id)!.events.length).toBe(before);
+  });
+
+  it('streams network events to the family phone with its token only', async () => {
+    const cookie = await login();
+    const inc = await create();
+    await act(cookie, inc.id, 'dispatch_ambulance');
+    expect((await app.inject({ method: 'GET', url: `/api/incidents/${inc.id}/net` })).statusCode).toBe(404);
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as { port: number }).port;
+    const ctl = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/api/incidents/${inc.id}/net`, { headers: { 'x-incident-token': inc.token }, signal: ctl.signal });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    let text = '';
+    const t0 = Date.now();
+    while (!text.includes('event: net') && Date.now() - t0 < 2000) text += new TextDecoder().decode((await reader.read()).value);
+    ctl.abort();
+    expect(text).toContain('event: snapshot');
+    expect(text).toContain('"status":"dispatched"');
+    expect(text).toContain('event: net');
+    expect(text).not.toContain('"kind":"location"');
+  });
+});

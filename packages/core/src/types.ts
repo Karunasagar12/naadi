@@ -82,7 +82,11 @@ export type LineId =
   | 'CONSCIOUS'
   | 'RESTART'
   | 'HANDOVER'
-  | 'NO_VOICE';
+  | 'NO_VOICE'
+  | 'RESPONDER_COMING'
+  | 'RESPONDER_HERE'
+  | 'AMBULANCE_COMING'
+  | 'HOSPITAL_READY';
 
 export const LINE_IDS: LineId[] = [
   'GREETING',
@@ -106,4 +110,8 @@ export const LINE_IDS: LineId[] = [
   'RESTART',
   'HANDOVER',
   'NO_VOICE',
+  'RESPONDER_COMING',
+  'RESPONDER_HERE',
+  'AMBULANCE_COMING',
+  'HOSPITAL_READY',
 ];

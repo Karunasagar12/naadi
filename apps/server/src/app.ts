@@ -19,6 +19,7 @@ import {
   readCookie,
   safeEqual,
 } from './security.js';
+import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
 import { Store, consoleView, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
@@ -80,6 +81,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const synth = deps.synth !== undefined ? deps.synth : defaultSynth(config.sarvamKey, config.elevenKey);
   const voices = synth ? new VoiceCache(config.dataDir, synth) : null;
   const warmStop = new AbortController();
+  const sim = new NetworkSim(store, config.netMinuteMs);
 
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 64 * 1024, trustProxy: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
@@ -461,6 +463,54 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
+  // ---------- rescue network ----------
+
+  /** The family phone's downlink: network events only, as server-sent events over an authorised fetch. */
+  app.get<{ Params: { id: string } }>('/api/incidents/:id/net', (req, reply) => {
+    const inc = incidentFor(req);
+    if (!inc) {
+      void reply.code(404).send({ error: 'not_found' });
+      return;
+    }
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+      ...SECURITY_HEADERS,
+    });
+    const write = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const netOnly = (evs: IncidentEvent[]) => evs.flatMap((e) => (e.kind === 'net' ? [{ n: e.n, at: e.at, ev: e.ev }] : []));
+    write('snapshot', { events: netOnly(inc.events) });
+    const off = store.onChange((i, ev) => {
+      if (i.id === inc.id && ev?.kind === 'net') write('net', { n: ev.n, at: ev.at, ev: ev.ev });
+    });
+    const beat = setInterval(() => res.write(': keepalive\n\n'), 20000);
+    req.raw.on('close', () => {
+      off();
+      clearInterval(beat);
+    });
+  });
+
+  const ActZ = z.object({
+    action: z.enum(['dispatch_ambulance', 'alert_responders', 'prealert_hospital', 'ambulance_arrived', 'hospital_ready', 'responder_accept', 'responder_decline', 'responder_arrived']),
+    responderId: z.string().max(10).optional(),
+  });
+
+  /** 108, ambulance crew, hospital and responder actions. All simulated; staff sign in with the console PIN. */
+  app.post<{ Params: { id: string } }>('/api/staff/incidents/:id/act', async (req, reply) => {
+    if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
+    if (limited(limits.events, req, reply, 'act')) return;
+    const inc = store.get(req.params.id);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    const body = ActZ.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    const done = sim.act(inc, body.data.action as StaffAction, body.data.responderId);
+    return reply.code(done ? 200 : 409).send({ ok: done });
+  });
+
   // ---------- 108 console ----------
 
   app.post('/api/console/login', async (req, reply) => {
@@ -552,6 +602,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   purgeTimer.unref();
   app.addHook('onClose', async () => {
     clearInterval(purgeTimer);
+    sim.stopAll();
     warmStop.abort();
   });
   if (voices && deps.warmVoices) {

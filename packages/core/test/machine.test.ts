@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, step, TIMINGS, type CoachEvent, type CoachState, type Effect, type TimerId } from '../src/machine.js';
 import { INTENTS, LANGS, type Intent } from '../src/types.js';
+import { NEWS_LINES } from '../src/network.js';
 import { LINES } from '../src/lines.js';
 
 function run(events: CoachEvent[], s: CoachState = initialState()) {
@@ -117,6 +118,24 @@ describe('coach state machine', () => {
     expect(r.s.beatOn).toBe(true);
   });
 
+  it('speaks network news only during CPR and never changes state', () => {
+    let r = toCpr();
+    const before = r.s;
+    r = run([{ type: 'NEWS', line: 'RESPONDER_COMING', now: 1 }], r.s);
+    expect(said(r.effects)).toEqual(['RESPONDER_COMING']);
+    expect(r.s).toEqual(before);
+    const idle = step(initialState(), { type: 'NEWS', line: 'AMBULANCE_COMING', now: 1 });
+    expect(idle.effects).toEqual([]);
+  });
+
+  it('turns a network "ambulance arrived" into a question, not a stop', () => {
+    let r = toCpr();
+    r = run([{ type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 1 }], r.s);
+    expect(r.s.phase).toBe('CONFIRM_AMBULANCE');
+    expect(r.s.beatOn).toBe(true);
+    expect(said(r.effects)).toEqual(['CONFIRM_AMBULANCE']);
+  });
+
   it('keeps going when a "breathing" report is not confirmed', () => {
     let r = toCpr();
     r = run([I('BREATHING'), T('confirm')], r.s);
@@ -188,7 +207,9 @@ describe('beat stop invariant (randomised)', () => {
         const pick = r();
         const ev: CoachEvent =
           pick < 0.55
-            ? { type: 'INTENT', intent: INTENTS[Math.floor(r() * INTENTS.length)]!, source: r() < 0.5 ? 'voice' : 'button', now }
+            ? { type: 'INTENT', intent: INTENTS[Math.floor(r() * INTENTS.length)]!, source: r() < 0.4 ? 'voice' : r() < 0.7 ? 'button' : 'network', now }
+            : pick < 0.62
+              ? { type: 'NEWS', line: NEWS_LINES[Math.floor(r() * NEWS_LINES.length)]!, now }
             : pick < 0.9
               ? { type: 'TIMER', id: timers[Math.floor(r() * timers.length)]!, now }
               : pick < 0.97
@@ -201,6 +222,7 @@ describe('beat stop invariant (randomised)', () => {
         if (before.beatOn && (stopped || !s.beatOn)) {
           const confirmedYes =
             ev.type === 'INTENT' &&
+            ev.source !== 'network' &&
             (before.phase === 'CONFIRM_BREATHING' || before.phase === 'CONFIRM_AMBULANCE') &&
             (ev.intent === 'YES' || (before.phase === 'CONFIRM_BREATHING' && ev.intent === 'BREATHING'));
           expect(confirmedYes, `run ${run_} step ${i}: ${before.phase} + ${JSON.stringify(ev)}`).toBe(true);

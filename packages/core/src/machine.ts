@@ -1,4 +1,5 @@
 import type { Intent, Lang, LineId, Mode } from './types.js';
+import type { NewsLine } from './network.js';
 
 /**
  * The coaching state machine. A pure function of (state, event): it never touches audio,
@@ -65,7 +66,9 @@ export type RecordKind =
 
 export type CoachEvent =
   | { type: 'START'; mode: Mode; lang: Lang | null; now: number }
-  | { type: 'INTENT'; intent: Intent; source: 'voice' | 'button'; now: number }
+  | { type: 'INTENT'; intent: Intent; source: 'voice' | 'button' | 'network'; now: number }
+  /** An update from the rescue network (a helper coming, the hospital ready). Spoken during CPR only; never changes state. */
+  | { type: 'NEWS'; line: NewsLine; now: number }
   | { type: 'LANG'; lang: Lang; now: number }
   | { type: 'TIMER'; id: TimerId; now: number }
   /** "Hands ready" button during POSITION. */
@@ -240,6 +243,14 @@ export function step(s: CoachState, e: CoachEvent): Step {
     if (s.phase === 'ASK_BREATHING') effects.push({ type: 'clearTimer', id: 'answer' }, ask(st, 'ASK_BREATHING'));
     if (s.phase === 'CPR') effects.push(say(st, 'KEEP_GOING'));
     return { state: st, effects };
+  }
+
+  // The network can only report the ambulance's arrival, and only the rescuer can confirm it.
+  if (e.type === 'INTENT' && e.source === 'network' && e.intent !== 'AMBULANCE') return { state: s, effects: [] };
+
+  if (e.type === 'NEWS') {
+    // Each update ends with "keep pushing", so it only makes sense while the beat runs.
+    return { state: s, effects: s.phase === 'CPR' ? [say(s, e.line)] : [] };
   }
 
   switch (s.phase) {
