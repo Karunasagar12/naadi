@@ -1,6 +1,6 @@
 // Naadi service worker: the coach must open even on a flaky connection.
 // App shell and same-origin static files are cached; /api is never cached.
-const CACHE = 'naadi-v1';
+const CACHE = 'naadi-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/pcm-worklet.js'];
 
 self.addEventListener('install', (e) => {

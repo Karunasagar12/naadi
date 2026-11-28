@@ -328,11 +328,16 @@ function SpeakerIcon({ size = 64 }: { size?: number }) {
     </svg>
   );
 }
+/** Where the hands go: a chest seen from above, heel of the hand on the middle of the breastbone. */
 function HandsIcon() {
   return (
-    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M7 13V7.5a1.5 1.5 0 0 1 3 0V12M10 11V5.5a1.5 1.5 0 0 1 3 0V11M13 11V6.5a1.5 1.5 0 0 1 3 0V13" />
-      <path d="M16 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4 15.2a1.5 1.5 0 0 1 2.3-1.9L7 14" />
+    <svg className="icon chest" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 44c0-9 3-14 8-16l4-1.5M42 44c0-9-3-14-8-16l-4-1.5" strokeWidth="2" opacity="0.55" />
+      <path d="M18 26.5c2 1.6 4 2.3 6 2.3s4-.7 6-2.3" strokeWidth="2" opacity="0.55" />
+      <path d="M24 30v12" strokeWidth="1.6" opacity="0.4" strokeDasharray="1.5 2.5" />
+      <ellipse cx="24" cy="36" rx="7" ry="5" strokeWidth="2.4" />
+      <path d="M18 34.5c1.5-1.6 3.6-2.5 6-2.5s4.5.9 6 2.5" strokeWidth="2" />
+      <path d="M24 4v12M19.5 11.5L24 16l4.5-4.5" strokeWidth="2.4" />
     </svg>
   );
 }

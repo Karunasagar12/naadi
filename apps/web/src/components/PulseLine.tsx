@@ -7,7 +7,9 @@ const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced
 function ecg(p: number): number {
   const bump = (c: number, w: number, h: number) => h * Math.exp(-((p - c) ** 2) / (2 * w * w));
   const q = p > 0.5 ? p - 1 : p; // centre the QRS on the beat itself
-  const qrs = -0.12 * Math.exp(-((q + 0.018) ** 2) / 0.00006) + 1 * Math.exp(-(q ** 2) / 0.00009) - 0.28 * Math.exp(-((q - 0.022) ** 2) / 0.00007);
+  const g = (c: number, sd: number) => Math.exp(-((q - c) ** 2) / (2 * sd * sd));
+  // Widths in beat fractions (one beat is 545 ms): R about 20 ms wide, so it never falls between samples.
+  const qrs = -0.14 * g(-0.045, 0.012) + 1 * g(0, 0.017) - 0.3 * g(0.045, 0.013);
   return qrs + bump(0.26, 0.045, 0.2) + bump(0.86, 0.03, 0.09);
 }
 
