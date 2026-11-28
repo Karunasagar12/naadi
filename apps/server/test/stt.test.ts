@@ -104,4 +104,27 @@ describe('speech-to-text proxy', () => {
     b.ws.close();
     d.ws.close();
   });
+
+  it('listen check: practice sessions only, real-time PCM through the same session, intent out', async () => {
+    const http = base.replace('ws://', 'http://');
+    const live = store.create('live', 'ta');
+    const refused = await fetch(`${http}/api/incidents/${live.id}/listen-check?lang=ta`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-incident-token': live.token },
+      body: Buffer.alloc(6400),
+    });
+    expect(refused.status).toBe(403);
+    seen.audio = 0;
+    const inc = store.create('practice', null);
+    const res = await fetch(`${http}/api/incidents/${inc.id}/listen-check?lang=ta`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-incident-token': inc.token },
+      body: Buffer.alloc(6400),
+    });
+    expect(res.status).toBe(200);
+    const out = (await res.json()) as { ready: boolean; finals: { intent: string; lang: string }[] };
+    expect(out.ready).toBe(true);
+    expect(out.finals[0]).toMatchObject({ lang: 'ta', intent: 'NOT_BREATHING' });
+    expect(store.get(inc.id)!.events.some((e) => e.kind === 'utterance' && e.source === 'voice')).toBe(true);
+  }, 15000);
 });

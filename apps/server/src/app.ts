@@ -87,8 +87,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // Each socket opens a paid speech-to-text stream, so cap how fast one address can open them.
     stt: new RateLimiter(30, 30 / 60),
   };
-  // A phone needs one socket (two while it reconnects); more for one incident is abuse.
-  const sttOpen = new Map<string, number>();
   const limited = (lim: RateLimiter, req: FastifyRequest, reply: FastifyReply, route: string) => {
     if (lim.take(`${route}:${req.ip}`)) return false;
     void reply.code(429).send({ error: 'too_many_requests' });
@@ -217,38 +215,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------- speech to text (proxy so the key stays on the server) ----------
 
-  app.get<{ Querystring: { id?: string; token?: string; lang?: string } }>('/api/stt', { websocket: true }, (client, req) => {
-    const { id, token, lang } = req.query;
-    const inc = id ? store.get(id) : undefined;
-    if (!inc || !token || !safeEqual(token, inc.token)) {
-      client.close(4004, 'not_found');
-      return;
-    }
-    if (!config.sarvamKey) {
-      client.close(4001, 'stt_unavailable');
-      return;
-    }
-    if (!limits.stt.take(`stt:${req.ip}`) || (sttOpen.get(inc.id) ?? 0) >= 2) {
-      client.close(4029, 'too_many');
-      return;
-    }
-    sttOpen.set(inc.id, (sttOpen.get(inc.id) ?? 0) + 1);
-    let counted = true;
-    const uncount = () => {
-      if (!counted) return;
-      counted = false;
-      const n = (sttOpen.get(inc.id) ?? 1) - 1;
-      if (n > 0) sttOpen.set(inc.id, n);
-      else sttOpen.delete(inc.id);
-    };
-    let current: Lang | null = isLang(lang) ? lang : null;
+  type SttOut = { type: string; [k: string]: unknown };
+  /**
+   * One streaming session with Sarvam for one incident. The phone's socket and the listen check
+   * both run through this, so what the check hears is what a phone would hear.
+   */
+  function sttSession(inc: Incident, lang: Lang | null, out: (m: SttOut) => void, done: (code: number, reason: string) => void, log: FastifyRequest['log']) {
+    let current = lang;
     const url = `${config.sttUrl}?${sttParams(current, current ? keyterms(current) : []).toString()}`;
-    const upstream = new WebSocket(url, { headers: { 'api-subscription-key': config.sarvamKey } });
+    const upstream = new WebSocket(url, { headers: { 'api-subscription-key': config.sarvamKey! } });
     const pending: string[] = [];
     let closed = false;
-    const send = (obj: unknown) => {
-      if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(obj));
-    };
     const toUpstream = (msg: string) => {
       if (upstream.readyState === WebSocket.OPEN) upstream.send(msg);
       else if (upstream.readyState === WebSocket.CONNECTING && pending.length < 30) pending.push(msg);
@@ -256,25 +233,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const finish = (code: number, reason: string) => {
       if (closed) return;
       closed = true;
-      uncount();
       if (upstream.readyState === WebSocket.OPEN || upstream.readyState === WebSocket.CONNECTING) upstream.terminate();
-      if (client.readyState === WebSocket.OPEN) client.close(code, reason);
+      done(code, reason);
     };
-
     upstream.on('open', () => {
-      send({ type: 'ready' });
+      out({ type: 'ready' });
       for (const m of pending.splice(0)) upstream.send(m);
     });
     upstream.on('message', (data) => {
       const m = parseSttMessage(data.toString());
-      if (m.kind === 'partial' && m.text) send({ type: 'partial', text: m.text });
-      else if (m.kind === 'speech_start') send({ type: 'speech_start' });
-      else if (m.kind === 'speech_end') send({ type: 'speech_end' });
-      else if (m.kind === 'error') send({ type: 'error', error: m.error });
+      if (m.kind === 'partial' && m.text) out({ type: 'partial', text: m.text });
+      else if (m.kind === 'speech_start') out({ type: 'speech_start' });
+      else if (m.kind === 'speech_end') out({ type: 'speech_end' });
+      else if (m.kind === 'error') out({ type: 'error', error: m.error });
       else if (m.kind === 'final' && m.text) {
         const heard = langFromBcp47(m.bcp47) ?? current;
         const match = matchIntent(m.text, heard ?? null);
-        send({ type: 'final', text: m.text, lang: heard, confidence: m.confidence ?? null, intent: match?.intent ?? null });
+        out({ type: 'final', text: m.text, lang: heard, confidence: m.confidence ?? null, intent: match?.intent ?? null });
         const ev = store.append(
           inc.id,
           { kind: 'utterance', text: m.text.slice(0, 500), lang: heard, source: 'voice', intent: match?.intent ?? null },
@@ -286,25 +261,80 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
     upstream.on('close', (code) => {
       // 1003: key or quota problem; 1008: idle. The app falls back to buttons either way.
-      send({ type: 'closed', code });
+      out({ type: 'closed', code });
       finish(code === 1003 ? 4003 : 4000, 'upstream_closed');
     });
     upstream.on('unexpected-response', (_r, res) => {
-      req.log.warn({ status: res.statusCode }, 'stt upstream refused');
-      send({ type: 'error', error: `upstream_http_${res.statusCode}` });
+      log.warn({ status: res.statusCode }, 'stt upstream refused');
+      out({ type: 'error', error: `upstream_http_${res.statusCode}` });
       finish(res.statusCode === 401 || res.statusCode === 403 ? 4003 : 4002, 'upstream_refused');
     });
     upstream.on('error', (err) => {
-      req.log.warn({ err: String(err) }, 'stt upstream error');
-      send({ type: 'error', error: 'upstream' });
+      log.warn({ err: String(err) }, 'stt upstream error');
+      out({ type: 'error', error: 'upstream' });
       finish(4002, 'upstream_error');
     });
+    return {
+      audio(buf: Buffer) {
+        if (buf.length <= 32000) toUpstream(JSON.stringify({ event: 'audio_input', audio: buf.toString('base64') }));
+      },
+      setLang(l: Lang) {
+        current = l;
+        toUpstream(JSON.stringify({ event: 'config.update', language_code: `${l}-IN`, keyterms: keyterms(l) }));
+      },
+      ping() {
+        toUpstream(JSON.stringify({ event: 'ping' }));
+      },
+      close: () => finish(1000, 'client_closed'),
+    };
+  }
 
+  // A phone needs one socket (two while it reconnects); more for one incident is abuse.
+  const sttOpen = new Map<string, number>();
+  const sttAdmit = (inc: Incident, req: FastifyRequest): (() => void) | null => {
+    if (!limits.stt.take(`stt:${req.ip}`) || (sttOpen.get(inc.id) ?? 0) >= 2) return null;
+    sttOpen.set(inc.id, (sttOpen.get(inc.id) ?? 0) + 1);
+    let counted = true;
+    return () => {
+      if (!counted) return;
+      counted = false;
+      const n = (sttOpen.get(inc.id) ?? 1) - 1;
+      if (n > 0) sttOpen.set(inc.id, n);
+      else sttOpen.delete(inc.id);
+    };
+  };
+
+  app.get<{ Querystring: { id?: string; token?: string; lang?: string } }>('/api/stt', { websocket: true }, (client, req) => {
+    const { id, token, lang } = req.query;
+    const inc = id ? store.get(id) : undefined;
+    if (!inc || !token || !safeEqual(token, inc.token)) {
+      client.close(4004, 'not_found');
+      return;
+    }
+    if (!config.sarvamKey) {
+      client.close(4001, 'stt_unavailable');
+      return;
+    }
+    const release = sttAdmit(inc, req);
+    if (!release) {
+      client.close(4029, 'too_many');
+      return;
+    }
+    const session = sttSession(
+      inc,
+      isLang(lang) ? lang : null,
+      (m) => {
+        if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(m));
+      },
+      (code, reason) => {
+        release();
+        if (client.readyState === WebSocket.OPEN) client.close(code, reason);
+      },
+      req.log,
+    );
     client.on('message', (data, isBinary) => {
       if (isBinary) {
-        const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-        if (buf.length > 32000) return;
-        toUpstream(JSON.stringify({ event: 'audio_input', audio: buf.toString('base64') }));
+        session.audio(Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer));
         return;
       }
       let msg: { type?: string; lang?: string };
@@ -313,14 +343,69 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       } catch {
         return;
       }
-      if (msg.type === 'lang' && isLang(msg.lang)) {
-        current = msg.lang;
-        toUpstream(JSON.stringify({ event: 'config.update', language_code: `${msg.lang}-IN`, keyterms: keyterms(msg.lang) }));
-      } else if (msg.type === 'ping') {
-        toUpstream(JSON.stringify({ event: 'ping' }));
-      }
+      if (msg.type === 'lang' && isLang(msg.lang)) session.setLang(msg.lang);
+      else if (msg.type === 'ping') session.ping();
     });
-    client.on('close', () => finish(1000, 'client_closed'));
+    client.on('close', () => session.close());
+  });
+
+  /**
+   * Listen check, for practice sessions only: the same Sarvam session a phone's socket opens,
+   * fed with recorded 16 kHz PCM at real-time pace. Lets a test bench without a microphone (or
+   * behind a proxy that drops sockets) prove that speech in, intent out works on this deploy.
+   */
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 600_000 }, (_req, body, done) => done(null, body));
+  app.post<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/incidents/:id/listen-check', { bodyLimit: 600_000 }, async (req, reply) => {
+    const inc = incidentFor(req);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    if (inc.mode !== 'practice') return reply.code(403).send({ error: 'practice_only' });
+    if (!config.sarvamKey) return reply.code(503).send({ error: 'stt_unavailable' });
+    const pcm = req.body;
+    if (!Buffer.isBuffer(pcm) || pcm.length < 3200 || pcm.length > 16 * 32000) return reply.code(400).send({ error: 'bad_audio' });
+    const release = sttAdmit(inc, req);
+    if (!release) return reply.code(429).send({ error: 'too_many_requests' });
+    const lang = req.query.lang;
+    const events: SttOut[] = [];
+    let ended: { code: number; reason: string } | null = null;
+    let ready = false;
+    const session = sttSession(
+      inc,
+      isLang(lang) ? lang : null,
+      (m) => {
+        events.push(m);
+        if (m.type === 'ready') ready = true;
+      },
+      (code, reason) => {
+        ended = { code, reason };
+        release();
+      },
+      req.log,
+    );
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      const t0 = Date.now();
+      while (!ready && !ended && Date.now() - t0 < 8000) await sleep(20);
+      if (!ready) return reply.code(502).send({ error: 'upstream_not_ready', events, ended });
+      const frame = 3200; // 100 ms, as the phone's worklet sends
+      const silence = Buffer.alloc(frame);
+      for (let i = 0; i < 5; i++, await sleep(100)) session.audio(silence);
+      for (let i = 0; i < pcm.length && !ended; i += frame, await sleep(100)) {
+        const chunk = Buffer.alloc(frame);
+        pcm.copy(chunk, 0, i, Math.min(pcm.length, i + frame));
+        session.audio(chunk);
+      }
+      // Quiet after speech, so voice-activity detection closes the utterance as in a real room.
+      const stop = Date.now() + 6000;
+      while (!ended && Date.now() < stop) {
+        session.audio(silence);
+        await sleep(100);
+        if (events.some((e) => e.type === 'final') && Date.now() > stop - 3500) break;
+      }
+      return { ready, finals: events.filter((e) => e.type === 'final'), errors: events.filter((e) => e.type === 'error'), ended };
+    } finally {
+      session.close();
+      release();
+    }
   });
 
   // ---------- 108 console ----------

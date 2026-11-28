@@ -137,51 +137,24 @@ function toPcm16(x: Float32Array): Int16Array {
   return out;
 }
 
-async function listen(h: { id: string; token: string }, c: Case, samples: Float32Array) {
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const q = new URLSearchParams({ id: h.id, token: h.token, lang: c.auto ? 'auto' : c.lang });
-  const ws = new WebSocket(`${proto}//${location.host}/api/stt?${q}`);
-  ws.binaryType = 'arraybuffer';
-  const finals: { text: string; lang: string | null; intent: Intent | null }[] = [];
-  let closed = '';
-  let opened = false;
-  ws.addEventListener('open', () => (opened = true));
-  const ready = new Promise<void>((resolve, reject) => {
-    ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data)) as { type: string; text?: string; lang?: string | null; intent?: Intent | null; error?: string };
-      if (m.type === 'ready') resolve();
-      if (m.type === 'final' && m.text) finals.push({ text: m.text, lang: m.lang ?? null, intent: m.intent ?? null });
-      if (m.type === 'error') closed = `error ${m.error}`;
-    };
-    ws.onclose = (e) => {
-      closed ||= `closed ${e.code}${e.reason ? ` ${e.reason}` : ''}${opened ? '' : ' (never opened)'}`;
-      reject(new Error(closed));
-    };
-  });
-  await Promise.race([ready, sleep(8000).then(() => Promise.reject(new Error('no ready in 8 s')))]);
+/** The same Sarvam session a phone's socket uses, fed over HTTP (for browsers that can't open sockets). */
+async function listenCheck(h: { id: string; token: string }, c: Case, samples: Float32Array) {
   const pcm = toPcm16(c.noisy ? addNoise(samples) : samples);
-  const frame = 1600; // 100 ms, the same frames the microphone worklet sends
-  const silence = new Int16Array(frame);
-  for (let i = 0; i < 5; i++) {
-    ws.send(silence.buffer.slice(0));
-    await sleep(100);
-  }
-  for (let i = 0; i < pcm.length; i += frame) {
-    const chunk = new Int16Array(frame);
-    chunk.set(pcm.subarray(i, i + frame));
-    if (ws.readyState !== WebSocket.OPEN) break;
-    ws.send(chunk.buffer);
-    await sleep(100);
-  }
-  // Keep the quiet going so voice-activity detection closes the utterance, as a real room would.
-  const until = Date.now() + 6000;
-  while (Date.now() < until && ws.readyState === WebSocket.OPEN) {
-    ws.send(silence.buffer.slice(0));
-    await sleep(100);
-    if (finals.length && Date.now() > until - 3500) break;
-  }
-  ws.close(1000);
-  return { finals, closed };
+  const r = await fetch(`/api/incidents/${h.id}/listen-check?lang=${c.auto ? 'auto' : c.lang}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', 'x-incident-token': h.token },
+    body: pcm.buffer as ArrayBuffer,
+  });
+  const out = (await r.json().catch(() => ({}))) as {
+    finals?: { text: string; lang: string | null; intent: Intent | null }[];
+    errors?: { error: string }[];
+    error?: string;
+    ended?: { code: number; reason: string } | null;
+  };
+  const why = [r.ok ? '' : `http ${r.status}`, out.error, ...(out.errors ?? []).map((e) => e.error), out.ended ? `ended ${out.ended.code} ${out.ended.reason}` : '']
+    .filter(Boolean)
+    .join(' ');
+  return { finals: out.finals ?? [], closed: why };
 }
 
 export default function SelfTest() {
@@ -232,7 +205,7 @@ export default function SelfTest() {
           clips.set(key, clip);
         }
         setLog(`${i + 1}/${CASES.length}: streaming ${(clip.length / 16000).toFixed(1)} s of ${c.lang}${c.auto ? ' (auto)' : ''}${c.noisy ? ' (noisy)' : ''}`);
-        const { finals, closed } = await listen(h, c, clip);
+        const { finals, closed } = await listenCheck(h, c, clip);
         const heard = finals.map((f) => f.text).join(' / ');
         const hit = finals.find((f) => f.intent) ?? finals[0];
         const intent = hit?.intent ?? null;
