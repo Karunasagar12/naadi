@@ -41,17 +41,18 @@ function Login({ onIn }: { onIn: () => void }) {
   return (
     <div className="login">
       <form onSubmit={submit}>
-        <span className="wordmark" style={{ justifySelf: 'center' }}>
+        <span className="wordmark">
           <i aria-hidden="true" />
-          Naadi · 108 console
+          naadi <small>108 console</small>
         </span>
-        <p className="muted" style={{ textAlign: 'center', margin: 0 }}>
-          A dispatcher's view of live Naadi sessions: location, CPR time and the family's words in English.
+        <h1>Dispatch desk</h1>
+        <p className="muted" style={{ margin: 0, fontSize: 16 }}>
+          Every live Naadi session: where it is, how long CPR has run, and the family's words in English.
         </p>
         <label className="visually-hidden" htmlFor="pin">
           Console PIN
         </label>
-        <input id="pin" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" autoFocus />
+        <input id="pin" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="••••••" autoFocus />
         {err && <div className="chip dot warn" style={{ justifySelf: 'center' }}>{err}</div>}
         <button className="btn primary" type="submit">
           Open console
@@ -69,7 +70,7 @@ function Dispatch({ onOut }: { onOut: () => void }) {
   const [list, setList] = useState<Summary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [live, setLive] = useState<'connecting' | 'live' | 'lost'>('connecting');
+  const [liveState, setLive] = useState<'connecting' | 'live' | 'lost'>('connecting');
   const [now, setNow] = useState(Date.now());
   const selRef = useRef<string | null>(null);
   selRef.current = selected;
@@ -125,62 +126,109 @@ function Dispatch({ onOut }: { onOut: () => void }) {
     await fetch('/api/console/logout', { method: 'POST' });
     onOut();
   };
+  const active = list.filter((i) => !i.ended);
+  const inCpr = active.filter((i) => phaseTone(i.phase) === 'cpr').length;
+  const silent = active.filter((i) => silentFor(i, now)).length;
+  const live = active.filter((i) => i.mode === 'live').length;
 
   return (
     <div className="console">
-      <ConsoleMap list={list} selected={selected} onSelect={setSelected} />
-      {live === 'lost' && <div className="banner chip dot warn">Reconnecting to live updates…</div>}
+      <header className="topbar">
+        <span className="wordmark">
+          <i aria-hidden="true" />
+          naadi <small>108 console</small>
+        </span>
+        <span className="sep" />
+        <span className={`live ${liveState === 'live' ? '' : 'off'}`}>{liveState === 'live' ? 'LIVE' : 'RECONNECTING'}</span>
+        <div className="counts">
+          <span className="count">
+            <b>{active.length}</b>
+            <small>Active</small>
+          </span>
+          <span className="count">
+            <b className={inCpr ? 'hot' : ''}>{inCpr}</b>
+            <small>In CPR</small>
+          </span>
+          <span className="count">
+            <b className={silent ? 'warn' : ''}>{silent}</b>
+            <small>Phone silent</small>
+          </span>
+          <span className="count">
+            <b>{live}</b>
+            <small>Real calls</small>
+          </span>
+        </div>
+        <span className="sep" />
+        <span className="clock">{istNow(now)} IST</span>
+        <button className="chip" onClick={() => void logout()}>
+          Log out
+        </button>
+      </header>
 
-      <section className="panel list" aria-label="Live sessions">
-        <header>
-          <div className="row">
-            <span className="wordmark">
-              <i aria-hidden="true" />
-              108 console
-            </span>
-            <button className="chip" onClick={() => void logout()}>
-              Log out
-            </button>
-          </div>
-          <div className="muted" style={{ fontSize: 15 }}>
-            {list.filter((i) => !i.ended).length} active · {live === 'live' ? 'live' : 'connecting'}
-          </div>
-        </header>
-        <ul>
-          {list.length === 0 && <li className="empty">No emergencies. Practice runs show here with a PRACTICE tag.</li>}
-          {list.map((i) => {
-            const tone = i.ended ? 'done' : phaseTone(i.phase);
-            const quiet = silentFor(i, now);
-            return (
-              <li key={i.id}>
-                <button className="item" aria-current={i.id === selected} onClick={() => setSelected(i.id)}>
-                  <div className="top">
-                    <span className="who">
-                      <span className={`status-dot ${tone === 'done' ? '' : tone}`} />
-                      {i.lang ? LANG_META[i.lang].name : 'Language not set'}
-                    </span>
-                    {i.mode === 'practice' ? <span className="chip tag">PRACTICE</span> : <span className="muted num" style={{ fontSize: 14 }}>{ago(i.createdAt, now)}</span>}
-                  </div>
-                  <div className="state">
-                    {i.ended ? 'Closed' : phaseWords(i.phase)}
-                    {i.cprStartedAt && tone === 'cpr' && !quiet ? ` · ${mmss(now - i.cprStartedAt)}` : ''}
-                  </div>
-                  {quiet && <div className="silent">Phone silent for {mmss(quiet)}.{i.mode === 'live' ? ' Call the family back.' : ''}</div>}
-                  {i.lastUtterance && (
-                    <div className="last" lang={i.lang ?? undefined}>
-                      “{i.lastUtterance}”
+      <div className="desk">
+        <section className="col" aria-label="Live sessions">
+          <h3>
+            Sessions <span className="num">{list.length}</span>
+          </h3>
+          <ul className="queue">
+            {list.length === 0 && <li className="empty">No sessions yet. Start one from the coach; practice runs show here with a PRACTICE tag.</li>}
+            {list.map((i) => {
+              const tone = i.ended ? 'done' : phaseTone(i.phase);
+              const quiet = silentFor(i, now);
+              const running = i.cprStartedAt && tone === 'cpr' && !quiet;
+              return (
+                <li key={i.id}>
+                  <button className={`item ${tone}`} aria-current={i.id === selected} onClick={() => setSelected(i.id)}>
+                    <div className="top">
+                      <span className="who">
+                        {i.lang ? LANG_META[i.lang].name : 'Language not set'}
+                        {i.lang && i.lang !== 'en' && <small lang={i.lang}>{LANG_META[i.lang].native}</small>}
+                      </span>
+                      {running ? <span className="timer">{mmss(now - i.cprStartedAt!)}</span> : i.mode === 'practice' ? <span className="chip tag">PRACTICE</span> : null}
                     </div>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                    <div className="meta">
+                      <span className="state">{i.ended ? 'Closed' : phaseWords(i.phase)}</span>
+                      <span className="when">{ago(i.createdAt, now)}</span>
+                    </div>
+                    {quiet && (
+                      <span className="silent">
+                        Phone silent {mmss(quiet)}
+                        {i.mode === 'live' ? ' · call back' : ''}
+                      </span>
+                    )}
+                    {i.lastUtterance && (
+                      <div className="last" lang={i.lang ?? undefined}>
+                        “{i.lastUtterance}”
+                      </div>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-      {sel && detail && detail.id === sel.id && <DetailPanel sum={sel} detail={detail} now={now} />}
+        <div className="mapcol">
+          <ConsoleMap list={list} selected={selected} onSelect={setSelected} />
+          {!list.some((i) => i.location) && <div className="map-empty chip">Sessions appear here once the phone shares its location</div>}
+        </div>
+
+        <section className="col detail" aria-label="Selected session">
+          {sel && detail && detail.id === sel.id ? (
+            <DetailPanel sum={sel} detail={detail} now={now} />
+          ) : (
+            <div className="nosel" style={{ gridRow: '1 / 4' }}>
+              Pick a session to see its timeline.
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
+}
+
+function istNow(ms: number): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(ms));
 }
 
 /** Move the server's "last heard" onto this browser's clock, so a console with a wrong clock still judges silence right. */
@@ -196,49 +244,54 @@ function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: 
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [detail.events.length]);
   const loc = sum.location;
+  const quiet = silentFor(sum, now);
   return (
-    <section className="panel detail" aria-label="Selected session">
+    <>
       <header>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-          <span className="muted" style={{ fontSize: 15 }}>
-            {sum.lang ? `${LANG_META[sum.lang].name} · ${LANG_META[sum.lang].native}` : 'Language not set yet'}
-          </span>
+        <div className="lang">
+          <span className="eyebrow">{sum.lang ? `${LANG_META[sum.lang].name} · ${LANG_META[sum.lang].native}` : 'Language not set yet'}</span>
           {sum.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
         </div>
         <h2>{sum.ended ? 'Closed' : phaseWords(sum.phase)}</h2>
-        {silentFor(sum, now) && <div className="silent">No word from the phone for {mmss(now - (sum.seenAt ?? sum.updatedAt))}.{sum.mode === 'live' ? ' Call the family back.' : ''}</div>}
-        <div className="muted" style={{ fontSize: 15 }}>
+        {quiet && (
+          <span className="silent">
+            No word from the phone for {mmss(quiet)}.{sum.mode === 'live' ? ' Call the family back.' : ''}
+          </span>
+        )}
+        <div className="loc">
           {loc ? (
             <>
-              {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
-              {loc.accuracy != null ? ` · ±${loc.accuracy} m` : ''} ·{' '}
+              <span className="mono">
+                {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
+              </span>
+              {loc.accuracy != null && <span>±{loc.accuracy} m</span>}
               <a href={`https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`} target="_blank" rel="noreferrer noopener">
-                Open in Maps
+                Open in Maps ↗
               </a>
             </>
           ) : (
-            'Waiting for location'
+            'Waiting for the phone to share its location'
           )}
         </div>
       </header>
       <div className="kpis">
-        <div className="kpi">
-          <div className="v num">{mmss(t.cprMs)}</div>
+        <div className={`kpi ${t.running ? 'hot' : ''}`}>
+          <div className="v">{mmss(t.cprMs)}</div>
           <div className="k">CPR time</div>
         </div>
         <div className="kpi">
-          <div className="v num">{t.cprStartedAt ? mmss(t.cprStartedAt - detail.createdAt) : '–'}</div>
+          <div className="v">{t.cprStartedAt ? mmss(t.cprStartedAt - detail.createdAt) : '–'}</div>
           <div className="k">To first push</div>
         </div>
         <div className="kpi">
-          <div className="v num">{t.switches}</div>
+          <div className="v">{t.switches}</div>
           <div className="k">Switches</div>
         </div>
       </div>
       <div className="transcript" ref={scroller}>
         <Timeline events={detail.events} />
       </div>
-    </section>
+    </>
   );
 }
 
@@ -251,10 +304,10 @@ function ConsoleMap({ list, selected, onSelect }: { list: Summary[]; selected: s
   useEffect(() => {
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([20.6, 78.9], 5);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    // OpenStreetMap's own tiles need no key; CSS turns them into a night map.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      subdomains: 'abcd',
-      attribution: '© OpenStreetMap contributors © CARTO',
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(m);
     L.control.zoom({ position: 'bottomright' }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
@@ -279,7 +332,7 @@ function ConsoleMap({ list, selected, onSelect }: { list: Summary[]; selected: s
       mk.on('click', () => onSelect(i.id));
       g.addLayer(mk);
       if (i.location!.accuracy && i.id === selected) {
-        g.addLayer(L.circle([i.location!.lat, i.location!.lng], { radius: i.location!.accuracy, color: '#FF6B3D', weight: 1, opacity: 0.5, fillOpacity: 0.06 }));
+        g.addLayer(L.circle([i.location!.lat, i.location!.lng], { radius: i.location!.accuracy, color: '#FF5B30', weight: 1, opacity: 0.5, fillOpacity: 0.06 }));
       }
     }
     if (!fitted.current && located.length) {

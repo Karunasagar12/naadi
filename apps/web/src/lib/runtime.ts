@@ -163,9 +163,10 @@ export class CoachRuntime {
   // ---------- input ----------
 
   /** A button press: the same as saying it, and logged in the family's words. */
-  tap(intent: Intent) {
+  /** `label` is the button the family pressed, so the console shows "Not responding" rather than the bare "No" it means. */
+  tap(intent: Intent, label: Parameters<typeof ui>[1] = BUTTON_LABEL[intent]) {
     const lang = this.s.lang;
-    this.sync.push({ kind: 'utterance', text: ui(lang, BUTTON_LABEL[intent]), lang, source: 'button', intent });
+    this.sync.push({ kind: 'utterance', text: ui(lang, label), lang, source: 'button', intent });
     this.dispatch({ type: 'INTENT', intent, source: 'button', now: Date.now() });
   }
 

@@ -4,7 +4,8 @@ import { audioEngine } from '../lib/audio';
 import { CoachRuntime, type View } from '../lib/runtime';
 import { navigate } from '../lib/router';
 import { mmss } from '../lib/format';
-import { Orb } from '../components/Orb';
+import { Dial, Voice } from '../components/Dial';
+import { PulseLine } from '../components/PulseLine';
 import { Caption } from '../components/Caption';
 
 const STEPS: StepName[] = ['check', 'alert', 'hands', 'push', 'handover'];
@@ -31,20 +32,23 @@ export function Coach({ params }: { params: URLSearchParams }) {
     return (
       <div className="overlay">
         <button
-          className="btn primary"
-          style={{ minWidth: 260, minHeight: 96, fontSize: 24 }}
+          className="sound-btn"
+          aria-label={ui(startLang ?? 'en', 'tapForSound')}
           onClick={() => {
             void audio.unlock().then(() => setNeedsTap(false));
           }}
         >
-          {ui(startLang ?? 'en', 'tapForSound')}
+          <SpeakerIcon />
         </button>
+        <p lang={startLang ?? 'en'}>{ui(startLang ?? 'en', 'tapForSound')}</p>
       </div>
     );
   }
 
   return <CoachView view={view} runtime={runtime} beatPhase={phase} />;
 }
+
+const SHIFT_MS = 120_000;
 
 function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRuntime; beatPhase: () => number }) {
   const s = view.state;
@@ -60,46 +64,64 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
   const step = stepOf(s.phase);
   const stepIdx = STEPS.indexOf(step);
   const cpr = cprElapsedMs(s, now);
-  const tap = (i: Intent) => runtime.tap(i);
+  const tap = (i: Intent, label?: Parameters<typeof ui>[1]) => runtime.tap(i, label);
 
   const exit = () => {
     runtime.end();
     navigate('/', true);
   };
 
-  let orbMode: 'beat' | 'listen' | 'calm' | 'ok' = 'calm';
-  if (s.beatOn) orbMode = 'beat';
-  else if (s.phase === 'RECOVERY' || s.phase === 'CONSCIOUS') orbMode = 'ok';
-  else if (view.stt === 'listening') orbMode = 'listen';
+  let dialMode: 'beat' | 'listen' | 'calm' | 'ok' = 'calm';
+  if (s.beatOn) dialMode = 'beat';
+  else if (s.phase === 'RECOVERY' || s.phase === 'CONSCIOUS') dialMode = 'ok';
+  else if (view.stt === 'listening') dialMode = 'listen';
 
-  let orbContent: React.ReactNode;
+  const cap = view.caption;
+  const speaking = cap != null && performance.now() < cap.startedAt + cap.durationMs;
+
+  let dialContent: React.ReactNode;
   if (s.beatOn) {
-    orbContent = (
+    dialContent = (
       <div>
-        <div className="big num">{mmss(cpr)}</div>
-        <div className="small">{t('push')}</div>
+        <div className="t">{mmss(cpr)}</div>
+        <div className="l" lang={lang}>
+          {t('push')}
+        </div>
       </div>
     );
   } else if (s.phase === 'POSITION') {
-    orbContent = <HandsIcon />;
-  } else if (orbMode === 'ok') {
-    orbContent = <BreathIcon />;
+    dialContent = <HandsIcon />;
+  } else if (dialMode === 'ok') {
+    dialContent = <BreathIcon />;
   } else {
-    orbContent = view.stt === 'listening' ? <MicIcon /> : <span className="big" aria-hidden="true">?</span>;
+    dialContent = (
+      <div style={{ display: 'grid', justifyItems: 'center' }}>
+        <Voice state={speaking ? 'speaking' : view.stt === 'listening' ? 'hearing' : 'still'} />
+        <div className={`cap ${!speaking && view.stt === 'listening' ? 'on' : ''}`} lang={lang}>
+          {speaking ? 'Naadi' : view.stt === 'listening' ? t('listening') : ' '}
+        </div>
+      </div>
+    );
   }
 
   return (
     <div className="coach">
+      <div className="beat-glow" aria-hidden="true" />
       <div className="coach-top">
         <div className="bar">
-          <button className="chip" onClick={exit} aria-label={t('backHome')}>
-            ✕
+          <button className="chip icon" onClick={exit} aria-label={t('backHome')}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
+          <div className="where" aria-live="polite">
+            <small className="num">
+              {stepIdx + 1} / {STEPS.length}
+            </small>
+            <b lang={lang}>{t(STEP_KEY[step])}</b>
+          </div>
           <div className="chips">
             {runtime.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
-            {!view.online && <span className="chip dot warn">{t('offline')}</span>}
-            {view.stt === 'listening' && <span className="chip dot live">{t('listening')}</span>}
-            {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
             <button className="chip" lang={s.langLocked ? lang : undefined} onClick={() => setPickLang(true)} aria-label={t('chooseLanguage')}>
               {/* Until the rescuer's language is known, say so rather than show a guess. */}
               {s.langLocked ? LANG_META[lang].native : 'Auto'}
@@ -110,13 +132,13 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
           {STEPS.map((st, i) => {
             const done = i < stepIdx || (st === 'alert' && view.alertAt != null && stepIdx > 1);
             const nowStep = st === step;
-            return (
-              <li key={st} className={nowStep ? 'now' : done ? 'done' : ''} aria-current={nowStep ? 'step' : undefined} lang={lang}>
-                {t(STEP_KEY[st])}
-              </li>
-            );
+            return <li key={st} className={nowStep ? 'now' : done ? 'done' : ''} aria-current={nowStep ? 'step' : undefined} aria-label={t(STEP_KEY[st])} />;
           })}
         </ol>
+        <div className="status-row">
+          {!view.online && <span className="chip dot warn">{t('offline')}</span>}
+          {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
+        </div>
       </div>
 
       {s.phase === 'HANDOVER' ? (
@@ -124,9 +146,12 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
       ) : (
         <>
           <div className="stage">
-            <Orb mode={orbMode} phase={beatPhase} label={s.beatOn ? mmss(cpr) : t(STEP_KEY[step])}>
-              {orbContent}
-            </Orb>
+            <Dial mode={dialMode} phase={beatPhase} shift={s.beatOn ? (cpr % SHIFT_MS) / SHIFT_MS : null} label={s.beatOn ? mmss(cpr) : t(STEP_KEY[step])}>
+              {dialContent}
+            </Dial>
+            <div className="trace">
+              <PulseLine phase={s.beatOn ? beatPhase : null} idle={!s.beatOn} color={s.beatOn ? '#ff5b30' : dialMode === 'ok' ? '#3ddc97' : '#5a544c'} />
+            </div>
             <div style={{ width: '100%' }}>
               <Caption caption={view.caption} />
               <div className={`heard ${view.heard?.matched ? 'matched' : ''}`} aria-live="polite">
@@ -141,7 +166,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
       {(pickLang || view.langGrid) && (
         <div className="sheet-backdrop" onClick={() => setPickLang(false)}>
           <div className="sheet" role="dialog" aria-label={t('chooseLanguage')} onClick={(e) => e.stopPropagation()}>
-            <h2>{t('chooseLanguage')}</h2>
+            <h2 lang={lang}>{t('chooseLanguage')}</h2>
             <div className="lang-grid">
               {LANGS.map((l) => (
                 <button
@@ -165,74 +190,71 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
   );
 }
 
-function Controls({ view, t, tap, ready, showLangs }: { view: View; t: (k: Parameters<typeof ui>[1]) => string; tap: (i: Intent) => void; ready: () => void; showLangs: () => void }) {
+type Tap = (i: Intent, label?: Parameters<typeof ui>[1]) => void;
+
+function Controls({ view, t, tap, ready, showLangs }: { view: View; t: (k: Parameters<typeof ui>[1]) => string; tap: Tap; ready: () => void; showLangs: () => void }) {
   const p = view.state.phase;
+  const lang = view.state.lang;
+  // A plain function, not a component: a component made here would remount every tick and drop taps.
+  const B = ({ cls = '', on, k }: { cls?: string; on: () => void; k: Parameters<typeof ui>[1] }) => (
+    <button key={k} className={`btn ${cls}`} onClick={on} lang={lang}>
+      {t(k)}
+    </button>
+  );
   switch (p) {
     case 'IDLE':
     case 'LISTEN':
       return (
         <div className="controls two">
-          <button className="btn primary wide" onClick={() => tap('NOT_BREATHING')}>
-            {t('notBreathing')}
-          </button>
-          <button className="btn" onClick={() => tap('NO')}>
-            {t('notResponding')}
-          </button>
-          <button className="btn" onClick={showLangs}>
-            {t('chooseLanguage')}
-          </button>
+          {B({ cls: 'primary wide', on: () => tap('NOT_BREATHING'), k: 'notBreathing' })}
+          {B({ on: () => tap('NO', 'notResponding'), k: 'notResponding' })}
+          {B({ on: showLangs, k: 'chooseLanguage' })}
         </div>
       );
     case 'ASK_RESPONSIVE':
       return (
         <div className="controls three">
-          <button className="btn" onClick={() => tap('YES')}>{t('responding')}</button>
-          <button className="btn primary" onClick={() => tap('NO')}>{t('notResponding')}</button>
-          <button className="btn" onClick={() => tap('UNSURE')}>{t('notSure')}</button>
+          {B({ on: () => tap('YES', 'responding'), k: 'responding' })}
+          {B({ cls: 'primary', on: () => tap('NO', 'notResponding'), k: 'notResponding' })}
+          {B({ on: () => tap('UNSURE'), k: 'notSure' })}
         </div>
       );
     case 'ASK_BREATHING':
       return (
         <div className="controls three">
-          <button className="btn" onClick={() => tap('YES')}>{t('breathingOk')}</button>
-          <button className="btn primary" onClick={() => tap('NO')}>{t('notBreathing')}</button>
-          <button className="btn" onClick={() => tap('UNSURE')}>{t('notSure')}</button>
+          {B({ on: () => tap('YES', 'breathingOk'), k: 'breathingOk' })}
+          {B({ cls: 'primary', on: () => tap('NO', 'notBreathing'), k: 'notBreathing' })}
+          {B({ on: () => tap('UNSURE'), k: 'notSure' })}
         </div>
       );
     case 'CONSCIOUS':
+    case 'RECOVERY':
       return (
         <div className="controls two">
-          <button className="btn primary" onClick={() => tap('NOT_BREATHING')}>{t('notBreathing')}</button>
-          <button className="btn" onClick={() => tap('AMBULANCE')}>{t('ambulance')}</button>
+          {B({ cls: 'primary', on: () => tap('NOT_BREATHING'), k: 'notBreathing' })}
+          {B({ on: () => tap('AMBULANCE'), k: 'ambulance' })}
         </div>
       );
     case 'POSITION':
       return (
         <div className="controls">
-          <button className="btn primary" onClick={ready}>{t('ready')}</button>
+          {B({ cls: 'primary', on: ready, k: 'ready' })}
         </div>
       );
     case 'CPR':
       return (
         <div className="controls three">
-          <button className="btn" onClick={() => tap('TIRED')}>{t('tired')}</button>
-          <button className="btn" onClick={() => tap('BREATHING')}>{t('breathing')}</button>
-          <button className="btn" onClick={() => tap('AMBULANCE')}>{t('ambulance')}</button>
+          {B({ on: () => tap('TIRED'), k: 'tired' })}
+          {B({ on: () => tap('BREATHING'), k: 'breathing' })}
+          {B({ on: () => tap('AMBULANCE'), k: 'ambulance' })}
         </div>
       );
     case 'CONFIRM_BREATHING':
     case 'CONFIRM_AMBULANCE':
       return (
         <div className="controls two">
-          <button className="btn ok" onClick={() => tap('YES')}>{t('yes')}</button>
-          <button className="btn" onClick={() => tap('NO')}>{t('no')}</button>
-        </div>
-      );
-    case 'RECOVERY':
-      return (
-        <div className="controls two">
-          <button className="btn primary" onClick={() => tap('NOT_BREATHING')}>{t('notBreathing')}</button>
-          <button className="btn" onClick={() => tap('AMBULANCE')}>{t('ambulance')}</button>
+          {B({ cls: 'ok', on: () => tap('YES'), k: 'yes' })}
+          {B({ on: () => tap('NO'), k: 'no' })}
         </div>
       );
     default:
@@ -252,22 +274,31 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
   };
   return (
     <div className="handover">
-      <h2 lang={lang}>{ui(lang, 'handoverTitle')}</h2>
+      <div>
+        <span className="eyebrow hot">For the ambulance crew</span>
+        <h2 lang={lang}>{ui(lang, 'handoverTitle')}</h2>
+      </div>
       {h && (
-        <div className="card cpr-total">
-          <span className="big num">{mmss(h.cprMs)}</span>
-          <span className="muted">CPR time</span>
+        <div className="stat-row">
+          <div className="stat hot">
+            <span className="k">CPR time</span>
+            <span className="v">{mmss(h.cprMs)}</span>
+          </div>
+          <div className="stat">
+            <span className="k">Start to first push</span>
+            <span className="v">{h.collapseToCprSec != null ? mmss(h.collapseToCprSec * 1000) : '–'}</span>
+          </div>
         </div>
       )}
       <div className="card">
-        <ul className="facts">{h?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        <ol className="steps-done">{h?.lines.map((l, i) => <li key={i}>{l}</li>)}</ol>
       </div>
       {inc && (
         <div className="card qr">
           <img src={`/api/report/${inc.token}/qr.svg`} alt="QR code for the full report" />
           <div>
             <strong>Full timeline for the crew</strong>
-            <div className="muted" style={{ fontSize: 15 }}>
+            <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>
               Scan to open the report with the family's words and times.
             </div>
           </div>
@@ -275,6 +306,7 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       )}
       <div className="controls two">
         <button className="btn primary" onClick={() => runtime.readHandover()}>
+          <SpeakerIcon size={22} />
           Read aloud
         </button>
         <button className="btn" onClick={() => void share()} disabled={!inc}>
@@ -288,11 +320,11 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
   );
 }
 
-function MicIcon() {
+function SpeakerIcon({ size = 64 }: { size?: number }) {
   return (
-    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
     </svg>
   );
 }

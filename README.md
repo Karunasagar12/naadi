@@ -110,4 +110,4 @@ Voice packs are optional. `npm run voices` records every line into `apps/web/pub
 
 ## Stack
 
-TypeScript throughout. React 19 and Vite 7 for the app, Web Audio for the beat, an AudioWorklet for microphone capture, Leaflet with CARTO dark tiles for the console map. Fastify 5 on Node 22 for the server, with WebSockets for speech streaming and Server-Sent Events for the live console. Sarvam AI for speech recognition, Indian-language voices and translation; ElevenLabs for English voice.
+TypeScript throughout. React 19 and Vite 7 for the app, Web Audio for the beat, an AudioWorklet for microphone capture, Leaflet with OpenStreetMap tiles (no key needed) for the console map. Fastify 5 on Node 22 for the server, with WebSockets for speech streaming and Server-Sent Events for the live console. Sarvam AI for speech recognition, Indian-language voices and translation; ElevenLabs for English voice.

@@ -38,44 +38,52 @@ export default function Report({ token }: { token: string }) {
   const t = data ? totals(data.events, now) : null;
 
   return (
-    <div className="report">
-      <header>
-        <span className="wordmark">
-          <i aria-hidden="true" />
-          Naadi
-        </span>
-        {data?.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
-      </header>
-      <div>
-        <div className="muted">Handover report · started {data ? clock(data.createdAt) : '…'} IST</div>
-        <h1>{data ? phaseWords(data.phase) : 'Loading…'}</h1>
-        {data?.lang && <div className="muted">Family speaks {LANG_META[data.lang].name}</div>}
-      </div>
-      {error && <div className="chip dot warn">{error}</div>}
-      {t && (
-        <div className="kpis">
-          <div className="kpi">
-            <div className="v num">{mmss(t.cprMs)}</div>
-            <div className="k">CPR time{t.running ? ' (running)' : ''}</div>
-          </div>
-          <div className="kpi">
-            <div className="v num">{t.cprStartedAt && data ? mmss(t.cprStartedAt - data.createdAt) : '–'}</div>
-            <div className="k">Start to first push</div>
-          </div>
-          <div className="kpi">
-            <div className="v num">{t.switches}</div>
-            <div className="k">Switch prompts</div>
-          </div>
+    <div className="paper">
+      <div className="report">
+        <header>
+          <span className="wordmark">
+            <i aria-hidden="true" />
+            naadi <small>handover report</small>
+          </span>
+          {data?.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
+        </header>
+        <div>
+          <span className="eyebrow">Started {data ? clock(data.createdAt) : '…'} IST</span>
+          <h1>{data ? phaseWords(data.phase) : 'Loading…'}</h1>
+          {data?.lang && (
+            <div className="sub">
+              Family speaks {LANG_META[data.lang].name} ({LANG_META[data.lang].native}). Their words are shown as said, with English under them.
+            </div>
+          )}
         </div>
-      )}
-      {data && (
-        <section className="card">
-          <Timeline events={data.events} />
-        </section>
-      )}
-      <p className="muted" style={{ fontSize: 14 }}>
-        Times are from the family's phone. Naadi guides the rhythm; it cannot measure compression depth. This report is deleted after 24 hours.
-      </p>
+        {error && <div className="chip dot warn">{error}</div>}
+        {t && (
+          <div className="kpis">
+            <div className={`kpi ${t.running ? 'hot' : ''}`}>
+              <div className="v">{mmss(t.cprMs)}</div>
+              <div className="k">CPR time{t.running ? ' · running' : ''}</div>
+            </div>
+            <div className="kpi">
+              <div className="v">{t.cprStartedAt && data ? mmss(t.cprStartedAt - data.createdAt) : '–'}</div>
+              <div className="k">Start to first push</div>
+            </div>
+            <div className="kpi">
+              <div className="v">{t.switches}</div>
+              <div className="k">Switch prompts</div>
+            </div>
+          </div>
+        )}
+        {data && (
+          <section className="sheet-card">
+            <span className="eyebrow">Timeline</span>
+            <div style={{ height: 12 }} />
+            <Timeline events={data.events} />
+          </section>
+        )}
+        <p className="note">
+          Times are from the family's phone, in IST. Naadi guides the rhythm; it cannot measure compression depth. This report is deleted after 24 hours.
+        </p>
+      </div>
     </div>
   );
 }

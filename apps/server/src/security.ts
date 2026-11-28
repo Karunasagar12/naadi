@@ -81,7 +81,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://*.basemaps.cartocdn.com",
+    "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "media-src 'self' blob: data:",
     "connect-src 'self'",
     "font-src 'self' data:",
