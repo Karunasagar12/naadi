@@ -70,3 +70,28 @@ export function recordWords(kind: string, detail?: string): string {
   if (detail === 'unsure') return `${w} (family not sure, treated as no)`;
   return w;
 }
+
+const ROLE: Record<string, string> = { nurse: 'nurse', doctor: 'doctor', first_aider: 'first aider', security: 'security' };
+const ACTION: Record<string, string> = { dispatch_ambulance: 'Dispatch the ambulance', alert_responders: 'Alert trained responders nearby', prealert_hospital: 'Pre-alert the hospital' };
+export const actionWords = (a: string) => ACTION[a] ?? a;
+
+/** One line for the 108 timeline about a network change. `before` names the responder. */
+export function netWords(ev: import('@naadi/core').NetEvent, before: import('@naadi/core').NetworkState): string {
+  switch (ev.net) {
+    case 'copilot':
+      return `Operator approved: ${actionWords(ev.action).toLowerCase()}`;
+    case 'responders_alerted':
+      return `${ev.responders.length} trained responders alerted`;
+    case 'responder': {
+      const r = before.responders.find((x) => x.id === ev.id);
+      const who = r ? `${r.name} (${ROLE[r.role] ?? r.role})` : 'A responder';
+      return ev.status === 'accepted' ? `${who} is on the way, ${ev.etaMin ?? '?'} min` : ev.status === 'declined' ? `${who} can't come` : `${who} reached the patient`;
+    }
+    case 'ambulance':
+      return ev.status === 'dispatched' ? `Ambulance ${ev.unit ?? ''} dispatched, ${ev.etaMin ?? '?'} min` : 'Ambulance reached the scene';
+    case 'ambulance_eta':
+      return `Ambulance ${ev.etaMin} min away`;
+    case 'hospital':
+      return ev.status === 'prealerted' ? `${ev.name ?? 'Hospital'} pre-alerted` : 'Hospital is ready';
+  }
+}

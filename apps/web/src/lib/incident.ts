@@ -1,4 +1,4 @@
-import type { Lang } from '@naadi/core';
+import type { Lang, NetEvent } from '@naadi/core';
 
 export type ServerEvent = { n: number; at: number; cid: string } & (
   | { kind: 'record'; record: string; detail?: string }
@@ -9,6 +9,7 @@ export type ServerEvent = { n: number; at: number; cid: string } & (
   | { kind: 'lang'; lang: Lang }
   | { kind: 'handover'; lines: string[] }
   | { kind: 'ended' }
+  | { kind: 'net'; ev: NetEvent }
 );
 
 export interface Summary {

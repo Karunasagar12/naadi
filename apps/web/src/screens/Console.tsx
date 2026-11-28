@@ -1,9 +1,9 @@
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LANG_META } from '@naadi/core';
+import { LANGS, LANG_META, networkOf, suggest, type CopilotAction } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
-import { ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
+import { actionWords, ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
 import { navigate } from '../lib/router';
 
@@ -160,6 +160,7 @@ function Dispatch({ onOut }: { onOut: () => void }) {
         </div>
         <span className="sep" />
         <span className="clock">{istNow(now)} IST</span>
+        <WarmVoices />
         <button className="chip" onClick={() => void logout()}>
           Log out
         </button>
@@ -288,6 +289,7 @@ function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: 
           <div className="k">Switches</div>
         </div>
       </div>
+      <Copilot sum={sum} detail={detail} />
       <div className="transcript" ref={scroller}>
         <Timeline events={detail.events} />
       </div>
@@ -347,4 +349,112 @@ function ConsoleMap({ list, selected, onSelect }: { list: Summary[]; selected: s
   }, [selected, list.find((x) => x.id === selected)?.location?.lat]);
 
   return <div className="map" ref={el} />;
+}
+
+const ACTIONS: CopilotAction[] = ['dispatch_ambulance', 'alert_responders', 'prealert_hospital'];
+
+/**
+ * The 108 copilot: plain rules suggest the next step, the operator approves it. Nothing in
+ * the network moves without that tap. In the prototype the responders, ambulance and
+ * hospital that answer are simulated.
+ */
+function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const net = networkOf(detail.events.flatMap((e) => (e.kind === 'net' ? [{ at: e.at, ev: e.ev }] : [])));
+  const tips = suggest({ cprStarted: sum.cprStartedAt != null, located: sum.location != null, ended: sum.ended }, net);
+  const done = (a: CopilotAction) => net.approved.includes(a);
+  const act = async (action: string) => {
+    setBusy(action);
+    setErr(null);
+    try {
+      const r = await fetch(`/api/staff/incidents/${sum.id}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
+      if (!r.ok && r.status !== 409) setErr(r.status === 401 ? 'Signed out. Log in again.' : 'That did not go through. Try again.');
+    } catch {
+      setErr('No connection. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (sum.ended && !net.approved.length) return null;
+  const helper = net.responders.find((r) => r.status === 'arrived') ?? net.responders.find((r) => r.status === 'accepted');
+  return (
+    <div className="copilot" aria-label="Copilot">
+      <div className="eyebrow">Copilot{sum.mode === 'practice' ? ' · simulated network' : ''}</div>
+      {!sum.ended &&
+        ACTIONS.filter((a) => !done(a)).map((a) => {
+          const tip = tips.find((t) => t.action === a);
+          return (
+            <div key={a} className={`suggest ${tip ? 'on' : ''}`}>
+              <div>
+                <b>{actionWords(a)}</b>
+                {tip && <small>{tip.why}</small>}
+              </div>
+              <button className={`chip ${tip ? 'call' : ''}`} disabled={busy != null} onClick={() => void act(a)}>
+                {busy === a ? '…' : 'Approve'}
+              </button>
+            </div>
+          );
+        })}
+      {err && <div className="silent">{err}</div>}
+      {(net.responders.length > 0 || net.ambulance.status !== 'none' || net.hospital.status !== 'none') && (
+        <ul className="netlist">
+          {net.responders.length > 0 && (
+            <li>
+              <span>Responder</span>
+              <b>{helper ? `${helper.name}, ${helper.status === 'arrived' ? 'with the patient' : `${helper.etaMin ?? '?'} min`}` : `${net.responders.length} alerted, waiting`}</b>
+            </li>
+          )}
+          {net.ambulance.status !== 'none' && (
+            <li>
+              <span>Ambulance</span>
+              <b>
+                {net.ambulance.unit ?? '108'} · {net.ambulance.status === 'arrived' ? 'on scene' : `${net.ambulance.etaMin ?? '?'} min`}
+              </b>
+              {net.ambulance.status === 'dispatched' && !sum.ended && (
+                <button className="chip" disabled={busy != null} onClick={() => void act('ambulance_arrived')}>
+                  Mark arrived
+                </button>
+              )}
+            </li>
+          )}
+          {net.hospital.status !== 'none' && (
+            <li>
+              <span>Hospital</span>
+              <b>
+                {net.hospital.name} · {net.hospital.status === 'ready' ? 'ready' : 'pre-alerted'}
+              </b>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Makes every spoken line for every language ahead of time, so no rescue waits on a voice. */
+function WarmVoices() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const count = async () => {
+    const h = (await (await fetch('/api/health')).json()) as { voiceDisk?: Record<string, number> };
+    return Object.values(h.voiceDisk ?? {}).reduce((a, b) => a + b, 0);
+  };
+  const go = async () => {
+    const r = await fetch('/api/console/voices/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ langs: LANGS }) });
+    if (r.status !== 202 && r.status !== 409) return setMsg(r.status === 503 ? 'Voice is off' : 'Could not start');
+    setMsg('Preparing…');
+    let last = -1;
+    for (let i = 0; i < 120; i++) {
+      await new Promise((res) => setTimeout(res, 5000));
+      const n = await count().catch(() => last);
+      setMsg(`${n} voices ready`);
+      if (n === last) break;
+      last = n;
+    }
+  };
+  return (
+    <button className="chip" disabled={msg === 'Preparing…'} onClick={() => void go()} title="Make every spoken line ahead of time">
+      {msg ?? 'Prepare voices'}
+    </button>
+  );
 }

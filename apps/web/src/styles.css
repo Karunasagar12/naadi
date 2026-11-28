@@ -356,7 +356,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .console .mapcol { position: relative; min-height: 0; }
 .console .map { position: absolute; inset: 0; background: #0d0c0b; }
 .console .map-empty { position: absolute; z-index: 500; left: 50%; bottom: 22px; transform: translateX(-50%); }
-.console .detail { min-height: 0; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+.console .detail { min-height: 0; display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; }
 .console .detail header { padding: 16px 20px 14px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
 .console .detail .lang { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .console .detail h2 { margin: 0; font-family: var(--display); font-stretch: 85%; font-weight: 800; font-size: 28px; line-height: 1.02; letter-spacing: -0.015em; }
@@ -415,3 +415,18 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
   .paper { --bg: #fff; }
   .report .noprint { display: none; }
 }
+
+/* 108 copilot */
+.console .detail .copilot { padding: 12px 20px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; max-height: 38vh; overflow: auto; }
+.copilot .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3, var(--ink-2)); }
+.copilot .suggest { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; opacity: 0.7; }
+.copilot .suggest.on { opacity: 1; border-color: var(--pulse-line); background: var(--pulse-soft); }
+.copilot .suggest b { display: block; font-size: 14px; }
+.copilot .suggest small { display: block; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.copilot .suggest button:disabled { opacity: 0.5; cursor: default; }
+.copilot .netlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.copilot .netlist li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.copilot .netlist li span { width: 82px; color: var(--ink-2); }
+.copilot .netlist li b { flex: 1; font-weight: 600; }
+.chip.net { font-size: 13px; min-height: 30px; padding: 2px 10px; }
+.tl .ev.net::before { content: '◆ '; color: var(--ok); }
