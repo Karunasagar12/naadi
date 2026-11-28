@@ -35,6 +35,47 @@ describe('VoiceCache', () => {
     expect(b.stats()).toEqual({ hi: { mp3: 0, wav: 1 } });
   });
 
+  it('fails fast for a minute after a failure, then tries again', async () => {
+    let t = 1_000;
+    let fail = true;
+    const synth: Synth = async (l, x) => (fail ? Promise.reject(new Error('down')) : fake(l, x));
+    const c = new VoiceCache(dir, synth, () => t);
+    const id = LINE_IDS[1]!;
+    await expect(c.get('ta', id)).rejects.toThrow('down');
+    fail = false;
+    await expect(c.get('ta', id)).rejects.toThrow('recently failed');
+    t += 61_000;
+    expect((await c.get('ta', id)).bytes.toString()).toBe('audio ta');
+  });
+
+  it('serves a stand-in voice without keeping it, so the real voice is tried later', async () => {
+    let t = 1_000;
+    let standIn = true;
+    const synth: Synth = async (l) => ({ bytes: Buffer.from(standIn ? 'sarvam' : 'eleven'), type: standIn ? 'audio/wav' : 'audio/mpeg', standIn });
+    const c = new VoiceCache(dir, synth, () => t);
+    const id = LINE_IDS[2]!;
+    expect((await c.get('en', id)).bytes.toString()).toBe('sarvam');
+    standIn = false;
+    expect((await c.get('en', id)).bytes.toString()).toBe('sarvam');
+    t += 11 * 60_000;
+    expect((await c.get('en', id)).bytes.toString()).toBe('eleven');
+    expect((await new VoiceCache(dir, synth).get('en', id)).bytes.toString()).toBe('eleven');
+  });
+
+  it('never runs more than two syntheses at once', async () => {
+    let live = 0;
+    let peak = 0;
+    const slow: Synth = async (l, x) => {
+      peak = Math.max(peak, ++live);
+      await new Promise((r) => setTimeout(r, 5));
+      live--;
+      return fake(l, x);
+    };
+    const c = new VoiceCache(dir, slow);
+    await Promise.all(LINE_IDS.slice(0, 8).map((id) => c.get('kn', id)));
+    expect(peak).toBe(2);
+  });
+
   it('warms every line of a language and counts failures', async () => {
     let n = 0;
     const flaky: Synth = async (l, t) => (++n % 5 === 0 ? Promise.reject(new Error('busy')) : fake(l, t));

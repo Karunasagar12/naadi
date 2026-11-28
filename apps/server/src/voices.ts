@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGS, LINE_IDS, line, type Lang, type LineId } from '@naadi/core';
@@ -6,6 +7,8 @@ import { speak } from './sarvam.js';
 export interface VoiceAudio {
   bytes: Buffer;
   type: 'audio/wav' | 'audio/mpeg';
+  /** Spoken by a stand-in engine (Sarvam for English): served, but not kept, so the real voice is tried again. */
+  standIn?: boolean;
 }
 
 export type Synth = (lang: Lang, text: string) => Promise<VoiceAudio>;
@@ -46,6 +49,7 @@ export function defaultSynth(sarvamKey: string | null, elevenKey: string | null)
         return { bytes: await elevenSpeak(elevenKey, text), type: 'audio/mpeg' };
       } catch (err) {
         if (!sarvamKey) throw err;
+        return { bytes: await speak(sarvamKey, text, lang), type: 'audio/wav', standIn: true };
       }
     }
     if (!sarvamKey) throw new Error('no voice for this language');
@@ -58,19 +62,28 @@ export function defaultSynth(sarvamKey: string | null, elevenKey: string | null)
  * so every phone after the first hears them instantly and no key ever leaves the server.
  */
 export class VoiceCache {
-  private mem = new Map<string, VoiceAudio>();
+  private mem = new Map<string, { audio: VoiceAudio; until: number }>();
   private inflight = new Map<string, Promise<VoiceAudio>>();
+  private failedUntil = new Map<string, number>();
+  private running = 0;
+  private waiting: (() => void)[] = [];
   private readonly dir: string;
 
   constructor(
     dataDir: string,
     private readonly synth: Synth,
+    private readonly now: () => number = Date.now,
   ) {
     this.dir = path.join(dataDir, 'voice');
   }
 
+  /** The file name carries a hash of the words and the English voice, so editing a line never serves old audio. */
   private file(lang: Lang, id: LineId, type: VoiceAudio['type']) {
-    return path.join(this.dir, lang, `${id}.${type === 'audio/mpeg' ? 'mp3' : 'wav'}`);
+    const tag = createHash('sha1')
+      .update(`${line(lang, id)}|${lang === 'en' ? (process.env.ELEVENLABS_VOICE_ID ?? '') : ''}`)
+      .digest('hex')
+      .slice(0, 8);
+    return path.join(this.dir, lang, `${id}.${tag}.${type === 'audio/mpeg' ? 'mp3' : 'wav'}`);
   }
 
   private fromDisk(lang: Lang, id: LineId): VoiceAudio | null {
@@ -81,18 +94,39 @@ export class VoiceCache {
     return null;
   }
 
+  /** At most two calls to the voice services at a time, warm-up and phones together, so a new language can't trip their rate limits. */
+  private async slot<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.running >= 2) await new Promise<void>((r) => this.waiting.push(r));
+    this.running++;
+    try {
+      return await fn();
+    } finally {
+      this.running--;
+      this.waiting.shift()?.();
+    }
+  }
+
   get(lang: Lang, id: LineId): Promise<VoiceAudio> {
     const key = `${lang}/${id}`;
-    const hit = this.mem.get(key) ?? this.fromDisk(lang, id);
-    if (hit) {
-      this.mem.set(key, hit);
-      return Promise.resolve(hit);
+    const t = this.now();
+    const held = this.mem.get(key);
+    if (held && held.until > t) return Promise.resolve(held.audio);
+    const disk = this.fromDisk(lang, id);
+    if (disk) {
+      this.mem.set(key, { audio: disk, until: Infinity });
+      return Promise.resolve(disk);
     }
+    // A line that just failed fails fast for a minute, instead of calling the service on every request.
+    if ((this.failedUntil.get(key) ?? 0) > t) return Promise.reject(new Error('voice recently failed'));
     let p = this.inflight.get(key);
     if (!p) {
-      p = this.synth(lang, line(lang, id))
+      p = this.slot(() => this.synth(lang, line(lang, id)))
         .then((audio) => {
-          this.mem.set(key, audio);
+          if (audio.standIn) {
+            this.mem.set(key, { audio, until: this.now() + 10 * 60_000 });
+            return audio;
+          }
+          this.mem.set(key, { audio, until: Infinity });
           try {
             mkdirSync(path.join(this.dir, lang), { recursive: true });
             writeFileSync(this.file(lang, id, audio.type), audio.bytes);
@@ -100,6 +134,10 @@ export class VoiceCache {
             /* memory copy still serves */
           }
           return audio;
+        })
+        .catch((err: unknown) => {
+          this.failedUntil.set(key, this.now() + 60_000);
+          throw err;
         })
         .finally(() => this.inflight.delete(key));
       this.inflight.set(key, p);
@@ -110,7 +148,7 @@ export class VoiceCache {
   /** Lines held per language and engine, for the health check: "en": { mp3: 20 } means ElevenLabs spoke English. */
   stats(): Record<string, { mp3: number; wav: number }> {
     const out: Record<string, { mp3: number; wav: number }> = {};
-    for (const [key, audio] of this.mem) {
+    for (const [key, { audio }] of this.mem) {
       const lang = key.split('/')[0]!;
       const row = (out[lang] ??= { mp3: 0, wav: 0 });
       row[audio.type === 'audio/mpeg' ? 'mp3' : 'wav']++;

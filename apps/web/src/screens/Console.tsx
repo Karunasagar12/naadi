@@ -91,11 +91,12 @@ function Dispatch({ onOut }: { onOut: () => void }) {
     });
     es.addEventListener('snapshot', (e) => {
       const d = JSON.parse((e as MessageEvent).data) as { incidents: Summary[] };
+      d.incidents = d.incidents.map(onLocalClock);
       setList(d.incidents);
       setSelected((cur) => cur ?? d.incidents.find((i) => !i.ended)?.id ?? null);
     });
     es.addEventListener('incident', (e) => {
-      const s = JSON.parse((e as MessageEvent).data) as Summary;
+      const s = onLocalClock(JSON.parse((e as MessageEvent).data) as Summary);
       setList((cur) => [s, ...cur.filter((x) => x.id !== s.id)].sort((a, b) => b.updatedAt - a.updatedAt));
       setSelected((cur) => cur ?? s.id);
     });
@@ -180,6 +181,12 @@ function Dispatch({ onOut }: { onOut: () => void }) {
       {sel && detail && detail.id === sel.id && <DetailPanel sum={sel} detail={detail} now={now} />}
     </div>
   );
+}
+
+/** Move the server's "last heard" onto this browser's clock, so a console with a wrong clock still judges silence right. */
+function onLocalClock(s: Summary): Summary {
+  if (s.seenAt == null || s.serverNow == null) return s;
+  return { ...s, seenAt: Date.now() - (s.serverNow - s.seenAt) };
 }
 
 function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: number }) {

@@ -80,6 +80,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     login: new RateLimiter(5, 5 / 60),
     tts: new RateLimiter(10, 10 / 60),
     report: new RateLimiter(60, 2),
+    voice: new RateLimiter(120, 4),
   };
   const limited = (lim: RateLimiter, req: FastifyRequest, reply: FastifyReply, route: string) => {
     if (lim.take(`${route}:${req.ip}`)) return false;
@@ -164,6 +165,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // The coach's fixed lines in the server's voice. Only known lines, so nothing else can be spoken here.
   app.get<{ Params: { lang: string; id: string } }>('/api/voice/:lang/:id', async (req, reply) => {
+    if (limited(limits.voice, req, reply, 'voice')) return;
     const { lang } = req.params;
     const id = req.params.id.replace(/\.(mp3|wav)$/, '');
     if (!voices || !isLang(lang) || !(LINE_IDS as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });

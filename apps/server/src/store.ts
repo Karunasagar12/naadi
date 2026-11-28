@@ -55,6 +55,8 @@ export interface IncidentSummary {
   cprStartedAt: number | null;
   lastUtterance: string | null;
   seenAt: number;
+  /** The server's clock when this summary was made, so a console with a skewed clock can still judge silence. */
+  serverNow: number;
 }
 
 type Line =
@@ -142,7 +144,7 @@ export class Store {
     const createdAt = this.now();
     const base = { id, token, createdAt, mode, lang };
     this.write({ op: 'create', incident: base });
-    const inc: Incident = { ...base, updatedAt: createdAt, phase: 'IDLE', location: null, ended: false, events: [] };
+    const inc: Incident = { ...base, updatedAt: createdAt, seenAt: createdAt, phase: 'IDLE', location: null, ended: false, events: [] };
     this.index(inc);
     this.emit(inc, null);
     return inc;
@@ -170,10 +172,11 @@ export class Store {
   }
 
   /** The phone checked in. Tells the console the session is still alive without adding to its log. */
-  touch(id: string, at = Date.now()) {
+  touch(id: string, at = this.now()) {
     const inc = this.incidents.get(id);
     if (!inc) return;
-    const was = inc.seenAt ?? inc.updatedAt;
+    // Server receipt time only: a phone whose clock runs fast must not hide its own silence.
+    const was = inc.seenAt ?? 0;
     inc.seenAt = Math.max(was, at);
     // Consoles hear each heartbeat (one every 15 s), not every event batch, which already emits.
     if (at - was > 10_000) this.emit(inc, null);
@@ -222,7 +225,8 @@ export function summarize(inc: Incident): IncidentSummary {
     ended: inc.ended,
     cprStartedAt,
     lastUtterance,
-    seenAt: Math.max(inc.seenAt ?? 0, inc.updatedAt),
+    seenAt: inc.seenAt ?? inc.createdAt,
+    serverNow: Date.now(),
   };
 }
 

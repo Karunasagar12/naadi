@@ -54,7 +54,7 @@ export class IncidentSync {
   private flushing = false;
   private readonly key: string;
   private listeners = new Set<() => void>();
-  private pulse: number;
+  private pulse: number | null = null;
 
   constructor(
     private readonly mode: Mode,
@@ -62,8 +62,6 @@ export class IncidentSync {
   ) {
     this.key = `naadi:pending:${Date.now()}`;
     window.addEventListener('online', this.kick);
-    // A quiet check-in so the 108 console can tell a phone that is still coaching from one that dropped.
-    this.pulse = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
   }
 
   private async heartbeat() {
@@ -74,7 +72,7 @@ export class IncidentSync {
         headers: { 'content-type': 'application/json', 'x-incident-token': this.handle.token },
         body: JSON.stringify({ events: [] }),
       });
-      this.setOnline(res.ok);
+      this.setOnline(res.status < 500); // a 404 or 429 is the server talking, so the network is fine
     } catch {
       this.setOnline(false);
     }
@@ -125,6 +123,8 @@ export class IncidentSync {
   }
 
   async start(): Promise<IncidentHandle | null> {
+    // A quiet check-in so the 108 console can tell a phone that is still coaching from one that dropped.
+    if (this.pulse == null) this.pulse = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
     await this.flush();
     return this.handle;
   }
@@ -172,7 +172,8 @@ export class IncidentSync {
 
   dispose() {
     window.removeEventListener('online', this.kick);
-    clearInterval(this.pulse);
+    if (this.pulse != null) clearInterval(this.pulse);
+    this.pulse = null;
     if (this.timer != null) clearTimeout(this.timer);
     void this.flush();
   }

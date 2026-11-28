@@ -24,6 +24,7 @@ export interface Summary {
   lastUtterance: string | null;
   /** When the phone last checked in. */
   seenAt?: number;
+  serverNow?: number;
 }
 
 export interface Detail {

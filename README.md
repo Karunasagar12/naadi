@@ -62,6 +62,7 @@ The language is picked up from what the rescuer says. Answers are understood in 
 - Status in words (*Checking breathing*, *CPR running*), the CPR timer and switch count
 - The family's words in their own script, with the English translation under each line
 - Location with accuracy and an *Open in Maps* link
+- A warning when a phone stops checking in for 45 seconds, so the dispatcher knows to call back
 
 The console is a simulation of what a 108 dispatcher could see. It is not connected to any real 108 system.
 

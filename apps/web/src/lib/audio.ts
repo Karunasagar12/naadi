@@ -235,6 +235,7 @@ export class AudioEngine {
           end();
         },
       };
+      this.voiceOk = true; // a real voice is speaking, whatever happened to an earlier line
       this.setSpeaking(1);
       onStart?.(buf.duration * 1000);
       src.start();
