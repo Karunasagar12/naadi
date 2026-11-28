@@ -199,7 +199,7 @@ function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: 
           {sum.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
         </div>
         <h2>{sum.ended ? 'Closed' : phaseWords(sum.phase)}</h2>
-        {silentFor(sum, now) && <div className="silent">No word from the phone since {ago(sum.seenAt ?? sum.updatedAt, now)}.{sum.mode === 'live' ? ' Call the family back.' : ''}</div>}
+        {silentFor(sum, now) && <div className="silent">No word from the phone for {mmss(now - (sum.seenAt ?? sum.updatedAt))}.{sum.mode === 'live' ? ' Call the family back.' : ''}</div>}
         <div className="muted" style={{ fontSize: 15 }}>
           {loc ? (
             <>
