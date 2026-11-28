@@ -358,6 +358,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .console .detail .loc a { color: var(--pulse-hi); text-decoration: none; font-weight: 600; }
 .console .detail .kpis { padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .console .detail .kpi { padding: 10px 12px; background: var(--s1); }
+.console .detail .kpi.hot { background: var(--pulse); box-shadow: 0 14px 40px -18px rgba(255, 91, 48, 0.7); }
 .console .detail .kpi .v { font-size: 30px; }
 .console .transcript { overflow: auto; padding: 16px 20px 24px; }
 .console .empty { padding: 28px 18px; color: var(--ink-3); text-align: center; font-size: 15px; }
