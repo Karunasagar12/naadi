@@ -1,7 +1,7 @@
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LANGS, LANG_META, networkOf, suggest, type CopilotAction } from '@naadi/core';
+import { LANGS, LANG_META, LINE_IDS, networkOf, suggest, type CopilotAction } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { actionWords, ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
@@ -443,17 +443,21 @@ function WarmVoices() {
     const r = await fetch('/api/console/voices/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ langs: LANGS }) });
     if (r.status !== 202 && r.status !== 409) return setMsg(r.status === 503 ? 'Voice is off' : 'Could not start');
     setMsg('Preparing…');
+    const all = LINE_IDS.length * LANGS.length;
     let last = -1;
-    for (let i = 0; i < 120; i++) {
+    let still = 0;
+    for (let i = 0; i < 240; i++) {
       await new Promise((res) => setTimeout(res, 5000));
       const n = await count().catch(() => last);
-      setMsg(`${n} voices ready`);
-      if (n === last) break;
+      setMsg(`${n} / ${all} voices ready`);
+      if (n >= all) break;
+      still = n === last ? still + 1 : 0;
+      if (still >= 6) break; // nothing new for 30 s: stopped or out of credit
       last = n;
     }
   };
   return (
-    <button className="chip" disabled={msg === 'Preparing…'} onClick={() => void go()} title="Make every spoken line ahead of time">
+    <button className="chip" disabled={msg != null && !msg.startsWith(String(LINE_IDS.length * LANGS.length))} onClick={() => void go()} title="Make every spoken line ahead of time">
       {msg ?? 'Prepare voices'}
     </button>
   );
