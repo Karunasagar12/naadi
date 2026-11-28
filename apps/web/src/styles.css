@@ -170,7 +170,7 @@ button.chip:hover { border-color: var(--line-strong); color: var(--ink); }
 .overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(7, 12, 23, 0.92); padding: 24px; }
 
 /* handover */
-.handover { display: grid; gap: 16px; align-content: start; overflow: auto; padding: 8px 2px; width: 100%; }
+.handover { display: grid; gap: 16px; align-content: start; overflow: auto; padding: 20px 2px 8px; width: 100%; }
 .handover h2 { margin: 0; font-size: 26px; line-height: 1.15; }
 .card { background: var(--bg-raise); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px; }
 .facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -212,6 +212,7 @@ button.chip:hover { border-color: var(--line-strong); color: var(--ink); }
 .console .item .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .console .item .who { font-weight: 600; font-size: 17px; }
 .console .item .state { font-size: 15px; color: var(--ink-2); }
+.console .silent { font-size: 14px; font-weight: 600; color: var(--warn); margin-top: 4px; }
 .console .item .last { font-size: 14px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); margin-right: 8px; }
 .status-dot.cpr { background: var(--pulse); box-shadow: 0 0 0 0 var(--pulse); animation: beat 0.545s ease-out infinite; }

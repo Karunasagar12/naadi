@@ -36,7 +36,6 @@ const ClientEventZ = z.discriminatedUnion('kind', [
 const EventsBodyZ = z.object({
   events: z
     .array(z.intersection(ClientEventZ, z.object({ cid: z.string().min(1).max(40), at: z.number().int().positive() })))
-    .min(1)
     .max(50),
 });
 const CreateBodyZ = z.object({ mode: z.enum(['live', 'practice']), lang: LangZ.nullable() });
@@ -157,6 +156,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         addTranslation(inc, ev);
       }
     }
+    // An empty batch is the phone's heartbeat; any batch proves the phone is still there.
+    store.touch(inc.id);
     return { stored, received: body.data.events.length };
   });
 

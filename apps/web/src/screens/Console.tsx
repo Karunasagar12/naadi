@@ -3,7 +3,7 @@ import L from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANG_META } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
-import { ago, mmss, phaseTone, phaseWords } from '../lib/format';
+import { ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
 import { navigate } from '../lib/router';
 
@@ -149,6 +149,7 @@ function Dispatch({ onOut }: { onOut: () => void }) {
           {list.length === 0 && <li className="empty">No emergencies. Practice runs show here with a PRACTICE tag.</li>}
           {list.map((i) => {
             const tone = i.ended ? 'done' : phaseTone(i.phase);
+            const quiet = silentFor(i, now);
             return (
               <li key={i.id}>
                 <button className="item" aria-current={i.id === selected} onClick={() => setSelected(i.id)}>
@@ -161,8 +162,9 @@ function Dispatch({ onOut }: { onOut: () => void }) {
                   </div>
                   <div className="state">
                     {i.ended ? 'Closed' : phaseWords(i.phase)}
-                    {i.cprStartedAt && !i.ended ? ` · ${mmss(now - i.cprStartedAt)}` : ''}
+                    {i.cprStartedAt && tone === 'cpr' && !quiet ? ` · ${mmss(now - i.cprStartedAt)}` : ''}
                   </div>
+                  {quiet && <div className="silent">Phone silent for {mmss(quiet)}.{i.mode === 'live' ? ' Call the family back.' : ''}</div>}
                   {i.lastUtterance && (
                     <div className="last" lang={i.lang ?? undefined}>
                       “{i.lastUtterance}”
@@ -197,6 +199,7 @@ function DetailPanel({ sum, detail, now }: { sum: Summary; detail: Detail; now: 
           {sum.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
         </div>
         <h2>{sum.ended ? 'Closed' : phaseWords(sum.phase)}</h2>
+        {silentFor(sum, now) && <div className="silent">No word from the phone since {ago(sum.seenAt ?? sum.updatedAt, now)}.{sum.mode === 'live' ? ' Call the family back.' : ''}</div>}
         <div className="muted" style={{ fontSize: 15 }}>
           {loc ? (
             <>

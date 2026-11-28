@@ -161,6 +161,23 @@ describe('108 console', () => {
     expect(one.body).not.toContain(inc.token);
   });
 
+  it('takes an empty batch as a heartbeat that the console can see', async () => {
+    const inc = await create();
+    const before = Date.now();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/incidents/${inc.id}/events`,
+      headers: { 'x-incident-token': inc.token },
+      payload: { events: [] },
+    });
+    expect(res.json()).toEqual({ stored: 0, received: 0 });
+    const cookie = await login();
+    const list = (await app.inject({ url: '/api/console/incidents', headers: { cookie } })).json();
+    expect(list.incidents[0].seenAt).toBeGreaterThanOrEqual(before);
+    const detail = (await app.inject({ url: `/api/console/incidents/${inc.id}`, headers: { cookie } })).json();
+    expect(detail.events).toHaveLength(0);
+  });
+
   it('rate-limits PIN guesses', async () => {
     let last = 0;
     for (let i = 0; i < 8; i++) last = (await app.inject({ method: 'POST', url: '/api/console/login', payload: { pin: 'x' } })).statusCode;

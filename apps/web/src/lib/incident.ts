@@ -22,6 +22,8 @@ export interface Summary {
   ended: boolean;
   cprStartedAt: number | null;
   lastUtterance: string | null;
+  /** When the phone last checked in. */
+  seenAt?: number;
 }
 
 export interface Detail {

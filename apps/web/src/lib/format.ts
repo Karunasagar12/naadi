@@ -15,6 +15,15 @@ export function ago(ms: number, now = Date.now()): string {
   return `${Math.round(m / 60)} h ago`;
 }
 
+/** The phone checks in every 15 s while coaching; three missed check-ins means the console should worry. */
+export const SILENT_MS = 45_000;
+
+export function silentFor(s: { ended: boolean; phase: string; seenAt?: number; updatedAt: number }, now: number): number | null {
+  if (s.ended || s.phase === 'HANDOVER') return null;
+  const quiet = now - (s.seenAt ?? s.updatedAt);
+  return quiet > SILENT_MS ? quiet : null;
+}
+
 const PHASE_WORDS: Record<string, string> = {
   IDLE: 'Starting',
   LISTEN: 'Listening for the family',

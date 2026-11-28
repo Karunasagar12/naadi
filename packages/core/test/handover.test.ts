@@ -30,7 +30,7 @@ describe('handover summary', () => {
     const text = h.lines.join('\n');
     expect(text).toContain('Tamil');
     expect(text).toContain('Hands-only CPR started at 9:30 PM');
-    expect(text).toContain('CPR time so far: 8 min');
+    expect(text).toMatch(/(CPR time so far|Total CPR time): 8 min/);
     expect(text).toContain('Rescuer change prompted 1 time.');
     expect(text).toContain('Ambulance arrived at 9:38 PM');
     expect(text).not.toMatch(/depth|quality|pause/i);

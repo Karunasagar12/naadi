@@ -42,6 +42,8 @@ export interface IncidentHandle {
  * events queue locally (and survive a reload), the incident is created when the
  * network allows, and retries are safe because the server de-duplicates by id.
  */
+const HEARTBEAT_MS = 15_000;
+
 export class IncidentSync {
   handle: IncidentHandle | null = null;
   online = true;
@@ -52,6 +54,7 @@ export class IncidentSync {
   private flushing = false;
   private readonly key: string;
   private listeners = new Set<() => void>();
+  private pulse: number;
 
   constructor(
     private readonly mode: Mode,
@@ -59,6 +62,22 @@ export class IncidentSync {
   ) {
     this.key = `naadi:pending:${Date.now()}`;
     window.addEventListener('online', this.kick);
+    // A quiet check-in so the 108 console can tell a phone that is still coaching from one that dropped.
+    this.pulse = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
+  }
+
+  private async heartbeat() {
+    if (!this.handle || this.queue.length || this.flushing) return;
+    try {
+      const res = await fetch(`/api/incidents/${this.handle.id}/events`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-incident-token': this.handle.token },
+        body: JSON.stringify({ events: [] }),
+      });
+      this.setOnline(res.ok);
+    } catch {
+      this.setOnline(false);
+    }
   }
 
   onChange(fn: () => void) {
@@ -153,6 +172,7 @@ export class IncidentSync {
 
   dispose() {
     window.removeEventListener('online', this.kick);
+    clearInterval(this.pulse);
     if (this.timer != null) clearTimeout(this.timer);
     void this.flush();
   }

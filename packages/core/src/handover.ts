@@ -13,7 +13,8 @@ export interface HandoverSummary {
   lines: string[];
   /** One paragraph suitable for reading aloud. */
   spoken: string;
-  cprMinutes: number;
+  /** How long the beat ran, in milliseconds. */
+  cprMs: number;
   collapseToCprSec: number | null;
 }
 
@@ -57,7 +58,7 @@ export function buildHandover(s: CoachState, now: number, events: HandoverEvent[
   if (s.cprStartedAt != null) {
     lines.push(`Hands-only CPR started at ${istClock(s.cprStartedAt)}, guided at 110 per minute.`);
     if (s.startedAt != null) collapseToCprSec = Math.round((s.cprStartedAt - s.startedAt) / 1000);
-    lines.push(`CPR time so far: ${mins(cpr)}.`);
+    lines.push(`${s.ambulanceAt != null || s.roscAt != null ? 'Total CPR time' : 'CPR time so far'}: ${mins(cpr)}.`);
   } else {
     lines.push('No CPR was given.');
   }
@@ -78,7 +79,7 @@ export function buildHandover(s: CoachState, now: number, events: HandoverEvent[
   return {
     lines,
     spoken: spokenParts.join(' '),
-    cprMinutes: Math.round((cpr / 60000) * 10) / 10,
+    cprMs: cpr,
     collapseToCprSec,
   };
 }

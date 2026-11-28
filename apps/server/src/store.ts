@@ -39,6 +39,8 @@ export interface Incident {
   location: (GeoPoint & { at: number }) | null;
   ended: boolean;
   events: IncidentEvent[];
+  /** When the phone last reached the server (memory only; a restart resets it to the last event). */
+  seenAt?: number;
 }
 
 export interface IncidentSummary {
@@ -52,6 +54,7 @@ export interface IncidentSummary {
   ended: boolean;
   cprStartedAt: number | null;
   lastUtterance: string | null;
+  seenAt: number;
 }
 
 type Line =
@@ -166,6 +169,16 @@ export class Store {
     return ev;
   }
 
+  /** The phone checked in. Tells the console the session is still alive without adding to its log. */
+  touch(id: string, at = Date.now()) {
+    const inc = this.incidents.get(id);
+    if (!inc) return;
+    const was = inc.seenAt ?? inc.updatedAt;
+    inc.seenAt = Math.max(was, at);
+    // Consoles hear each heartbeat (one every 15 s), not every event batch, which already emits.
+    if (at - was > 10_000) this.emit(inc, null);
+  }
+
   list(): Incident[] {
     return [...this.incidents.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
@@ -209,6 +222,7 @@ export function summarize(inc: Incident): IncidentSummary {
     ended: inc.ended,
     cprStartedAt,
     lastUtterance,
+    seenAt: Math.max(inc.seenAt ?? 0, inc.updatedAt),
   };
 }
 

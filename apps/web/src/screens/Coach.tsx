@@ -106,7 +106,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
             </button>
           </div>
         </div>
-        <ol className="steps" aria-label="Steps">
+        <ol className="steps">
           {STEPS.map((st, i) => {
             const done = i < stepIdx || (st === 'alert' && view.alertAt != null && stepIdx > 1);
             const nowStep = st === step;
@@ -124,7 +124,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
       ) : (
         <>
           <div className="stage">
-            <Orb mode={orbMode} phase={beatPhase} label={s.beatOn ? `${mmss(cpr)} of CPR` : s.phase}>
+            <Orb mode={orbMode} phase={beatPhase} label={s.beatOn ? mmss(cpr) : t(STEP_KEY[step])}>
               {orbContent}
             </Orb>
             <div style={{ width: '100%' }}>
@@ -255,8 +255,8 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       <h2 lang={lang}>{ui(lang, 'handoverTitle')}</h2>
       {h && (
         <div className="card cpr-total">
-          <span className="big num">{h.cprMinutes}</span>
-          <span className="muted">minutes of CPR</span>
+          <span className="big num">{mmss(h.cprMs)}</span>
+          <span className="muted">CPR time</span>
         </div>
       )}
       <div className="card">
