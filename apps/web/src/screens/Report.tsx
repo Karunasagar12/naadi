@@ -7,6 +7,7 @@ import { totals, type Detail } from '../lib/incident';
 export default function Report({ token }: { token: string }) {
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -14,7 +15,10 @@ export default function Report({ token }: { token: string }) {
     const load = async () => {
       try {
         const res = await fetch(`/api/report/${encodeURIComponent(token)}`);
-        if (res.status === 404) return setError('This report has expired or the link is wrong. Reports are deleted after 24 hours.');
+        if (res.status === 404) {
+          if (alive) setGone(true);
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
         const d = (await res.json()) as Detail;
         if (alive) {
@@ -48,8 +52,18 @@ export default function Report({ token }: { token: string }) {
           {data?.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
         </header>
         <div>
-          <span className="eyebrow">Started {data ? clock(data.createdAt) : '…'} IST</span>
-          <h1>{data ? phaseWords(data.phase) : 'Loading…'}</h1>
+          {gone && !data ? (
+            <>
+              <span className="eyebrow">Report not found</span>
+              <h1>This link has expired</h1>
+              <div className="sub">Reports are deleted after 24 hours, or the link is wrong. Ask the family to show the handover screen on their phone.</div>
+            </>
+          ) : (
+            <>
+              <span className="eyebrow">Started {data ? clock(data.createdAt) : '…'} IST</span>
+              <h1>{data ? phaseWords(data.phase) : 'Loading…'}</h1>
+            </>
+          )}
           {data?.lang && (
             <div className="sub">
               Family speaks {LANG_META[data.lang].name} ({LANG_META[data.lang].native}). Their words are shown as said, with English under them.
