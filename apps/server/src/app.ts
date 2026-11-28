@@ -19,7 +19,7 @@ import {
   readCookie,
   safeEqual,
 } from './security.js';
-import { VoiceCache, defaultSynth, type Synth } from './voices.js';
+import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
 import { Store, consoleView, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
 const LangZ = z.enum(LANGS);
@@ -65,6 +65,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const synth = deps.synth !== undefined ? deps.synth : defaultSynth(config.sarvamKey, config.elevenKey);
   const voices = synth ? new VoiceCache(config.dataDir, synth) : null;
+  const warmStop = new AbortController();
 
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 64 * 1024, trustProxy: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
@@ -127,16 +128,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/health', async () => ({
     ok: true,
-    voice: Boolean(config.sarvamKey),
+    voice: Boolean(voices),
+    voiceEngine: config.elevenKey ? 'elevenlabs' : config.sarvamKey ? 'sarvam' : null,
     translate: Boolean(translate),
     voiceCache: voices ? voices.stats() : null,
-    upstreamErrors: sarvamErrors,
+    upstreamErrors: { ...sarvamErrors, ...Object.fromEntries(Object.entries(elevenErrors).map(([k, v]) => [`elevenlabs/${k}`, v])) },
   }));
 
   app.get('/api/config', async () => ({
     stt: Boolean(config.sarvamKey),
     translate: Boolean(translate),
-    tts: Boolean(config.sarvamKey),
+    tts: Boolean(synth),
     voices: Boolean(voices),
     demoPin: config.consolePin === '108108',
   }));
@@ -211,7 +213,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.type(audio.type).header('cache-control', 'no-store').send(audio.bytes);
     } catch (err) {
       req.log.warn({ err: String(err) }, 'tts failed');
-      return reply.code(502).send({ error: 'voice_failed', upstream: err instanceof SarvamError ? err.status : 0 });
+      return reply.code(502).send({ error: 'voice_failed', upstream: err instanceof SarvamError ? err.status : Number(/: (\d{3})$/.exec(String(err))?.[1] ?? 0) });
     }
   });
 
@@ -439,6 +441,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return consoleView(inc);
   });
 
+  // Speak a language's fixed lines ahead of a demo, from the console, instead of on every deploy.
+  let warming: Promise<number> | null = null;
+  app.post('/api/console/voices/warm', async (req, reply) => {
+    if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
+    if (!voices) return reply.code(503).send({ error: 'voice_unavailable' });
+    const body = z.object({ langs: z.array(LangZ).min(1).max(8) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    if (warming) return reply.code(409).send({ error: 'already_warming' });
+    warming = voices.warm(body.data.langs, warmStop.signal).finally(() => (warming = null));
+    return reply.code(202).send({ warming: body.data.langs });
+  });
+
   app.get('/api/console/stream', (req, reply) => {
     if (!isConsole(req)) {
       void reply.code(401).send({ error: 'login_required' });
@@ -487,16 +501,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const purgeTimer = setInterval(() => store.purge(), 10 * 60_000);
   purgeTimer.unref();
-  const warmStop = new AbortController();
   app.addHook('onClose', async () => {
     clearInterval(purgeTimer);
     warmStop.abort();
   });
   if (voices && deps.warmVoices) {
-    app.addHook('onReady', async () => {
-      // Hero languages up front; the other four are spoken the first time someone needs them.
-      void voices.warm(['hi', 'en', 'ta', 'te'], warmStop.signal).then((failed) => app.log.info({ failed }, 'voices ready'));
-    });
+    // Each deploy starts with an empty voice cache, and every line spoken costs credits. So with
+    // ElevenLabs nothing is spoken ahead unless VOICE_WARM names languages (or the console asks).
+    const raw = process.env.VOICE_WARM ?? (config.elevenKey ? '' : 'hi,en,ta,te');
+    const langs = raw.split(',').map((l) => l.trim()).filter(isLang);
+    if (langs.length)
+      app.addHook('onReady', async () => {
+        void voices.warm(langs, warmStop.signal).then((failed) => app.log.info({ failed, langs }, 'voices ready'));
+      });
   }
 
   return app;

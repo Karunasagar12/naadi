@@ -49,7 +49,7 @@ describe('handover summary', () => {
     ] as CoachEvent[]) {
       const r = step(s, e);
       s = r.state;
-      for (const x of r.effects) if (x.type === 'record') records.push({ at: e.now, kind: x.kind, detail: x.detail });
+      for (const x of r.effects) if (x.type === 'record') records.push({ at: 'now' in e ? e.now : 0, kind: x.kind, detail: x.detail });
     }
     const text = buildHandover(s, t0 + 20000, records).lines.join('\n');
     expect(text).toContain('Not responding at 9:30 PM (family not sure; treated as no).');

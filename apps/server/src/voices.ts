@@ -13,47 +13,71 @@ export interface VoiceAudio {
 
 export type Synth = (lang: Lang, text: string) => Promise<VoiceAudio>;
 
-let elevenVoice: string | null = null;
+/**
+ * A native ElevenLabs voice per language (library voices, picked 28 Nov), each overridable
+ * with ELEVENLABS_VOICE_<LANG>, e.g. ELEVENLABS_VOICE_TA. ELEVENLABS_VOICE_ID still sets English.
+ */
+export const ELEVEN_VOICES: Record<Lang, string> = {
+  hi: 'diwmCoikrXSjiTKbIHz9', // Devi: patient, measured Hindi
+  en: 'ftDdhfYtmfGP0tFlBYA1', // Alisha: calm Indian English
+  ta: 'GP07Alo8m1gL0xTZ6r1u', // Nila: native Tamil, tested 28 Nov
+  te: 'ZkL966HM29VOwbN1zdOB', // Madhavi: native Telugu, tested 28 Nov
+  kn: '2SDH0owxS12R2YMgMNoG', // Asiri: clear Kannada
+  ml: 'OPggdAvz9vtogYnK5Ge4', // Samitha: soft, clear Malayalam
+  bn: 'nUarI71Lei0IFt1ybDm1', // Swati S: warm Bengali
+  mr: 'aZaMD7e0iu6aJpSocGIY', // Kalyani: warm Marathi
+};
 
-/** ElevenLabs voice: ELEVENLABS_VOICE_ID if set, else a voice the account offers (by name, else the first premade). */
-export async function elevenVoiceId(key: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
-  if (elevenVoice) return elevenVoice;
-  if (env.ELEVENLABS_VOICE_ID) return (elevenVoice = env.ELEVENLABS_VOICE_ID);
-  const res = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error(`elevenlabs voices: ${res.status}`);
-  const { voices } = (await res.json()) as { voices: { voice_id: string; name: string; category?: string }[] };
-  const wanted = env.ELEVENLABS_VOICE_NAME?.toLowerCase();
-  const pick = (wanted && voices.find((v) => v.name.toLowerCase().includes(wanted))) || voices.find((v) => v.category === 'premade') || voices[0];
-  if (!pick) throw new Error('elevenlabs: no voices on this account');
-  return (elevenVoice = pick.voice_id);
+export function elevenVoiceFor(lang: Lang, env: NodeJS.ProcessEnv = process.env): string {
+  const own = env[`ELEVENLABS_VOICE_${lang.toUpperCase()}`]?.trim();
+  if (own) return own;
+  if (lang === 'en' && env.ELEVENLABS_VOICE_ID?.trim()) return env.ELEVENLABS_VOICE_ID.trim();
+  return ELEVEN_VOICES[lang];
 }
 
-export async function elevenSpeak(key: string, text: string): Promise<Buffer> {
-  const voice = await elevenVoiceId(key);
-  const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_64`, {
-    method: 'POST',
-    headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.6, similarity_boost: 0.8 } }),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`elevenlabs tts: ${res.status}`);
+export function elevenModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.ELEVENLABS_TTS_MODEL?.trim() || 'eleven_v4';
+}
+
+/** The last refusal from ElevenLabs per call (status code and time only), for the health check. */
+export const elevenErrors: Record<string, { status: number; at: string }> = {};
+
+export async function elevenSpeak(key: string, lang: Lang, text: string): Promise<Buffer> {
+  const voice = elevenVoiceFor(lang);
+  const where = `tts/${lang}`;
+  let res: Response;
+  try {
+    res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_64`, {
+      method: 'POST',
+      headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({ text, model_id: elevenModel(), voice_settings: { stability: 0.6, similarity_boost: 0.8 } }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err) {
+    elevenErrors[where] = { status: 0, at: new Date().toISOString() };
+    throw err;
+  }
+  if (!res.ok) {
+    elevenErrors[where] = { status: res.status, at: new Date().toISOString() };
+    throw new Error(`elevenlabs tts ${lang}: ${res.status}`);
+  }
+  delete elevenErrors[where];
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** English through ElevenLabs when its key is set, everything else (and English as a fallback) through Sarvam. */
+/** Every language through ElevenLabs when its key is set; Sarvam only as a stand-in, or when it is the only key. */
 export function defaultSynth(sarvamKey: string | null, elevenKey: string | null): Synth | null {
   if (!sarvamKey && !elevenKey) return null;
   return async (lang, text) => {
-    if (lang === 'en' && elevenKey) {
+    if (elevenKey) {
       try {
-        return { bytes: await elevenSpeak(elevenKey, text), type: 'audio/mpeg' };
+        return { bytes: await elevenSpeak(elevenKey, lang, text), type: 'audio/mpeg' };
       } catch (err) {
         if (!sarvamKey) throw err;
         return { bytes: await speak(sarvamKey, text, lang), type: 'audio/wav', standIn: true };
       }
     }
-    if (!sarvamKey) throw new Error('no voice for this language');
-    return { bytes: await speak(sarvamKey, text, lang), type: 'audio/wav' };
+    return { bytes: await speak(sarvamKey!, text, lang), type: 'audio/wav' };
   };
 }
 
@@ -77,10 +101,10 @@ export class VoiceCache {
     this.dir = path.join(dataDir, 'voice');
   }
 
-  /** The file name carries a hash of the words and the English voice, so editing a line never serves old audio. */
+  /** The file name carries a hash of the words, voice and model, so editing a line or changing a voice never serves old audio. */
   private file(lang: Lang, id: LineId, type: VoiceAudio['type']) {
     const tag = createHash('sha1')
-      .update(`${line(lang, id)}|${lang === 'en' ? (process.env.ELEVENLABS_VOICE_ID ?? '') : ''}`)
+      .update(`${line(lang, id)}|${type === 'audio/mpeg' ? `${elevenVoiceFor(lang)}|${elevenModel()}` : 'sarvam'}`)
       .digest('hex')
       .slice(0, 8);
     return path.join(this.dir, lang, `${id}.${tag}.${type === 'audio/mpeg' ? 'mp3' : 'wav'}`);
