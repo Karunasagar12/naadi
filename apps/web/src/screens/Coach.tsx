@@ -138,6 +138,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
         <div className="status-row">
           {!view.online && <span className="chip dot warn">{t('offline')}</span>}
           {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
+          <NetChips net={view.net} />
         </div>
       </div>
 
@@ -349,5 +350,33 @@ function BreathIcon() {
     <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M5 12.5l4.5 4.5L19 7.5" />
     </svg>
+  );
+}
+
+/** Who is coming, shown with numbers and names only so it reads the same in every language. */
+function NetChips({ net }: { net: View['net'] }) {
+  if (!net) return null;
+  const helper = net.responders.find((r) => r.status === 'arrived') ?? net.responders.find((r) => r.status === 'accepted');
+  const amb = net.ambulance;
+  const hosp = net.hospital;
+  return (
+    <>
+      {helper && (
+        <span className="chip live net" aria-label={helper.name}>
+          <span aria-hidden="true">🧑‍⚕️</span> {helper.name.split(' ')[0]}
+          {helper.status === 'arrived' ? ' ✓' : helper.etaMin != null ? ` · ${helper.etaMin}′` : ''}
+        </span>
+      )}
+      {amb.status !== 'none' && (
+        <span className="chip live net" aria-label={amb.unit ?? '108'}>
+          <span aria-hidden="true">🚑</span> {amb.status === 'arrived' ? '✓' : amb.etaMin != null ? `${amb.etaMin}′` : '…'}
+        </span>
+      )}
+      {hosp.status !== 'none' && (
+        <span className="chip net" aria-label={hosp.name ?? ''}>
+          <span aria-hidden="true">🏥</span> {hosp.status === 'ready' ? '✓' : '…'}
+        </span>
+      )}
+    </>
   );
 }

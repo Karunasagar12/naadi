@@ -14,10 +14,12 @@ import {
   type LineId,
   type Mode,
   type TimerId,
+  type NetworkState,
 } from '@naadi/core';
 import type { AudioEngine } from './audio';
 import { IncidentSync, fetchHandoverAudio, serverConfig, type IncidentHandle } from './api';
 import { SttClient, type Heard, type SttStatus } from './stt';
+import { NetClient } from './net';
 
 export interface Caption {
   lang: Lang;
@@ -38,6 +40,8 @@ export interface View {
   alertAt: number | null;
   handover: HandoverSummary | null;
   incident: IncidentHandle | null;
+  /** Who is coming: helpers, the ambulance, the hospital (simulated in the prototype). */
+  net: NetworkState | null;
   located: boolean;
 }
 
@@ -67,6 +71,7 @@ export class CoachRuntime {
   private records: HandoverEvent[] = [];
   private sync: IncidentSync;
   private stt: SttClient | null = null;
+  private net: NetClient | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   private disposed = false;
 
@@ -91,6 +96,7 @@ export class CoachRuntime {
       handover: null,
       incident: null,
       located: false,
+      net: null,
     };
     this.sync.onChange(() => this.patch({ online: this.sync.online, incident: this.sync.handle }));
     if (lang) audio.preload(lang, LINE_IDS);
@@ -118,6 +124,14 @@ export class CoachRuntime {
     const handle = await this.sync.start();
     const cfg = await serverConfig();
     if (this.disposed) return;
+    if (handle) {
+      this.net = new NetClient(handle, {
+        state: (net) => this.patch({ net }),
+        // News is spoken by the machine (only during CPR); an arrival is only ever a question to the rescuer.
+        cue: (c) => this.dispatch('news' in c ? { type: 'NEWS', line: c.news, now: Date.now() } : { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: Date.now() }),
+      });
+      this.net.start();
+    }
     if (handle && cfg.stt && typeof navigator.mediaDevices?.getUserMedia === 'function' && 'audioWorklet' in this.audio.ctx) {
       this.stt = new SttClient(this.audio, handle, this.s.langLocked ? this.s.lang : null, {
         onStatus: (stt) => this.patch({ stt }),
@@ -138,6 +152,7 @@ export class CoachRuntime {
     this.audio.stopBeat();
     this.audio.cancelSpeech();
     this.stt?.stop();
+    this.net?.stop();
     void this.wakeLock?.release().catch(() => undefined);
     document.removeEventListener('visibilitychange', this.onVisible);
     this.sync.dispose();

@@ -28,3 +28,5 @@ For each language, a native speaker reads every line aloud, as if to a frightene
 Update this table when a read-through is done, with the reviewer's initials and date.
 
 New on 28 Nov: the `SCARED` line ("You're doing the right thing. Pushing hard can't make this worse.") and its listening words ("scared", "डर लग रहा है", "பயமா இருக்கு" and so on) in all 8 languages. Written, not yet read by a native speaker in any language but English.
+
+Also new on 28 Nov: four rescue-network lines, `RESPONDER_COMING`, `RESPONDER_HERE`, `AMBULANCE_COMING` and `HOSPITAL_READY`, spoken during CPR when a helper, the ambulance or the hospital moves. They carry no numbers on purpose (minutes show on screen only). Same status: written, not yet read by a native speaker outside English.
