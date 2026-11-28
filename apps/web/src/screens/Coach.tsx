@@ -17,7 +17,9 @@ export function Coach({ params }: { params: URLSearchParams }) {
   const startLang: Lang | null = isLang(qLang) ? qLang : null;
   const audio = audioEngine();
   const [needsTap, setNeedsTap] = useState(!audio.running);
-  const runtime = useMemo(() => new CoachRuntime(mode, startLang, audio), [mode, startLang, audio]);
+  // The live demo replaces the microphone with a script; only ever in practice.
+  const scripted = mode === 'practice' && params.get('demo') === '1';
+  const runtime = useMemo(() => new CoachRuntime(mode, startLang, audio, scripted), [mode, startLang, audio, scripted]);
 
   useEffect(() => {
     if (needsTap) return;
@@ -121,7 +123,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
             <b lang={lang}>{t(STEP_KEY[step])}</b>
           </div>
           <div className="chips">
-            {runtime.mode === 'practice' && <span className="chip tag">PRACTICE</span>}
+            {runtime.mode === 'practice' && <span className="chip tag">{runtime.scripted ? 'DEMO' : 'PRACTICE'}</span>}
             <button className="chip" lang={s.langLocked ? lang : undefined} onClick={() => setPickLang(true)} aria-label={t('chooseLanguage')}>
               {/* Until the rescuer's language is known, say so rather than show a guess. */}
               {s.langLocked ? LANG_META[lang].native : 'Auto'}

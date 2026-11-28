@@ -75,7 +75,7 @@ export class RateLimiter {
 export const SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  'x-frame-options': 'DENY',
+  'x-frame-options': 'SAMEORIGIN', // the /demo screen frames the coach; no other site may
   'permissions-policy': 'microphone=(self), geolocation=(self), camera=()',
   'content-security-policy': [
     "default-src 'self'",
@@ -87,7 +87,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
     "font-src 'self' data:",
     "worker-src 'self'",
     "manifest-src 'self'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self'",
     "base-uri 'none'",
     "form-action 'self'",
   ].join('; '),

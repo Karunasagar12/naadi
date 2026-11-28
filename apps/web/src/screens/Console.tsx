@@ -22,7 +22,7 @@ export default function Console() {
   return <Dispatch onOut={() => setAuth('out')} />;
 }
 
-function Login({ onIn }: { onIn: () => void }) {
+export function Login({ onIn }: { onIn: () => void }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
@@ -358,7 +358,7 @@ const ACTIONS: CopilotAction[] = ['dispatch_ambulance', 'alert_responders', 'pre
  * the network moves without that tap. In the prototype the responders, ambulance and
  * hospital that answer are simulated.
  */
-function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
+export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const net = networkOf(detail.events.flatMap((e) => (e.kind === 'net' ? [{ at: e.at, ev: e.ev }] : [])));

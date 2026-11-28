@@ -1,5 +1,8 @@
 import {
+  DEMO_LANG,
+  DEMO_SCRIPT,
   LINE_IDS,
+  matchIntent,
   buildHandover,
   initialState,
   step,
@@ -74,11 +77,14 @@ export class CoachRuntime {
   private net: NetClient | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   private disposed = false;
+  private scriptTimers: number[] = [];
 
   constructor(
     readonly mode: Mode,
     private readonly startLang: Lang | null,
     private readonly audio: AudioEngine,
+    /** Practice only: the rescuer's words come from the demo script instead of the microphone. */
+    readonly scripted = false,
   ) {
     const lang = startLang;
     this.s = initialState(lang ?? 'en');
@@ -132,6 +138,10 @@ export class CoachRuntime {
       });
       this.net.start();
     }
+    if (this.scripted) {
+      this.patch({ stt: 'off' });
+      return;
+    }
     if (handle && cfg.stt && typeof navigator.mediaDevices?.getUserMedia === 'function' && 'audioWorklet' in this.audio.ctx) {
       this.stt = new SttClient(this.audio, handle, this.s.langLocked ? this.s.lang : null, {
         onStatus: (stt) => this.patch({ stt }),
@@ -149,6 +159,7 @@ export class CoachRuntime {
     this.disposed = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    for (const t of this.scriptTimers) clearTimeout(t);
     this.audio.stopBeat();
     this.audio.cancelSpeech();
     this.stt?.stop();
@@ -216,6 +227,40 @@ export class CoachRuntime {
     if (h.intent) this.dispatch({ type: 'INTENT', intent: h.intent, source: 'voice', now });
   }
 
+  // ---------- scripted demo ----------
+
+  private scheduleScript(phase: CoachState['phase']) {
+    for (const t of this.scriptTimers) clearTimeout(t);
+    this.scriptTimers = [];
+    const gen = this.speechGen;
+    for (const line of DEMO_SCRIPT.filter((l) => l.phase === phase)) {
+      const fire = () => {
+        if (this.disposed || this.s.phase !== phase) return;
+        void this.audio.idle().then(() => this.s.phase === phase && this.sayScripted(line.text));
+      };
+      if (phase === 'CPR') this.scriptTimers.push(window.setTimeout(fire, line.afterMs));
+      else
+        void this.audio.idle().then(() => {
+          if (gen === this.speechGen) this.scriptTimers.push(window.setTimeout(fire, line.afterMs));
+        });
+    }
+  }
+
+  /** Say a scripted line: matched here like speech, and logged on the server marked as scripted. */
+  private sayScripted(text: string) {
+    if (this.disposed) return;
+    const lang = this.s.langLocked ? this.s.lang : null;
+    const handle = this.sync.handle;
+    if (handle)
+      void fetch(`/api/incidents/${handle.id}/script`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-incident-token': handle.token },
+        body: JSON.stringify({ text, lang: lang ?? DEMO_LANG }),
+      }).catch(() => undefined);
+    const m = matchIntent(text, lang);
+    this.onHeard({ text, lang: DEMO_LANG, intent: m?.intent ?? null, confidence: 1 });
+  }
+
   /** While someone is talking, don't let the "no answer" timer fire under them. */
   private onTalking(talking: boolean) {
     if (talking && this.timers.has('answer')) {
@@ -236,6 +281,7 @@ export class CoachRuntime {
       this.speechGen++;
       this.audio.cancelSpeech();
       this.sync.push({ kind: 'phase', phase: state.phase });
+      if (this.scripted) this.scheduleScript(state.phase);
     }
     this.patch({ state });
     for (const fx of effects) this.run(fx);

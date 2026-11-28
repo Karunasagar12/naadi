@@ -99,4 +99,16 @@ describe('rescue network', () => {
     expect(text).toContain('event: net');
     expect(text).not.toContain('"kind":"location"');
   });
+
+  it('takes scripted demo lines on practice sessions only, through the real matcher', async () => {
+    const inc = await create();
+    const said = await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/script`, headers: { 'x-incident-token': inc.token }, payload: { text: 'அப்பா மூச்சு விடல', lang: 'ta' } });
+    expect(said.json()).toEqual({ intent: 'NOT_BREATHING' });
+    const ev = store.get(inc.id)!.events.find((e) => e.kind === 'utterance');
+    expect(ev).toMatchObject({ source: 'script', intent: 'NOT_BREATHING' });
+    const live = (await app.inject({ method: 'POST', url: '/api/incidents', payload: { mode: 'live', lang: 'ta' } })).json() as { id: string; token: string };
+    const refused = await app.inject({ method: 'POST', url: `/api/incidents/${live.id}/script`, headers: { 'x-incident-token': live.token }, payload: { text: 'அப்பா மூச்சு விடல', lang: 'ta' } });
+    expect(refused.statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/script`, payload: { text: 'x', lang: 'ta' } })).statusCode).toBe(404);
+  });
 });

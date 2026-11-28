@@ -430,3 +430,37 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .copilot .netlist li b { flex: 1; font-weight: 600; }
 .chip.net { font-size: 13px; min-height: 30px; padding: 2px 10px; }
 .tl .ev.net::before { content: '◆ '; color: var(--ok); }
+
+/* /demo: the rescue network on one screen */
+.demo { min-height: 100vh; display: grid; grid-template-rows: auto 1fr; background: var(--bg, #0d0b0a); }
+.demo-bar { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.demo-bar .demo-note { flex: 1; font-size: 13px; color: var(--ink-2); min-width: 240px; }
+.demo-bar label.chip { gap: 6px; cursor: pointer; }
+.demo-grid { display: grid; grid-template-columns: 400px minmax(0, 1fr) 360px; gap: 14px; padding: 14px; min-height: 0; }
+.demo .pane { border: 1px solid var(--line); border-radius: 16px; background: var(--s1); display: grid; grid-template-rows: auto 1fr; min-height: 0; overflow: hidden; }
+.demo .pane h3 { margin: 0; padding: 10px 14px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+.demo .pane h3 small { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); }
+.demo .pane.phone iframe { width: 100%; height: 100%; min-height: 720px; border: 0; background: #000; }
+.demo .pane.desk { grid-template-rows: auto auto 1fr; }
+.demo .pane.desk .copilot { padding: 12px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.demo .pane.desk .transcript { overflow: auto; padding: 8px 14px; max-height: calc(100vh - 260px); }
+.demo .pane-empty { padding: 16px; color: var(--ink-2); font-size: 14px; }
+.demo .script { padding-left: 18px; display: grid; gap: 6px; font-size: 15px; }
+.demo .script small { color: var(--ink-2); }
+.demo .side { display: grid; gap: 14px; grid-template-rows: repeat(3, auto); align-content: start; }
+.demo .pane.card { grid-template-rows: auto auto; }
+.demo .pane.card > :not(h3) { padding: 0 14px; }
+.demo .pane.card > :last-child { padding-bottom: 14px; }
+.demo .pane.card .big { font-size: 20px; font-weight: 700; padding-top: 12px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.demo .pane.card .big span { font-size: 15px; font-weight: 600; }
+.demo .pane.card .hot { color: var(--pulse-hi); }
+.demo .pane.card .ok { color: var(--ok); }
+.demo .pane.card .sub { font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+.demo .pane.card .sub.dim { opacity: 0.7; }
+.demo .pane.card .state { margin-top: 10px; font-size: 15px; font-weight: 600; padding: 8px 10px; border-radius: 10px; background: var(--s2); }
+.demo .pane.card .state.alerted { color: var(--warn); }
+.demo .pane.card .state.accepted { color: var(--pulse-hi); }
+.demo .pane.card .state.arrived { color: var(--ok); }
+.demo .pane.card .quote { margin-top: 10px; font-size: 14px; font-style: italic; }
+.demo .pane.card .hlist { margin: 10px 0 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+@media (max-width: 1200px) { .demo-grid { grid-template-columns: 380px minmax(0, 1fr); } .demo .side { grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); grid-template-rows: auto; } }

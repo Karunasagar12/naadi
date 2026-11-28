@@ -12,7 +12,7 @@ export interface GeoPoint {
 export type IncidentEventBody =
   | { kind: 'record'; record: string; detail?: string }
   | { kind: 'phase'; phase: string }
-  | { kind: 'utterance'; text: string; lang: Lang | null; source: 'voice' | 'button'; intent?: string | null }
+  | { kind: 'utterance'; text: string; lang: Lang | null; source: 'voice' | 'button' | 'script'; intent?: string | null }
   | { kind: 'translation'; ref: number; en: string }
   | { kind: 'location'; lat: number; lng: number; accuracy: number | null }
   | { kind: 'lang'; lang: Lang }

@@ -212,6 +212,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { stored, received: body.data.events.length };
   });
 
+  /**
+   * A scripted demo line, typed rather than spoken. Practice sessions only. It goes through
+   * the same matcher and translation as speech, and is marked as scripted for staff.
+   */
+  app.post<{ Params: { id: string } }>('/api/incidents/:id/script', async (req, reply) => {
+    if (limited(limits.events, req, reply, 'events')) return;
+    const inc = incidentFor(req);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    if (inc.mode !== 'practice' || inc.ended) return reply.code(403).send({ error: 'practice_only' });
+    const body = z.object({ text: TextZ, lang: LangZ.nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    const match = matchIntent(body.data.text, body.data.lang);
+    const ev = store.append(
+      inc.id,
+      { kind: 'utterance', text: body.data.text, lang: body.data.lang, source: 'script', intent: match?.intent ?? null },
+      Date.now(),
+      `s:script:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+    );
+    if (ev) addTranslation(inc, ev);
+    store.touch(inc.id);
+    return { intent: match?.intent ?? null };
+  });
+
   // The coach's fixed lines in the server's voice. Only known lines, so nothing else can be spoken here.
   app.get<{ Params: { lang: string; id: string } }>('/api/voice/:lang/:id', async (req, reply) => {
     if (limited(limits.voice, req, reply, 'voice')) return;

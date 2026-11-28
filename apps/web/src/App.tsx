@@ -6,6 +6,7 @@ import { Coach } from './screens/Coach';
 const Console = lazy(() => import('./screens/Console'));
 const Report = lazy(() => import('./screens/Report'));
 const SelfTest = lazy(() => import('./screens/SelfTest'));
+const Demo = lazy(() => import('./screens/Demo'));
 
 export function App() {
   const url = useLocation();
@@ -15,6 +16,12 @@ export function App() {
     return (
       <Suspense fallback={null}>
         <Console />
+      </Suspense>
+    );
+  if (path === '/demo')
+    return (
+      <Suspense fallback={null}>
+        <Demo />
       </Suspense>
     );
   if (path === '/selftest')

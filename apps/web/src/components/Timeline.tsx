@@ -34,9 +34,9 @@ export function Timeline({ events, showPhases = false }: { events: ServerEvent[]
         <li key={e.n}>
           <time>{clock(e.at)}</time>
           {e.kind === 'utterance' ? (
-            <div className={`bubble ${e.source === 'voice' ? 'voice-src' : ''}`}>
+            <div className={`bubble ${e.source !== 'button' ? 'voice-src' : ''}`}>
               <span className="who">
-                {e.source === 'voice' ? 'Family said' : 'Family tapped'}
+                {e.source === 'voice' ? 'Family said' : e.source === 'script' ? 'Family said (scripted demo)' : 'Family tapped'}
                 {e.lang ? ` · ${LANG_META[e.lang].name}` : ''}
               </span>
               <div className="said" lang={e.lang ?? undefined}>
