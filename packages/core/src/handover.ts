@@ -52,7 +52,7 @@ export function buildHandover(s: CoachState, now: number, events: HandoverEvent[
   const findings = events.filter((e) => e.kind === 'unresponsive' || e.kind === 'not_breathing' || e.kind === 'breathing_normal');
   for (const f of findings) {
     const what = f.kind === 'unresponsive' ? 'Not responding' : f.kind === 'not_breathing' ? 'Not breathing normally' : 'Breathing normally';
-    lines.push(`${what} at ${istClock(f.at)}${f.detail === 'no answer' ? ' (no answer to the question; treated as no)' : ''}.`);
+    lines.push(`${what} at ${istClock(f.at)}${f.detail === 'no answer' ? ' (no answer to the question; treated as no)' : f.detail === 'unsure' ? ' (family not sure; treated as no)' : ''}.`);
   }
   let collapseToCprSec: number | null = null;
   if (s.cprStartedAt != null) {

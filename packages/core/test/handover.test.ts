@@ -37,4 +37,22 @@ describe('handover summary', () => {
     expect(h.collapseToCprSec).toBe(25);
     expect(h.spoken).toContain('CPR started at 9:30 PM');
   });
+
+  it('says when a finding came from a not-sure answer', () => {
+    const t0 = Date.UTC(2026, 10, 27, 16, 0);
+    let s = initialState();
+    const records: { at: number; kind: string; detail?: string }[] = [];
+    for (const e of [
+      { type: 'START', mode: 'live', lang: 'en', now: t0 },
+      { type: 'INTENT', intent: 'UNSURE', source: 'button', now: t0 + 5000 },
+      { type: 'INTENT', intent: 'UNSURE', source: 'button', now: t0 + 9000 },
+    ] as CoachEvent[]) {
+      const r = step(s, e);
+      s = r.state;
+      for (const x of r.effects) if (x.type === 'record') records.push({ at: e.now, kind: x.kind, detail: x.detail });
+    }
+    const text = buildHandover(s, t0 + 20000, records).lines.join('\n');
+    expect(text).toContain('Not responding at 9:30 PM (family not sure; treated as no).');
+    expect(text).toContain('Not breathing normally at 9:30 PM (family not sure; treated as no).');
+  });
 });

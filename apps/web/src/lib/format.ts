@@ -66,6 +66,6 @@ const RECORD_WORDS: Record<string, string> = {
 export function recordWords(kind: string, detail?: string): string {
   const w = RECORD_WORDS[kind] ?? kind;
   if (detail === 'no answer') return `${w} (no answer, treated as no)`;
-  if (detail === 'unsure') return `${w} (family not sure)`;
+  if (detail === 'unsure') return `${w} (family not sure, treated as no)`;
   return w;
 }
