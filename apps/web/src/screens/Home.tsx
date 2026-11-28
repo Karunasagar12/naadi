@@ -31,12 +31,16 @@ export function Home() {
       </header>
 
       <main>
-        <section className="hero">
-          <h1>{t('emergency')}?</h1>
-          <p className="lede">{t('emergencySub')}</p>
+        {/* The brand is the beat: a heart-rate mark that pulses at the 110 per minute the coach keeps. */}
+        <section className="beat-mark" aria-hidden="true">
+          <div className="beat-orb">
+            <i />
+            <b>110</b>
+            <small>/ min</small>
+          </div>
         </section>
 
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div className="actions">
           <button className="start" onClick={() => go('live')}>
             <div>
               <strong>{t('emergency')}</strong>

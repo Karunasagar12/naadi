@@ -100,8 +100,9 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
             {!view.online && <span className="chip dot warn">{t('offline')}</span>}
             {view.stt === 'listening' && <span className="chip dot live">{t('listening')}</span>}
             {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
-            <button className="chip" lang={lang} onClick={() => setPickLang(true)} aria-label={t('chooseLanguage')}>
-              {LANG_META[lang].native}
+            <button className="chip" lang={s.langLocked ? lang : undefined} onClick={() => setPickLang(true)} aria-label={t('chooseLanguage')}>
+              {/* Until the rescuer's language is known, say so rather than show a guess. */}
+              {s.langLocked ? LANG_META[lang].native : 'Auto'}
             </button>
           </div>
         </div>
