@@ -57,6 +57,7 @@ export type RecordKind =
   | 'cpr_started'
   | 'cpr_resumed'
   | 'rescuer_tired'
+  | 'rescuer_scared'
   | 'switch_prompt'
   | 'rosc'
   | 'ambulance_arrived'
@@ -356,6 +357,9 @@ export function step(s: CoachState, e: CoachEvent): Step {
             state: { ...s, tiredCount: s.tiredCount + 1 },
             effects: [{ type: 'record', kind: 'rescuer_tired' }, say(s, 'TIRED')],
           };
+        case 'SCARED':
+          // Reassure without touching the beat: fear is the commonest reason people stop.
+          return { state: s, effects: [{ type: 'record', kind: 'rescuer_scared' }, say(s, 'SCARED')] };
         case 'BREATHING': {
           const st = { ...s, phase: 'CONFIRM_BREATHING' as const };
           return { state: st, effects: [{ type: 'clearTimer', id: 'encourage' }, say(st, 'CONFIRM_BREATHING'), { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true }] };

@@ -107,6 +107,16 @@ describe('coach state machine', () => {
     expect(r.s.beatOn).toBe(true);
   });
 
+  it('reassures a scared rescuer without touching the beat', () => {
+    let r = toCpr();
+    r = run([I('SCARED')], r.s);
+    expect(said(r.effects)).toEqual(['SCARED']);
+    expect(r.effects).toContainEqual({ type: 'record', kind: 'rescuer_scared' });
+    expect(r.effects.some((e) => e.type === 'beat' || e.type === 'clearTimer')).toBe(false);
+    expect(r.s.phase).toBe('CPR');
+    expect(r.s.beatOn).toBe(true);
+  });
+
   it('keeps going when a "breathing" report is not confirmed', () => {
     let r = toCpr();
     r = run([I('BREATHING'), T('confirm')], r.s);

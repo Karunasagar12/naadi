@@ -45,6 +45,7 @@ export type Intent =
   | 'NOT_BREATHING'
   | 'BREATHING'
   | 'TIRED'
+  | 'SCARED'
   | 'AMBULANCE'
   | 'REPEAT';
 
@@ -55,6 +56,7 @@ export const INTENTS: Intent[] = [
   'NOT_BREATHING',
   'BREATHING',
   'TIRED',
+  'SCARED',
   'AMBULANCE',
   'REPEAT',
 ];
@@ -72,6 +74,7 @@ export type LineId =
   | 'ENCOURAGE_3'
   | 'SWITCH'
   | 'TIRED'
+  | 'SCARED'
   | 'CONFIRM_BREATHING'
   | 'CONFIRM_AMBULANCE'
   | 'KEEP_GOING'
@@ -94,6 +97,7 @@ export const LINE_IDS: LineId[] = [
   'ENCOURAGE_3',
   'SWITCH',
   'TIRED',
+  'SCARED',
   'CONFIRM_BREATHING',
   'CONFIRM_AMBULANCE',
   'KEEP_GOING',

@@ -2,7 +2,7 @@ import { LANG_META } from '@naadi/core';
 import { clock, phaseWords, recordWords } from '../lib/format';
 import type { ServerEvent } from '../lib/incident';
 
-const HOT = new Set(['cpr_started', 'cpr_resumed', 'unresponsive', 'not_breathing', 'switch_prompt', 'rescuer_tired']);
+const HOT = new Set(['cpr_started', 'cpr_resumed', 'unresponsive', 'not_breathing', 'switch_prompt', 'rescuer_tired', 'rescuer_scared']);
 const GOOD = new Set(['rosc', 'ambulance_arrived', 'responsive', 'breathing_normal']);
 
 /** The incident as it happened: the family's own words with English under them, and what Naadi did. */

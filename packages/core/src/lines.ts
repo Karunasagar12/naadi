@@ -20,6 +20,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     ENCOURAGE_3: "Don't stop. Help is on the way.",
     SWITCH: 'Two minutes done. If someone else is there, switch now without stopping.',
     TIRED: "If anyone is with you, switch now. If you're alone, keep going. Slower is better than stopping.",
+    SCARED: "You're doing the right thing. Pushing hard can't make this worse. Keep going with the beat.",
     CONFIRM_BREATHING: 'Keep pushing. Are they breathing normally now? Say yes or no.',
     CONFIRM_AMBULANCE: 'Keep pushing. Is the ambulance team with you now? Say yes or no.',
     KEEP_GOING: 'Okay. Keep pushing with the beat.',
@@ -46,6 +47,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     ENCOURAGE_3: 'रुकिए मत। मदद आ रही है।',
     SWITCH: 'दो मिनट हो गए। अगर कोई और है, तो बिना रुके अभी बदल लीजिए।',
     TIRED: 'अगर कोई साथ है, तो अभी बदल लीजिए। अगर आप अकेले हैं, तो करते रहिए। धीमा करना रुकने से बेहतर है।',
+    SCARED: 'आप सही कर रहे हैं। ज़ोर से दबाने से कुछ बिगड़ेगा नहीं। बीट के साथ करते रहिए।',
     CONFIRM_BREATHING: 'दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? हाँ या ना कहिए।',
     CONFIRM_AMBULANCE: 'दबाते रहिए। क्या एम्बुलेंस टीम आपके पास पहुँच गई है? हाँ या ना कहिए।',
     KEEP_GOING: 'ठीक है। बीट के साथ दबाते रहिए।',
@@ -74,6 +76,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     SWITCH: 'இரண்டு நிமிடம் ஆகிவிட்டது. வேறு யாராவது இருந்தால், நிறுத்தாமல் இப்போதே மாறிக்கொள்ளுங்கள்.',
     TIRED:
       'யாராவது உடன் இருந்தால், இப்போதே மாறிக்கொள்ளுங்கள். நீங்கள் தனியாக இருந்தால், தொடருங்கள். நிறுத்துவதை விட மெதுவாகச் செய்வது நல்லது.',
+    SCARED: 'நீங்கள் சரியாகச் செய்கிறீர்கள். அழுத்தமாக அமுக்குவதால் எதுவும் மோசமாகாது. பீட்டுடன் தொடருங்கள்.',
     CONFIRM_BREATHING:
       'அமுக்கிக்கொண்டே இருங்கள். இப்போது அவர்கள் சாதாரணமாக மூச்சு விடுகிறார்களா? ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்.',
     CONFIRM_AMBULANCE:
@@ -102,6 +105,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     ENCOURAGE_3: 'ఆపకండి. సహాయం వస్తోంది.',
     SWITCH: 'రెండు నిమిషాలు అయ్యింది. ఇంకెవరైనా ఉంటే, ఆపకుండా ఇప్పుడే మారండి.',
     TIRED: 'మీతో ఎవరైనా ఉంటే, ఇప్పుడే మారండి. మీరు ఒక్కరే ఉంటే, కొనసాగించండి. ఆపడం కంటే నెమ్మదిగా చేయడం మంచిది.',
+    SCARED: 'మీరు సరిగ్గా చేస్తున్నారు. గట్టిగా నొక్కడం వల్ల ఏమీ చెడిపోదు. బీట్‌తో పాటు కొనసాగించండి.',
     CONFIRM_BREATHING: 'నొక్కుతూనే ఉండండి. ఇప్పుడు వారు మామూలుగా ఊపిరి తీసుకుంటున్నారా? అవును లేదా కాదు అని చెప్పండి.',
     CONFIRM_AMBULANCE: 'నొక్కుతూనే ఉండండి. అంబులెన్స్ బృందం ఇప్పుడు మీ దగ్గర ఉందా? అవును లేదా కాదు అని చెప్పండి.',
     KEEP_GOING: 'సరే. బీట్‌తో పాటు నొక్కుతూనే ఉండండి.',
@@ -129,6 +133,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     SWITCH: 'ಎರಡು ನಿಮಿಷ ಆಯಿತು. ಬೇರೆ ಯಾರಾದರೂ ಇದ್ದರೆ, ನಿಲ್ಲಿಸದೆ ಈಗಲೇ ಬದಲಾಯಿಸಿಕೊಳ್ಳಿ.',
     TIRED:
       'ನಿಮ್ಮ ಜೊತೆ ಯಾರಾದರೂ ಇದ್ದರೆ, ಈಗಲೇ ಬದಲಾಯಿಸಿಕೊಳ್ಳಿ. ನೀವು ಒಬ್ಬರೇ ಇದ್ದರೆ, ಮುಂದುವರಿಸಿ. ನಿಲ್ಲಿಸುವುದಕ್ಕಿಂತ ನಿಧಾನವಾಗಿ ಮಾಡುವುದು ಒಳ್ಳೆಯದು.',
+    SCARED: 'ನೀವು ಸರಿಯಾಗಿ ಮಾಡುತ್ತಿದ್ದೀರಿ. ಜೋರಾಗಿ ಒತ್ತುವುದರಿಂದ ಏನೂ ಹಾಳಾಗುವುದಿಲ್ಲ. ಬೀಟ್ ಜೊತೆಗೆ ಮುಂದುವರಿಸಿ.',
     CONFIRM_BREATHING: 'ಒತ್ತುತ್ತಲೇ ಇರಿ. ಈಗ ಅವರು ಸಾಮಾನ್ಯವಾಗಿ ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ.',
     CONFIRM_AMBULANCE: 'ಒತ್ತುತ್ತಲೇ ಇರಿ. ಆಂಬ್ಯುಲೆನ್ಸ್ ತಂಡ ಈಗ ನಿಮ್ಮ ಜೊತೆ ಇದೆಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ.',
     KEEP_GOING: 'ಸರಿ. ಬೀಟ್ ಜೊತೆಗೆ ಒತ್ತುತ್ತಲೇ ಇರಿ.',
@@ -156,6 +161,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     SWITCH: 'രണ്ട് മിനിറ്റ് കഴിഞ്ഞു. വേറെ ആരെങ്കിലും ഉണ്ടെങ്കിൽ, നിർത്താതെ ഇപ്പോൾ തന്നെ മാറൂ.',
     TIRED:
       'കൂടെ ആരെങ്കിലും ഉണ്ടെങ്കിൽ, ഇപ്പോൾ തന്നെ മാറൂ. നിങ്ങൾ ഒറ്റയ്ക്കാണെങ്കിൽ, തുടരൂ. നിർത്തുന്നതിനേക്കാൾ നല്ലത് പതുക്കെ ചെയ്യുന്നതാണ്.',
+    SCARED: 'നിങ്ങൾ ശരിയായാണ് ചെയ്യുന്നത്. ശക്തിയായി അമർത്തുന്നതുകൊണ്ട് ഒന്നും മോശമാകില്ല. ബീറ്റിനൊപ്പം തുടരൂ.',
     CONFIRM_BREATHING:
       'അമർത്തിക്കൊണ്ടിരിക്കൂ. ഇപ്പോൾ അവർ സാധാരണ പോലെ ശ്വസിക്കുന്നുണ്ടോ? ഉണ്ട് അല്ലെങ്കിൽ ഇല്ല എന്ന് പറയൂ.',
     CONFIRM_AMBULANCE:
@@ -184,6 +190,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     ENCOURAGE_3: 'থামবেন না। সাহায্য আসছে।',
     SWITCH: 'দুই মিনিট হয়ে গেছে। আর কেউ থাকলে, না থেমে এখনই বদলে নিন।',
     TIRED: 'সাথে কেউ থাকলে, এখনই বদলে নিন। আপনি একা থাকলে, চালিয়ে যান। থেমে যাওয়ার চেয়ে আস্তে করা ভালো।',
+    SCARED: 'আপনি ঠিক করছেন। জোরে চাপ দিলে কিছু খারাপ হবে না। বিটের সাথে চালিয়ে যান।',
     CONFIRM_BREATHING: 'চাপ দিতে থাকুন। উনি কি এখন স্বাভাবিকভাবে শ্বাস নিচ্ছেন? হ্যাঁ বা না বলুন।',
     CONFIRM_AMBULANCE: 'চাপ দিতে থাকুন। অ্যাম্বুলেন্সের দল কি এখন আপনার কাছে আছে? হ্যাঁ বা না বলুন।',
     KEEP_GOING: 'ঠিক আছে। বিটের সাথে চাপ দিতে থাকুন।',
@@ -210,6 +217,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     ENCOURAGE_3: 'थांबू नका. मदत येत आहे.',
     SWITCH: 'दोन मिनिटं झाली. दुसरं कोणी असेल, तर न थांबता आत्ताच बदला.',
     TIRED: 'सोबत कोणी असेल, तर आत्ताच बदला. तुम्ही एकटे असाल, तर चालू ठेवा. थांबण्यापेक्षा हळू करणं चांगलं.',
+    SCARED: 'तुम्ही योग्य करत आहात. जोरात दाबल्याने काही बिघडणार नाही. बीटसोबत चालू ठेवा.',
     CONFIRM_BREATHING: 'दाबत राहा. ते आता नीट श्वास घेत आहेत का? हो किंवा नाही सांगा.',
     CONFIRM_AMBULANCE: 'दाबत राहा. अ‍ॅम्ब्युलन्सची टीम आता तुमच्याजवळ आहे का? हो किंवा नाही सांगा.',
     KEEP_GOING: 'ठीक आहे. बीटसोबत दाबत राहा.',
@@ -236,6 +244,7 @@ export type UiKey =
   | 'breathingOk'
   | 'notBreathing'
   | 'tired'
+  | 'scared'
   | 'breathing'
   | 'ambulance'
   | 'repeat'
@@ -268,6 +277,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'Breathing normally',
     notBreathing: 'Not breathing',
     tired: "I'm tired",
+    scared: "I'm scared",
     breathing: 'Breathing again',
     ambulance: 'Ambulance here',
     repeat: 'Repeat',
@@ -299,6 +309,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'साँस ठीक है',
     notBreathing: 'साँस नहीं ले रहे',
     tired: 'थकान हो रही है',
+    scared: 'मुझे डर लग रहा है',
     breathing: 'साँस लौट आई',
     ambulance: 'एम्बुलेंस आ गई',
     repeat: 'फिर से',
@@ -330,6 +341,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'மூச்சு சரியாக உள்ளது',
     notBreathing: 'மூச்சு இல்லை',
     tired: 'களைப்பாக உள்ளது',
+    scared: 'பயமாக இருக்கிறது',
     breathing: 'மூச்சு திரும்பியது',
     ambulance: 'ஆம்புலன்ஸ் வந்தது',
     repeat: 'மீண்டும்',
@@ -361,6 +373,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'ఊపిరి బాగుంది',
     notBreathing: 'ఊపిరి లేదు',
     tired: 'అలసిపోయాను',
+    scared: 'భయంగా ఉంది',
     breathing: 'ఊపిరి వచ్చింది',
     ambulance: 'అంబులెన్స్ వచ్చింది',
     repeat: 'మళ్ళీ',
@@ -392,6 +405,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'ಉಸಿರು ಸರಿಯಾಗಿದೆ',
     notBreathing: 'ಉಸಿರಾಡುತ್ತಿಲ್ಲ',
     tired: 'ಸುಸ್ತಾಗಿದೆ',
+    scared: 'ಭಯ ಆಗ್ತಿದೆ',
     breathing: 'ಉಸಿರು ಮರಳಿದೆ',
     ambulance: 'ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂತು',
     repeat: 'ಮತ್ತೆ',
@@ -423,6 +437,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'ശ്വാസം ശരിയാണ്',
     notBreathing: 'ശ്വസിക്കുന്നില്ല',
     tired: 'ക്ഷീണിച്ചു',
+    scared: 'പേടിയാകുന്നു',
     breathing: 'ശ്വാസം തിരിച്ചുവന്നു',
     ambulance: 'ആംബുലൻസ് എത്തി',
     repeat: 'വീണ്ടും',
@@ -454,6 +469,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'শ্বাস স্বাভাবিক',
     notBreathing: 'শ্বাস নিচ্ছেন না',
     tired: 'ক্লান্ত লাগছে',
+    scared: 'ভয় লাগছে',
     breathing: 'শ্বাস ফিরেছে',
     ambulance: 'অ্যাম্বুলেন্স এসেছে',
     repeat: 'আবার',
@@ -485,6 +501,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     breathingOk: 'श्वास नीट आहे',
     notBreathing: 'श्वास घेत नाहीत',
     tired: 'थकवा आला आहे',
+    scared: 'भीती वाटते',
     breathing: 'श्वास परत आला',
     ambulance: 'अ‍ॅम्ब्युलन्स आली',
     repeat: 'पुन्हा',

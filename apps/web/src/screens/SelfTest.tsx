@@ -37,6 +37,7 @@ const CASES: Case[] = [
   { lang: 'ta', text: 'இல்லை, மயக்கமா இருக்காங்க', want: 'NO' },
   { lang: 'ta', text: 'தெரியல', want: 'UNSURE' },
   { lang: 'ta', text: 'கை வலிக்குது, முடியல', want: 'TIRED' },
+  { lang: 'ta', text: 'எனக்கு பயமா இருக்கு', want: 'SCARED' },
   { lang: 'ta', text: 'ஆம்புலன்ஸ் வந்துடுச்சு', want: 'AMBULANCE' },
   { lang: 'ta', text: 'பக்கத்து வீட்டுக்காரரை கூப்பிடுங்க', want: null },
   { lang: 'te', text: 'నాన్న ఊపిరి తీసుకోవడం లేదు', want: 'NOT_BREATHING' },
@@ -51,6 +52,7 @@ const CASES: Case[] = [
   { lang: 'en', text: "No, he's not responding", want: 'NO' },
   { lang: 'en', text: "I'm not sure", want: 'UNSURE' },
   { lang: 'en', text: "I'm exhausted, my arms hurt", want: 'TIRED' },
+  { lang: 'en', text: "I'm scared I'll hurt him", want: 'SCARED' },
   { lang: 'en', text: 'The ambulance is here', want: 'AMBULANCE' },
   { lang: 'en', text: 'Can you say that again', want: 'REPEAT' },
   { lang: 'en', text: "I'm calling my neighbour now", want: null },
@@ -103,6 +105,7 @@ const EXPECT_FLOW: Record<string, Phase> = {
   UNSURE: 'ASK_BREATHING',
   REPEAT: 'ASK_RESPONSIVE',
   TIRED: 'CPR',
+  SCARED: 'CPR',
   AMBULANCE: 'CONFIRM_AMBULANCE',
   null: 'CPR',
 };

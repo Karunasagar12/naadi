@@ -58,6 +58,7 @@ const RECORD_WORDS: Record<string, string> = {
   cpr_started: 'Hands-only CPR started',
   cpr_resumed: 'CPR restarted',
   rescuer_tired: 'Rescuer tired',
+  rescuer_scared: 'Rescuer scared, reassured',
   switch_prompt: '2 minutes: switch rescuer',
   rosc: 'Family reports breathing',
   ambulance_arrived: 'Ambulance crew arrived',

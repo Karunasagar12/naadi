@@ -66,6 +66,7 @@ const INTENT_GLOSS: Record<string, string> = {
   NOT_BREATHING: 'Not breathing',
   BREATHING: 'Breathing',
   TIRED: 'Tired, needs to switch',
+  SCARED: 'Scared',
   AMBULANCE: 'The ambulance is here',
   REPEAT: 'Please repeat',
 };
@@ -588,6 +589,8 @@ function intentLabel(intent: string): UiKey {
       return 'breathing' as const;
     case 'TIRED':
       return 'tired' as const;
+    case 'SCARED':
+      return 'scared' as const;
     case 'AMBULANCE':
       return 'ambulance' as const;
     default:

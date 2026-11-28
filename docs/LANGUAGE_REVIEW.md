@@ -26,3 +26,5 @@ For each language, a native speaker reads every line aloud, as if to a frightene
 | Marathi | Written | Tested | Not yet |
 
 Update this table when a read-through is done, with the reviewer's initials and date.
+
+New on 28 Nov: the `SCARED` line ("You're doing the right thing. Pushing hard can't make this worse.") and its listening words ("scared", "डर लग रहा है", "பயமா இருக்கு" and so on) in all 8 languages. Written, not yet read by a native speaker in any language but English.
