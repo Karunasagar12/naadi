@@ -59,11 +59,12 @@ export function PulseLine({ phase, idle = false, color = '#ff5b30', speed = 150,
     let carry = 0;
     const start = performance.now();
     const frame = (now: number) => {
-      const dt = Math.min(100, now - last);
+      // Keep the trace true to the clock even after a slow or skipped frame: back-fill every sample that time covered.
+      const dt = now - last;
       last = now;
       carry += (dt / 1000) * speed;
-      const n = Math.floor(carry);
-      carry -= n;
+      const n = Math.min(Math.floor(carry), w + 1);
+      carry -= Math.floor(carry);
       const pNow = phaseRef.current ? phaseRef.current() : ((now - start) % BEAT_MS) / BEAT_MS;
       for (let i = n - 1; i >= 0; i--) {
         // Back-fill the samples this frame skipped, stepping the phase back by their time.

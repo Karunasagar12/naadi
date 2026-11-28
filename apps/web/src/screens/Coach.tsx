@@ -332,12 +332,12 @@ function SpeakerIcon({ size = 64 }: { size?: number }) {
 function HandsIcon() {
   return (
     <svg className="icon chest" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 44c0-9 3-14 8-16l4-1.5M42 44c0-9-3-14-8-16l-4-1.5" strokeWidth="2" opacity="0.55" />
-      <path d="M18 26.5c2 1.6 4 2.3 6 2.3s4-.7 6-2.3" strokeWidth="2" opacity="0.55" />
-      <path d="M24 30v12" strokeWidth="1.6" opacity="0.4" strokeDasharray="1.5 2.5" />
-      <ellipse cx="24" cy="36" rx="7" ry="5" strokeWidth="2.4" />
-      <path d="M18 34.5c1.5-1.6 3.6-2.5 6-2.5s4.5.9 6 2.5" strokeWidth="2" />
-      <path d="M24 4v12M19.5 11.5L24 16l4.5-4.5" strokeWidth="2.4" />
+      <path d="M3 47c0-10 5-15 12-17M45 47c0-10-5-15-12-17" strokeWidth="2" opacity="0.5" />
+      <path d="M15 30c2.6-3.4 5.6-5 9-5s6.4 1.6 9 5" strokeWidth="2" opacity="0.5" />
+      <path d="M24 41v6" strokeWidth="2" opacity="0.4" />
+      <rect x="15" y="29" width="18" height="12" rx="6" strokeWidth="2.4" fill="currentColor" fillOpacity="0.12" />
+      <path d="M20 29v5M24 29v5.5M28 29v5" strokeWidth="2" />
+      <path d="M24 3v15M18.5 12.5L24 18l5.5-5.5" strokeWidth="2.6" />
     </svg>
   );
 }
