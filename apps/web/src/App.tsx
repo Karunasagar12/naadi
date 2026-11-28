@@ -5,6 +5,7 @@ import { Coach } from './screens/Coach';
 
 const Console = lazy(() => import('./screens/Console'));
 const Report = lazy(() => import('./screens/Report'));
+const SelfTest = lazy(() => import('./screens/SelfTest'));
 
 export function App() {
   const url = useLocation();
@@ -14,6 +15,12 @@ export function App() {
     return (
       <Suspense fallback={null}>
         <Console />
+      </Suspense>
+    );
+  if (path === '/selftest')
+    return (
+      <Suspense fallback={null}>
+        <SelfTest />
       </Suspense>
     );
   const r = path.match(/^\/r\/([\w-]{20,64})$/);

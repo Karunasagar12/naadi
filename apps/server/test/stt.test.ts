@@ -87,4 +87,21 @@ describe('speech-to-text proxy', () => {
     expect(seen.updates[0]).toMatchObject({ event: 'config.update', language_code: 'hi-IN' });
     ws.close();
   });
+
+  it('lets one incident hold two sockets at most, and frees a slot when one closes', async () => {
+    const inc = store.create('live', 'hi');
+    const url = `${base}/api/stt?id=${inc.id}&token=${inc.token}&lang=hi`;
+    const a = open(url);
+    const b = open(url);
+    await until(() => a.msgs.some((m) => m.type === 'ready') && b.msgs.some((m) => m.type === 'ready'));
+    const c = new WebSocket(url);
+    expect(await new Promise<number>((r) => c.on('close', (code) => r(code)))).toBe(4029);
+    a.ws.close();
+    await new Promise((r) => a.ws.on('close', r));
+    await new Promise((r) => setTimeout(r, 50));
+    const d = open(url);
+    await until(() => d.msgs.some((m) => m.type === 'ready'));
+    b.ws.close();
+    d.ws.close();
+  });
 });

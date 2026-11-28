@@ -81,7 +81,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     tts: new RateLimiter(10, 10 / 60),
     report: new RateLimiter(60, 2),
     voice: new RateLimiter(120, 4),
+    // Each socket opens a paid speech-to-text stream, so cap how fast one address can open them.
+    stt: new RateLimiter(30, 30 / 60),
   };
+  // A phone needs one socket (two while it reconnects); more for one incident is abuse.
+  const sttOpen = new Map<string, number>();
   const limited = (lim: RateLimiter, req: FastifyRequest, reply: FastifyReply, route: string) => {
     if (lim.take(`${route}:${req.ip}`)) return false;
     void reply.code(429).send({ error: 'too_many_requests' });
@@ -221,6 +225,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       client.close(4001, 'stt_unavailable');
       return;
     }
+    if (!limits.stt.take(`stt:${req.ip}`) || (sttOpen.get(inc.id) ?? 0) >= 2) {
+      client.close(4029, 'too_many');
+      return;
+    }
+    sttOpen.set(inc.id, (sttOpen.get(inc.id) ?? 0) + 1);
+    let counted = true;
+    const uncount = () => {
+      if (!counted) return;
+      counted = false;
+      const n = (sttOpen.get(inc.id) ?? 1) - 1;
+      if (n > 0) sttOpen.set(inc.id, n);
+      else sttOpen.delete(inc.id);
+    };
     let current: Lang | null = isLang(lang) ? lang : null;
     const url = `${config.sttUrl}?${sttParams(current, current ? keyterms(current) : []).toString()}`;
     const upstream = new WebSocket(url, { headers: { 'api-subscription-key': config.sarvamKey } });
@@ -236,6 +253,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const finish = (code: number, reason: string) => {
       if (closed) return;
       closed = true;
+      uncount();
       if (upstream.readyState === WebSocket.OPEN || upstream.readyState === WebSocket.CONNECTING) upstream.terminate();
       if (client.readyState === WebSocket.OPEN) client.close(code, reason);
     };
