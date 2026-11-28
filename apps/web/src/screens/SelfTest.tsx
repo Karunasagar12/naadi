@@ -200,7 +200,7 @@ export default function SelfTest() {
             await sleep(7000);
           }
           ttsCalls++;
-          if (!r || !r.ok) throw new Error(`voice ${r?.status}`);
+          if (!r || !r.ok) throw new Error(`voice ${r?.status} ${r ? (await r.text()).slice(0, 80) : ""}`);
           clip = await decode16k(await r.arrayBuffer());
           clips.set(key, clip);
         }

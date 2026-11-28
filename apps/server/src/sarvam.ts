@@ -11,14 +11,27 @@ export class SarvamError extends Error {
   }
 }
 
+/** The last refusal from Sarvam per endpoint (status code and time only), for the health check. */
+export const sarvamErrors: Record<string, { status: number; at: string }> = {};
+
 async function post<T>(key: string, path: string, body: unknown, timeoutMs = 8000): Promise<T> {
-  const res = await fetch(BASE + path, {
-    method: 'POST',
-    headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new SarvamError(`sarvam ${path} ${res.status}`, res.status);
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      method: 'POST',
+      headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    sarvamErrors[path] = { status: 0, at: new Date().toISOString() };
+    throw err;
+  }
+  if (!res.ok) {
+    sarvamErrors[path] = { status: res.status, at: new Date().toISOString() };
+    throw new SarvamError(`sarvam ${path} ${res.status}`, res.status);
+  }
+  delete sarvamErrors[path];
   return (await res.json()) as T;
 }
 

@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
 import type { Config } from './config.js';
-import { parseSttMessage, speak, sttParams, translateToEnglish } from './sarvam.js';
+import { SarvamError, parseSttMessage, sarvamErrors, speak, sttParams, translateToEnglish } from './sarvam.js';
 import {
   CONSOLE_COOKIE,
   RateLimiter,
@@ -130,6 +130,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     voice: Boolean(config.sarvamKey),
     translate: Boolean(translate),
     voiceCache: voices ? voices.stats() : null,
+    upstreamErrors: sarvamErrors,
   }));
 
   app.get('/api/config', async () => ({
@@ -209,7 +210,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.type('audio/wav').header('cache-control', 'no-store').send(wav);
     } catch (err) {
       req.log.warn({ err: String(err) }, 'tts failed');
-      return reply.code(502).send({ error: 'voice_failed' });
+      return reply.code(502).send({ error: 'voice_failed', upstream: err instanceof SarvamError ? err.status : 0 });
     }
   });
 
