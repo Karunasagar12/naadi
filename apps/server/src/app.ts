@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
-import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, type Lang, type LineId } from '@naadi/core';
+import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
 import type { Config } from './config.js';
 import { parseSttMessage, speak, sttParams, translateToEnglish } from './sarvam.js';
 import {
@@ -108,7 +108,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (ev.kind !== 'utterance' || !translate) return;
     if (ev.lang === 'en') return;
     if (ev.source === 'button' && ev.intent) {
-      store.append(inc.id, { kind: 'translation', ref: ev.n, en: ui('en', intentLabel(ev.intent)) }, Date.now(), `s:tr:${ev.n}`);
+      store.append(inc.id, { kind: 'translation', ref: ev.n, en: ui('en', buttonKey(ev.lang, ev.text, ev.intent)) }, Date.now(), `s:tr:${ev.n}`);
       return;
     }
     translate(ev.text, ev.lang)
@@ -389,7 +389,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   return app;
 }
 
-function intentLabel(intent: string) {
+/** The English for a tapped button: the same button's label in English, found by its text, else by its intent. */
+function buttonKey(lang: Lang | null, text: string, intent: string): UiKey {
+  const table = lang ? (UI[lang] as Record<UiKey, string> | undefined) : undefined;
+  if (table) for (const k of Object.keys(table) as UiKey[]) if (table[k] === text) return k;
+  return intentLabel(intent);
+}
+
+function intentLabel(intent: string): UiKey {
   switch (intent) {
     case 'YES':
       return 'yes' as const;
