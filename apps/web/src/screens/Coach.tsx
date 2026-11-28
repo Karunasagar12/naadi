@@ -301,6 +301,9 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
             <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>
               Scan to open the report with the family's words and times.
             </div>
+            <a className="open-report" href={inc.reportUrl}>
+              Open it on this phone
+            </a>
           </div>
         </div>
       )}
