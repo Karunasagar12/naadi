@@ -5,13 +5,14 @@ import { initialState, step, type CoachState } from '../src/machine.js';
 
 describe('demo script', () => {
   it('every line is understood and carries the rescue from first words to handover', () => {
-    let s: CoachState = step(initialState('en'), { type: 'START', mode: 'practice', lang: null, now: 1 }).state;
-    expect(s.phase).toBe('LISTEN');
+    // The demo page opens the phone with Tamil already chosen.
+    let s: CoachState = step(initialState('en'), { type: 'START', mode: 'practice', lang: DEMO_LANG, now: 1 }).state;
+    expect(s.phase).toBe('ASK_RESPONSIVE');
+    expect(DEMO_SCRIPT[0]!.phase).toBe('ASK_RESPONSIVE');
     let t = 2;
     const say = (text: string) => {
-      const m = matchIntent(text, s.langLocked ? s.lang : null);
+      const m = matchIntent(text, s.lang);
       expect(m, text).not.toBeNull();
-      if (!s.langLocked) s = { ...s, lang: DEMO_LANG, langLocked: true };
       s = step(s, { type: 'INTENT', intent: m!.intent, source: 'voice', now: (t += 1000) }).state;
     };
     const line = (i: number) => DEMO_SCRIPT[i]!.text;

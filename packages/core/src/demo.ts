@@ -18,7 +18,8 @@ export interface ScriptLine {
 export const DEMO_LANG: Lang = 'ta';
 
 export const DEMO_SCRIPT: ScriptLine[] = [
-  { phase: 'LISTEN', afterMs: 1500, text: 'அப்பா மூச்சு விடல', en: "Dad isn't breathing" },
+  // The demo phone opens with Tamil chosen, so the first question is "are they responding?".
+  { phase: 'ASK_RESPONSIVE', afterMs: 1500, text: 'அப்பா மூச்சு விடல', en: "Dad isn't breathing" },
   { phase: 'POSITION', afterMs: 1500, text: 'ஆமாம், கை வச்சுட்டேன்', en: "Yes, I've put my hands there" },
   { phase: 'CPR', afterMs: 14_000, text: 'எனக்கு பயமா இருக்கு', en: "I'm scared" },
   { phase: 'CPR', afterMs: 45_000, text: 'கை வலிக்குது, முடியல', en: "My arms hurt, I can't" },
