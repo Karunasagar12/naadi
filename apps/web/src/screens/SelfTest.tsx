@@ -273,12 +273,16 @@ export default function SelfTest() {
           resolve(`opened=${opened} close=${e.code} ${e.reason} after ${Math.round(performance.now() - t0)} ms; messages: ${msgs.join(' ') || 'none'}`);
         setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.close(), 10000);
       });
+    const blocked: string[] = [];
+    const onViolation = (e: SecurityPolicyViolationEvent) => blocked.push(`${e.effectiveDirective} blocked ${e.blockedURI}`);
+    document.addEventListener('securitypolicyviolation', onViolation);
     setLog('Checking sockets…');
     const bad = await probe('id=nope&token=nope&lang=hi');
     const res = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'hi' }) });
     const h = (await res.json()) as { id: string; token: string };
     const good = await probe(new URLSearchParams({ id: h.id, token: h.token, lang: 'hi' }).toString());
-    setLog(`Bad token: ${bad} | Good token: ${good}`);
+    document.removeEventListener('securitypolicyviolation', onViolation);
+    setLog(`Bad token: ${bad} | Good token: ${good} | CSP: ${blocked.join(', ') || 'no violations'} | ${navigator.userAgent}`);
   }
 
   function offlineDrill(lang: Lang) {

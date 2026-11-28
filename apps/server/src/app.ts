@@ -69,8 +69,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 64 * 1024, trustProxy: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
 
-  app.addHook('onSend', async (_req, reply, payload) => {
+  app.addHook('onSend', async (req, reply, payload) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
+    // Some browsers don't count wss: as 'self', so name this host's socket origin outright.
+    const host = /^[\w.:-]+$/.test(req.hostname) ? req.hostname : null;
+    if (host) reply.header('content-security-policy', SECURITY_HEADERS['content-security-policy']!.replace("connect-src 'self'", `connect-src 'self' wss://${host} ws://${host}`));
     return payload;
   });
 
