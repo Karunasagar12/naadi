@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
-import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
+import { DEMO_SCRIPT, INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
 import type { Config } from './config.js';
 import { SarvamError, parseSttMessage, sarvamErrors, sttParams, translateToEnglish } from './sarvam.js';
 import {
@@ -129,6 +129,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const addTranslation = (inc: Incident, ev: IncidentEvent) => {
     if (ev.kind !== 'utterance') return;
     if (ev.lang === 'en') return;
+    // A demo script line carries its own English, written with the script.
+    const scripted = ev.source === 'script' ? DEMO_SCRIPT.find((l) => l.text === ev.text) : undefined;
+    if (scripted) {
+      store.append(inc.id, { kind: 'translation', ref: ev.n, en: scripted.en }, Date.now(), `s:tr:${ev.n}`);
+      return;
+    }
     if (ev.source === 'button' && ev.intent) {
       store.append(inc.id, { kind: 'translation', ref: ev.n, en: ui('en', buttonKey(ev.lang, ev.text, ev.intent)) }, Date.now(), `s:tr:${ev.n}`);
       return;
