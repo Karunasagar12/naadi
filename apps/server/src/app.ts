@@ -19,6 +19,7 @@ import {
   readCookie,
   safeEqual,
 } from './security.js';
+import { scribeSession } from './scribe.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
 import { Store, consoleView, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
@@ -56,6 +57,18 @@ function bearer(req: FastifyRequest): string | undefined {
   const h = req.headers['x-incident-token'];
   return typeof h === 'string' ? h : undefined;
 }
+
+/** What a matched intent means, for staff who don't speak the family's language. */
+const INTENT_GLOSS: Record<string, string> = {
+  YES: 'Yes',
+  NO: 'No',
+  UNSURE: 'Not sure',
+  NOT_BREATHING: 'Not breathing',
+  BREATHING: 'Breathing',
+  TIRED: 'Tired, needs to switch',
+  AMBULANCE: 'The ambulance is here',
+  REPEAT: 'Please repeat',
+};
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config } = deps;
@@ -111,17 +124,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   /** Translate voice in other languages to English for the console, as its own event. */
   const addTranslation = (inc: Incident, ev: IncidentEvent) => {
-    if (ev.kind !== 'utterance' || !translate) return;
+    if (ev.kind !== 'utterance') return;
     if (ev.lang === 'en') return;
     if (ev.source === 'button' && ev.intent) {
       store.append(inc.id, { kind: 'translation', ref: ev.n, en: ui('en', buttonKey(ev.lang, ev.text, ev.intent)) }, Date.now(), `s:tr:${ev.n}`);
       return;
     }
+    // Without a working translator, staff still get what Naadi understood, marked as a meaning, not a translation.
+    const gloss = () => {
+      const meaning = ev.intent ? INTENT_GLOSS[ev.intent] : null;
+      if (meaning) store.append(inc.id, { kind: 'translation', ref: ev.n, en: `[meaning] ${meaning}` }, Date.now(), `s:tr:${ev.n}`);
+    };
+    if (!translate) return gloss();
     translate(ev.text, ev.lang)
       .then((en) => {
         if (en) store.append(inc.id, { kind: 'translation', ref: ev.n, en }, Date.now(), `s:tr:${ev.n}`);
+        else gloss();
       })
-      .catch((err) => app.log.warn({ err: String(err) }, 'translate failed'));
+      .catch((err) => {
+        app.log.warn({ err: String(err) }, 'translate failed');
+        gloss();
+      });
   };
 
   // ---------- public API ----------
@@ -129,6 +152,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/health', async () => ({
     ok: true,
     voice: Boolean(voices),
+    sttEngine: config.sttProvider,
     voiceEngine: config.elevenKey ? 'elevenlabs' : config.sarvamKey ? 'sarvam' : null,
     translate: Boolean(translate),
     voiceCache: voices ? voices.stats() : null,
@@ -136,7 +160,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }));
 
   app.get('/api/config', async () => ({
-    stt: Boolean(config.sarvamKey),
+    stt: Boolean(config.sttProvider),
     translate: Boolean(translate),
     tts: Boolean(synth),
     voices: Boolean(voices),
@@ -226,6 +250,41 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
    */
   function sttSession(inc: Incident, lang: Lang | null, out: (m: SttOut) => void, done: (code: number, reason: string) => void, log: FastifyRequest['log']) {
     let current = lang;
+    const onFinal = (text: string, heard: Lang | null, confidence: number | null) => {
+      const match = matchIntent(text, heard ?? null);
+      out({ type: 'final', text, lang: heard, confidence, intent: match?.intent ?? null });
+      const ev = store.append(
+        inc.id,
+        { kind: 'utterance', text: text.slice(0, 500), lang: heard, source: 'voice', intent: match?.intent ?? null },
+        Date.now(),
+        `s:stt:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      );
+      if (ev) addTranslation(inc, ev);
+    };
+    if (config.sttProvider === 'elevenlabs') {
+      const s = scribeSession({
+        key: config.elevenKey!,
+        url: config.elevenSttUrl,
+        lang,
+        log,
+        done,
+        out: (m) => {
+          if (m.kind === 'final') onFinal(m.text, m.lang ?? current, null);
+          else if (m.kind === 'partial') out({ type: 'partial', text: m.text });
+          else if (m.kind === 'error') out({ type: 'error', error: m.error });
+          else out({ type: m.kind });
+        },
+      });
+      return {
+        audio: (buf: Buffer) => s.audio(buf),
+        setLang(l: Lang) {
+          current = l;
+          s.setLang(l);
+        },
+        ping() {},
+        close: () => s.close(),
+      };
+    }
     const url = `${config.sttUrl}?${sttParams(current, current ? keyterms(current) : []).toString()}`;
     const upstream = new WebSocket(url, { headers: { 'api-subscription-key': config.sarvamKey! } });
     const pending: string[] = [];
@@ -250,18 +309,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       else if (m.kind === 'speech_start') out({ type: 'speech_start' });
       else if (m.kind === 'speech_end') out({ type: 'speech_end' });
       else if (m.kind === 'error') out({ type: 'error', error: m.error });
-      else if (m.kind === 'final' && m.text) {
-        const heard = langFromBcp47(m.bcp47) ?? current;
-        const match = matchIntent(m.text, heard ?? null);
-        out({ type: 'final', text: m.text, lang: heard, confidence: m.confidence ?? null, intent: match?.intent ?? null });
-        const ev = store.append(
-          inc.id,
-          { kind: 'utterance', text: m.text.slice(0, 500), lang: heard, source: 'voice', intent: match?.intent ?? null },
-          Date.now(),
-          `s:stt:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-        );
-        if (ev) addTranslation(inc, ev);
-      }
+      else if (m.kind === 'final' && m.text) onFinal(m.text, langFromBcp47(m.bcp47) ?? current, m.confidence ?? null);
     });
     upstream.on('close', (code) => {
       // 1003: key or quota problem; 1008: idle. The app falls back to buttons either way.
@@ -315,7 +363,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       client.close(4004, 'not_found');
       return;
     }
-    if (!config.sarvamKey) {
+    if (!config.sttProvider) {
       client.close(4001, 'stt_unavailable');
       return;
     }
@@ -363,7 +411,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const inc = incidentFor(req);
     if (!inc) return reply.code(404).send({ error: 'not_found' });
     if (inc.mode !== 'practice') return reply.code(403).send({ error: 'practice_only' });
-    if (!config.sarvamKey) return reply.code(503).send({ error: 'stt_unavailable' });
+    if (!config.sttProvider) return reply.code(503).send({ error: 'stt_unavailable' });
     const pcm = req.body;
     if (!Buffer.isBuffer(pcm) || pcm.length < 3200 || pcm.length > 16 * 32000) return reply.code(400).send({ error: 'bad_audio' });
     const release = sttAdmit(inc, req);

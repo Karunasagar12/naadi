@@ -1,0 +1,213 @@
+import { LANGS, keyterms, type Lang } from '@naadi/core';
+import { WebSocket } from 'ws';
+
+/**
+ * ElevenLabs Scribe v3 realtime, behind the same small interface as the Sarvam session:
+ * 16 kHz PCM in, ready / partial / speech_start / speech_end / final out. Protocol read from
+ * https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime on 28 Nov.
+ */
+
+export const SCRIBE_URL = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
+
+const ISO3: Record<string, Lang> = { hin: 'hi', eng: 'en', tam: 'ta', tel: 'te', kan: 'kn', mal: 'ml', ben: 'bn', mar: 'mr' };
+
+/** Scribe names languages in ISO 639-1 or 639-3 ("ta", "tam"), sometimes with a region. */
+export function langFromScribe(code: unknown): Lang | null {
+  if (typeof code !== 'string' || !code) return null;
+  const c = code.toLowerCase().split(/[-_]/)[0]!;
+  if ((LANGS as readonly string[]).includes(c)) return c as Lang;
+  return ISO3[c] ?? null;
+}
+
+export function scribeUrl(base: string, lang: Lang | null, env: NodeJS.ProcessEnv = process.env): string {
+  const p = new URLSearchParams({
+    model_id: env.ELEVENLABS_STT_MODEL?.trim() || 'scribe_v3_live',
+    audio_format: 'pcm_16000',
+    commit_strategy: 'vad',
+    vad_silence_threshold_secs: '0.8',
+    include_timestamps: 'true',
+    include_language_detection: 'true',
+  });
+  if (lang) p.set('language_code', lang);
+  // Keyterms cost extra and their query encoding isn't documented, so they're opt-in until tested live.
+  if (lang && env.SCRIBE_KEYTERMS === '1') {
+    let used = 0;
+    for (const t of keyterms(lang)) {
+      if (used + t.length > 1000) break;
+      used += t.length;
+      p.append('keyterms', t);
+    }
+  }
+  return `${base}?${p}`;
+}
+
+/** Refusals that retrying can't fix: the app drops to buttons. */
+const FATAL = new Set(['auth_error', 'quota_exceeded', 'unaccepted_terms', 'invalid_request']);
+/** Upstream trouble worth a fresh session without bothering the phone. */
+const RENEW = new Set(['session_time_limit_exceeded', 'insufficient_audio_activity']);
+
+export type ScribeOut =
+  | { kind: 'ready' }
+  | { kind: 'partial'; text: string }
+  | { kind: 'speech_start' }
+  | { kind: 'speech_end' }
+  | { kind: 'final'; text: string; lang: Lang | null }
+  | { kind: 'error'; error: string };
+
+export interface ScribeSession {
+  audio(buf: Buffer): void;
+  setLang(l: Lang): void;
+  close(): void;
+}
+
+export function scribeSession(opts: {
+  key: string;
+  url: string;
+  lang: Lang | null;
+  out: (m: ScribeOut) => void;
+  /** 4003: no retry (key, quota). 4002: try again later. 1000: closed by us. */
+  done: (code: number, reason: string) => void;
+  log?: { warn: (o: object, msg: string) => void };
+  now?: () => number;
+}): ScribeSession {
+  const now = opts.now ?? Date.now;
+  let lang = opts.lang;
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let readyOnce = false;
+  let talking = false;
+  let pending: { text: string; timer: NodeJS.Timeout } | null = null;
+  let lastFinal = '';
+  const queue: string[] = [];
+  const renewals: number[] = [];
+
+  const finish = (code: number, reason: string) => {
+    if (closed) return;
+    closed = true;
+    if (pending) clearTimeout(pending.timer);
+    ws?.removeAllListeners();
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) ws.terminate();
+    opts.done(code, reason);
+  };
+
+  const emitFinal = (text: string, l: Lang | null) => {
+    const t = text.trim();
+    if (!t) return;
+    lastFinal = t;
+    opts.out({ kind: 'final', text: t, lang: l ?? lang });
+  };
+
+  const renew = (why: string) => {
+    const t = now();
+    while (renewals.length && t - renewals[0]! > 60_000) renewals.shift();
+    if (renewals.length >= 3) return finish(4002, `upstream_${why}`);
+    renewals.push(t);
+    connect();
+  };
+
+  function connect() {
+    if (closed) return;
+    if (ws) {
+      ws.removeAllListeners();
+      ws.on('error', () => {});
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.terminate();
+    }
+    const sock = new WebSocket(scribeUrl(opts.url, lang), { headers: { 'xi-api-key': opts.key } });
+    ws = sock;
+    sock.on('message', (data) => {
+      let m: Record<string, unknown>;
+      try {
+        m = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+      const type = String(m.message_type ?? '');
+      const text = typeof m.text === 'string' ? m.text : '';
+      if (type === 'session_started') {
+        for (const q of queue.splice(0)) sock.send(q);
+        if (!readyOnce) opts.out({ kind: 'ready' });
+        readyOnce = true;
+      } else if (type === 'partial_transcript') {
+        if (!text.trim()) return;
+        if (!talking) {
+          talking = true;
+          opts.out({ kind: 'speech_start' });
+        }
+        opts.out({ kind: 'partial', text });
+      } else if (type === 'committed_transcript') {
+        if (talking) {
+          talking = false;
+          opts.out({ kind: 'speech_end' });
+        }
+        if (!text.trim() || text.trim() === lastFinal) return;
+        // The language comes on the timestamped copy that follows; wait for it briefly.
+        if (pending) {
+          clearTimeout(pending.timer);
+          emitFinal(pending.text, null);
+        }
+        pending = {
+          text,
+          timer: setTimeout(() => {
+            const p = pending;
+            pending = null;
+            if (p) emitFinal(p.text, null);
+          }, 700),
+        };
+      } else if (type === 'committed_transcript_with_timestamps') {
+        const heard = langFromScribe(m.language_code);
+        if (pending) {
+          clearTimeout(pending.timer);
+          const p = pending;
+          pending = null;
+          emitFinal(text || p.text, heard);
+        } else if (text.trim() && text.trim() !== lastFinal) {
+          emitFinal(text, heard);
+        }
+      } else if (type && type !== 'warning') {
+        const err = String(m.error ?? type);
+        opts.log?.warn({ type, err }, 'scribe error');
+        if (FATAL.has(type)) {
+          opts.out({ kind: 'error', error: type });
+          finish(4003, type);
+        } else if (RENEW.has(type)) renew(type);
+        else if (type.endsWith('error') || ['rate_limited', 'resource_exhausted', 'queue_overflow', 'commit_throttled', 'chunk_size_exceeded'].includes(type)) {
+          opts.out({ kind: 'error', error: type });
+          if (type !== 'commit_throttled' && type !== 'chunk_size_exceeded') finish(4002, type);
+        }
+      }
+    });
+    sock.on('unexpected-response', (_req, res) => {
+      opts.log?.warn({ status: res.statusCode }, 'scribe refused');
+      opts.out({ kind: 'error', error: `upstream_http_${res.statusCode}` });
+      finish(res.statusCode === 401 || res.statusCode === 402 || res.statusCode === 403 ? 4003 : 4002, 'upstream_refused');
+    });
+    sock.on('error', (err) => {
+      if (sock !== ws) return;
+      opts.log?.warn({ err: String(err) }, 'scribe socket error');
+    });
+    sock.on('close', (code) => {
+      if (sock !== ws || closed) return;
+      // 1008 policy / 4xxx from Scribe on a bad key: no point retrying.
+      if (code === 1008 || (code >= 4000 && code < 4100)) return finish(4003, `upstream_closed_${code}`);
+      renew(`closed_${code}`);
+    });
+  }
+
+  connect();
+
+  return {
+    audio(buf) {
+      if (closed || buf.length > 32000) return;
+      const msg = JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: buf.toString('base64'), commit: false, sample_rate: 16000 });
+      if (ws?.readyState === WebSocket.OPEN && readyOnce) ws.send(msg);
+      else if (queue.length < 30) queue.push(msg);
+    },
+    setLang(l) {
+      if (closed || l === lang) return;
+      lang = l;
+      // Scribe has no live config change, so a locked language means a fresh session that expects it.
+      connect();
+    },
+    close: () => finish(1000, 'client_closed'),
+  };
+}

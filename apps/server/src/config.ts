@@ -13,6 +13,10 @@ export interface Config {
   /** Override for tests; defaults to Sarvam's streaming endpoint. */
   sttUrl: string;
   elevenKey: string | null;
+  /** Override for tests; defaults to ElevenLabs Scribe realtime. */
+  elevenSttUrl: string;
+  /** Who listens: ElevenLabs when its key is set (unless STT_PROVIDER=sarvam), else Sarvam, else nobody. */
+  sttProvider: 'elevenlabs' | 'sarvam' | null;
   publicUrl: string | null;
   retentionMs: number;
   secureCookies: boolean;
@@ -23,6 +27,9 @@ export const DEMO_PIN = '108108';
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const blank = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
   const publicUrl = blank(env.PUBLIC_URL);
+  const sarvamKey = blank(env.SARVAM_API_KEY);
+  const elevenKey = blank(env.ELEVENLABS_API_KEY);
+  const wantSarvam = env.STT_PROVIDER?.trim() === 'sarvam';
   return {
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? '0.0.0.0',
@@ -30,9 +37,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDir: env.WEB_DIR === '' ? null : path.resolve(env.WEB_DIR ?? './apps/web/dist'),
     consolePin: blank(env.CONSOLE_PIN) ?? DEMO_PIN,
     cookieSecret: blank(env.COOKIE_SECRET) ?? randomBytes(32).toString('hex'),
-    sarvamKey: blank(env.SARVAM_API_KEY),
+    sarvamKey,
     sttUrl: blank(env.SARVAM_STT_URL) ?? 'wss://api.sarvam.ai/speech-to-text-realtime/ws',
-    elevenKey: blank(env.ELEVENLABS_API_KEY),
+    elevenKey,
+    elevenSttUrl: blank(env.ELEVENLABS_STT_URL) ?? 'wss://api.elevenlabs.io/v1/speech-to-text/realtime',
+    sttProvider: elevenKey && !(wantSarvam && sarvamKey) ? 'elevenlabs' : sarvamKey ? 'sarvam' : null,
     publicUrl,
     retentionMs: Number(env.RETENTION_HOURS ?? 24) * 3600_000,
     secureCookies: publicUrl?.startsWith('https://') ?? false,
