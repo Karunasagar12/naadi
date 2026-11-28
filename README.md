@@ -108,7 +108,7 @@ All of this is simulated. In a real deployment the same events would come from 1
 
 Naadi speaks and understands Hindi, English, Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi. Every spoken line is written per language in `packages/core/src/lines.ts`, not machine-translated at run time. Hindi, English, Tamil and Telugu are the hero languages. Every line is written, and the listening words are tested, but only English has been read through by a native speaker so far; `docs/LANGUAGE_REVIEW.md` tracks the rest. The lines and the guidance have not been clinically reviewed.
 
-On the live link, the self-test streams 40 recorded phrases in Hindi, Tamil, Telugu and English through live listening, including auto-detected language and background noise. On 28 Nov it passed 39 of 40; the miss was a Telugu spelling of "ambulance", now added. A test with real families, in real rooms, is the next step and has not been done.
+On the live link, the self-test streams 40 recorded phrases in Hindi, Tamil, Telugu and English through live listening, including auto-detected language and background noise. Two runs on 28 Nov each passed 39 of 40. The first miss, a Telugu spelling of "ambulance", is now added and passes. The second was a short Hindi "पता नहीं" (not sure) heard as a different phrase; the coach took it as "no", which leads to the same next step as "not sure". A test with real families, in real rooms, is the next step and has not been done.
 
 ## Project layout
 
