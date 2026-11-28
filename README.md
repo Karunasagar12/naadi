@@ -89,7 +89,7 @@ docker-compose.yml
 
 ## Deploy
 
-The repo is one service: the Dockerfile builds the app and the server together. On Railway, deploy the repo root as a single service; `railway.json` tells it to build from the Dockerfile and check `/api/health`. Set `PORT=8080`, generate a domain on port 8080 and set `PUBLIC_URL` to that https address. Any host that runs a Dockerfile and allows WebSockets works the same way.
+The repo is one service: the Dockerfile builds the app and the server together. On Railway, deploy the repo root as a single service with the Dockerfile builder and health check path `/api/health`. Set `PORT=8080`, generate a domain on port 8080 and set `PUBLIC_URL` to that https address. Any host that runs a Dockerfile and allows WebSockets works the same way.
 
 ## Develop
 
