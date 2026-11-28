@@ -2,7 +2,7 @@
 ## Implementation plan
 # Naadi v2: one voice, an entire rescue network (draft for gstack review)
 
-Status: DRAFT, going through autoplan (CEO, design, eng, DX) on 28 Nov.
+Status: REVIEWED 28 Nov (gstack CEO review + eng/DX review, auto-decided). Build order and gates below supersede the scope table.
 Deadline: Mon 30 Nov 11:59 PM IST, target 6 PM IST. About 48 working hours from Sat 4:30 PM.
 User direction (28 Nov): be ambitious; switch voice and listening to ElevenLabs (user has credits); plan with gstack, then build.
 
@@ -52,4 +52,27 @@ More emergencies (choking, stroke, bleeding), real SMS/push to real people, real
 - New spoken lines (responder/hospital updates) need 8 translations; hero four checked, others flagged.
 - Railway wipes the voice cache each deploy: warm hero languages after deploy, and ElevenLabs characters are the user's credits (fixed lines only, about 30 lines x 8 languages).
 - Demo with five live panes must not depend on WebSockets for the staff views (SSE only), and must stay usable with no mic.
+## Reviewed build order (28 Nov, supersedes the table where they differ)
+
+Decisions:
+- Voice: a native ElevenLabs voice per language on eleven_v4 (done, 25dbbf3). Warm-up is opt-in because Railway wipes the cache each deploy; ask the user for a Railway volume at the data dir so lines are paid for once.
+- Translation: no new vendor. The 108 and hospital views show the family's own words plus a deterministic English gloss of the matched intent or fact, labelled as such. Sarvam translation is used only if its key works.
+- Safety: no network event stops the beat. Crew "Arrived" goes through the existing CONFIRM_AMBULANCE step. New spoken network lines are fixed phrases with no numbers; minutes show on screen only.
+- Copilot: deterministic rules plus operator Approve. No model decides anything.
+- /demo is the video's single take: one page, one SSE stream, five pane components, a server-side Tamil scenario runner. Built second, not last.
+- Intake shrinks to a fact extractor (core/intake.ts) feeding an INTAKE event that can only skip toward CPR.
+
+Gates:
+- G0 (Sat night): Scribe v3 realtime proxy (apps/server/src/scribe.ts) behind the same client socket contract; Tamil voice in and voice out on the founder's phone.
+- G1 (Sun morning): network spine. Server-only event kinds intake/responder/ambulance/hospital/copilot, core/network.ts reducer, staff SSE stream and act route, family SSE downlink, sim + copilot rules, fixed network lines. Property test: no event sequence stops the beat without confirmation.
+- G2 (Sun evening): /demo five panes, scenario runner; one-tap Tamil run works 3 times in a row on the deployed link.
+- G3 (Sun night): intake; standalone /responder, /ambulance, /hospital routes wrapping the same panes.
+- G4 (Mon midday): deck and README checked against code; record; deploy freeze while recording.
+
+Drop first if late: standalone routes, hospital as its own pane, intake, responder decoys, copilot suggestions (become plain buttons). Never dropped: G0, G2, deck.
+
 ## Review record
+- CEO review (subagent, plan-ceo-review criteria): accepted the five-sided premise; challenged runtime TTS warm-up, remote Arrived stopping CPR, /demo built last, spoken numbers. All four adopted above.
+- Eng/DX review (subagent, plan-eng-review criteria): Scribe protocol read from the API reference (input_audio_chunk base64 JSON, session_started, partial_transcript, committed_transcript(_with_timestamps), error types; xi-api-key header; commit_strategy=vad). Proxy design, data model, tests and env vars adopted above.
+- Design review skipped by the scanner (uiRequired=false); the existing pulse-instrument design system carries over to new panes.
+- Codex outside voice not run (not available here).
