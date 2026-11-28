@@ -144,6 +144,8 @@ async function listen(h: { id: string; token: string }, c: Case, samples: Float3
   ws.binaryType = 'arraybuffer';
   const finals: { text: string; lang: string | null; intent: Intent | null }[] = [];
   let closed = '';
+  let opened = false;
+  ws.addEventListener('open', () => (opened = true));
   const ready = new Promise<void>((resolve, reject) => {
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { type: string; text?: string; lang?: string | null; intent?: Intent | null; error?: string };
@@ -152,7 +154,7 @@ async function listen(h: { id: string; token: string }, c: Case, samples: Float3
       if (m.type === 'error') closed = `error ${m.error}`;
     };
     ws.onclose = (e) => {
-      closed ||= `closed ${e.code}`;
+      closed ||= `closed ${e.code}${e.reason ? ` ${e.reason}` : ''}${opened ? '' : ' (never opened)'}`;
       reject(new Error(closed));
     };
   });
@@ -254,6 +256,31 @@ export default function SelfTest() {
     setBusy(false);
   }
 
+  async function socketCheck() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const probe = (q: string) =>
+      new Promise<string>((resolve) => {
+        const t0 = performance.now();
+        const ws = new WebSocket(`${proto}//${location.host}/api/stt?${q}`);
+        let opened = false;
+        const msgs: string[] = [];
+        ws.onopen = () => (opened = true);
+        ws.onmessage = (e) => {
+          msgs.push(String(e.data));
+          if (String(e.data).includes('"ready"')) ws.close(1000);
+        };
+        ws.onclose = (e) =>
+          resolve(`opened=${opened} close=${e.code} ${e.reason} after ${Math.round(performance.now() - t0)} ms; messages: ${msgs.join(' ') || 'none'}`);
+        setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.close(), 10000);
+      });
+    setLog('Checking sockets…');
+    const bad = await probe('id=nope&token=nope&lang=hi');
+    const res = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'hi' }) });
+    const h = (await res.json()) as { id: string; token: string };
+    const good = await probe(new URLSearchParams({ id: h.id, token: h.token, lang: 'hi' }).toString());
+    setLog(`Bad token: ${bad} | Good token: ${good}`);
+  }
+
   function offlineDrill(lang: Lang) {
     // Cut the coach's network from 20 s to 55 s after launch: enough to reach CPR first.
     const t0 = Date.now();
@@ -291,6 +318,9 @@ export default function SelfTest() {
       </section>
       <section>
         <h2 style={{ fontSize: 18 }}>Voice path</h2>
+        <button type="button" className="btn quiet" disabled={busy} onClick={() => void socketCheck()}>
+          Socket check
+        </button>{' '}
         <button type="button" className="btn" disabled={busy} onClick={() => void runVoice()}>
           {busy ? 'Running…' : 'Run voice tests'}
         </button>

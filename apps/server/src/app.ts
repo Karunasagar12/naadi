@@ -286,6 +286,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       send({ type: 'closed', code });
       finish(code === 1003 ? 4003 : 4000, 'upstream_closed');
     });
+    upstream.on('unexpected-response', (_r, res) => {
+      req.log.warn({ status: res.statusCode }, 'stt upstream refused');
+      send({ type: 'error', error: `upstream_http_${res.statusCode}` });
+      finish(res.statusCode === 401 || res.statusCode === 403 ? 4003 : 4002, 'upstream_refused');
+    });
     upstream.on('error', (err) => {
       req.log.warn({ err: String(err) }, 'stt upstream error');
       send({ type: 'error', error: 'upstream' });
