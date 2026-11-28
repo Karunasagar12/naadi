@@ -123,6 +123,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ok: true,
     voice: Boolean(config.sarvamKey),
     translate: Boolean(translate),
+    voiceCache: voices ? voices.stats() : null,
   }));
 
   app.get('/api/config', async () => ({

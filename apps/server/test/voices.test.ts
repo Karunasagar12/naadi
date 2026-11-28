@@ -32,6 +32,7 @@ describe('VoiceCache', () => {
     const b = new VoiceCache(dir, fake);
     expect((await b.get('hi', id)).bytes.toString()).toBe('audio hi');
     expect(calls).toHaveLength(1);
+    expect(b.stats()).toEqual({ hi: { mp3: 0, wav: 1 } });
   });
 
   it('warms every line of a language and counts failures', async () => {

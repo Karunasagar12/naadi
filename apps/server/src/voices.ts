@@ -107,6 +107,17 @@ export class VoiceCache {
     return p;
   }
 
+  /** Lines held per language and engine, for the health check: "en": { mp3: 20 } means ElevenLabs spoke English. */
+  stats(): Record<string, { mp3: number; wav: number }> {
+    const out: Record<string, { mp3: number; wav: number }> = {};
+    for (const [key, audio] of this.mem) {
+      const lang = key.split('/')[0]!;
+      const row = (out[lang] ??= { mp3: 0, wav: 0 });
+      row[audio.type === 'audio/mpeg' ? 'mp3' : 'wav']++;
+    }
+    return out;
+  }
+
   /** Speak every line ahead of time, a couple at a time, starting with the hero languages. */
   async warm(langs: readonly Lang[] = ['hi', 'en', 'ta', 'te', ...LANGS.filter((l) => !['hi', 'en', 'ta', 'te'].includes(l))], signal?: AbortSignal) {
     const jobs = langs.flatMap((lang) => LINE_IDS.map((id) => [lang, id] as const));
