@@ -23,7 +23,6 @@ const cases: Array<[Lang, string, Intent]> = [
   ['en', 'he is breathing now', 'BREATHING'],
   ['en', 'say that again', 'REPEAT'],
   ['en', 'he is not responding', 'NO'],
-  ['en', 'ambulence', 'AMBULANCE'],
   ['hi', 'पापा साँस नहीं ले रहे', 'NOT_BREATHING'],
   ['hi', 'हाँ', 'YES'],
   ['hi', 'नहीं', 'NO'],
@@ -56,6 +55,53 @@ const cases: Array<[Lang, string, Intent]> = [
   ['mr', 'होय', 'YES'],
   ['mr', 'नाही', 'NO'],
 ];
+
+/** Phrases from the two outside QA reports, 28 Nov. Each one must land where a rescuer means it. */
+const qa: Array<[Lang, string, Intent | null]> = [
+  ['en', 'he is not even breathing', 'NOT_BREATHING'],
+  ['en', 'he is no longer breathing', 'NOT_BREATHING'],
+  ['en', 'no longer breathing', 'NOT_BREATHING'],
+  ['en', 'he is hardly breathing', 'NOT_BREATHING'],
+  ['en', "I don't think he's breathing", 'NOT_BREATHING'],
+  ['en', 'breathing stopped', 'NOT_BREATHING'],
+  ['en', 'his breathing stopped', 'NOT_BREATHING'],
+  ['en', 'he is breathing funny', 'NOT_BREATHING'],
+  ['en', 'still breathing funny', 'NOT_BREATHING'],
+  ['en', 'she is breathing weird', 'NOT_BREATHING'],
+  ['en', 'he stopped breathing', 'NOT_BREATHING'],
+  ['en', "he isn't breathing", 'NOT_BREATHING'],
+  ['en', 'he is breathing normally', 'BREATHING'],
+  ['en', 'she started breathing again', 'BREATHING'],
+  ['en', 'breathing normally', 'BREATHING'],
+  ['en', 'is he breathing?', null],
+  ['en', 'saans nahi le rahe', 'NOT_BREATHING'],
+  ['en', 'call the ambulance', null],
+  ['en', 'ambulance bulao', null],
+  ['en', 'no ambulance yet', 'NO'],
+  ['en', 'Is the ambulance coming?', null],
+  ['en', 'when is the ambulance coming', null],
+  ['en', 'Yes, we called, but they are not here', 'NO'],
+  ['en', 'they are not here yet', 'NO'],
+  ['en', 'the ambulance is here', 'AMBULANCE'],
+  ['en', 'the paramedics are here', 'AMBULANCE'],
+  ['en', 'someone took over', null],
+  // Arrival is never guessed from a near-spelling, because a wrong guess would stop the beat.
+  ['en', 'ambulence is here', null],
+  ['en', 'not tired', null],
+  ['en', 'I am not tired', null],
+  ['en', "I'm not scared", null],
+  ['hi', 'एम्बुलेंस नहीं आई', 'NO'],
+  ['hi', 'एम्बुलेंस आ गई क्या', null],
+  ['hi', 'ambulance bulao', null],
+  ['hi', 'main thaka nahi', 'NO'],
+  ['ta', 'ஆம்புலன்ஸ் இன்னும் வரல', 'NO'],
+];
+
+describe('outside QA phrases', () => {
+  it.each(qa)('%s: "%s" -> %s', (lang, text, intent) => {
+    expect(matchIntent(text, lang)?.intent ?? null).toBe(intent);
+  });
+});
 
 describe('intent matching', () => {
   it.each(cases)('%s: "%s" -> %s', (lang, text, intent) => {

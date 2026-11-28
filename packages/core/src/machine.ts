@@ -7,6 +7,9 @@ import type { NewsLine } from './network.js';
  *
  * Safety invariant (tested): once CPR has started, the beat only stops through a confirmed
  * "breathing" or "ambulance here", never through a timeout, a mishearing, silence or an error.
+ * A spoken confirmation has to say the thing itself ("breathing normally", "they're here"):
+ * a bare "yes", which is easy to mishear or say in passing, only repeats the question. A tap
+ * on the labelled button also confirms.
  */
 
 export type Phase =
@@ -73,6 +76,8 @@ export type CoachEvent =
   | { type: 'TIMER'; id: TimerId; now: number }
   /** "Hands ready" button during POSITION. */
   | { type: 'READY'; now: number }
+  /** "Start CPR again" from the handover screen, if the crew is not actually taking over. */
+  | { type: 'RESUME'; now: number }
   | { type: 'RESET' };
 
 export interface CoachState {
@@ -94,8 +99,9 @@ export interface CoachState {
   encourageIdx: number;
   roscAt: number | null;
   ambulanceAt: number | null;
-  /** Phase to return to if a confirmation is declined. */
   beatOn: boolean;
+  /** A bare spoken "yes" to the current stop question, which asks it again once. */
+  confirmNudged: boolean;
 }
 
 export function initialState(lang: Lang = 'en'): CoachState {
@@ -116,6 +122,7 @@ export function initialState(lang: Lang = 'en'): CoachState {
     roscAt: null,
     ambulanceAt: null,
     beatOn: false,
+    confirmNudged: false,
   };
 }
 
@@ -206,8 +213,21 @@ function enterHandover(s: CoachState, now: number): Step {
   };
 }
 
+function enterConfirm(s: CoachState, phase: 'CONFIRM_BREATHING' | 'CONFIRM_AMBULANCE'): Step {
+  const st: CoachState = { ...s, phase, confirmNudged: false };
+  return {
+    state: st,
+    effects: [
+      { type: 'clearTimer', id: 'encourage' },
+      { type: 'clearTimer', id: 'confirm' },
+      say(st, phase),
+      { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true },
+    ],
+  };
+}
+
 function backToCpr(s: CoachState, declined: boolean): Step {
-  const st: CoachState = { ...s, phase: 'CPR' };
+  const st: CoachState = { ...s, phase: 'CPR', confirmNudged: false };
   return {
     state: st,
     effects: [
@@ -234,6 +254,11 @@ function answerFor(phase: Phase, intent: Intent): 'yes' | 'no' | 'unsure' | null
 export function step(s: CoachState, e: CoachEvent): Step {
   if (e.type === 'RESET') return { state: initialState(s.lang), effects: [{ type: 'beat', on: false }] };
 
+  if (e.type === 'RESUME') {
+    if (s.phase !== 'HANDOVER' && s.phase !== 'RECOVERY') return { state: s, effects: [] };
+    return enterPosition({ ...s, ambulanceAt: null }, e.now, [{ type: 'record', kind: 'not_breathing', detail: 'resumed by rescuer' }]);
+  }
+
   if (e.type === 'LANG') {
     const st = { ...s, lang: e.lang, langLocked: true };
     const effects: Effect[] = [{ type: 'langGrid', show: false }, { type: 'record', kind: 'language', detail: e.lang }];
@@ -246,7 +271,8 @@ export function step(s: CoachState, e: CoachEvent): Step {
   }
 
   // The network can only report the ambulance's arrival, and only the rescuer can confirm it.
-  if (e.type === 'INTENT' && e.source === 'network' && e.intent !== 'AMBULANCE') return { state: s, effects: [] };
+  // It only matters while the beat runs: before CPR or after it stopped, the screen shows it anyway.
+  if (e.type === 'INTENT' && e.source === 'network' && (e.intent !== 'AMBULANCE' || s.phase !== 'CPR')) return { state: s, effects: [] };
 
   if (e.type === 'NEWS') {
     // Each update ends with "keep pushing", so it only makes sense while the beat runs.
@@ -276,13 +302,14 @@ export function step(s: CoachState, e: CoachEvent): Step {
 
     case 'LISTEN': {
       if (e.type === 'TIMER' && e.id === 'answer') {
-        // Nobody spoke or we couldn't tell the language: show the language grid, ask in English.
-        return { state: { ...s, unanswered: s.unanswered + 1 }, effects: [{ type: 'langGrid', show: true }] };
+        // Nobody spoke or we couldn't tell the language: offer the language grid and move on to
+        // the first check anyway, so silence leads towards CPR rather than waiting forever.
+        return withPrefix(enterAskResponsive(s), [{ type: 'langGrid', show: true }]);
       }
       if (e.type === 'INTENT') {
         // First words already say what happened ("she's not breathing"): go straight on.
         if (e.intent === 'NOT_BREATHING') return enterPosition(s, e.now, [{ type: 'langGrid', show: false }, { type: 'record', kind: 'not_breathing' }]);
-        if (e.intent === 'AMBULANCE') return enterHandover(s, e.now);
+        // Before CPR, a word about the ambulance ("call the ambulance") is not a reason to stop coaching.
         return withPrefix(enterAskResponsive(s), [{ type: 'clearTimer', id: 'answer' }, { type: 'langGrid', show: false }]);
       }
       return { state: s, effects: [] };
@@ -296,7 +323,6 @@ export function step(s: CoachState, e: CoachEvent): Step {
       }
       if (e.type !== 'INTENT') return { state: s, effects: [] };
       if (e.intent === 'NOT_BREATHING') return enterPosition(s, e.now, [{ type: 'record', kind: 'not_breathing' }]);
-      if (e.intent === 'AMBULANCE') return enterHandover(s, e.now);
       if (e.intent === 'REPEAT') return { state: s, effects: [{ type: 'clearTimer', id: 'answer' }, ask(s, 'ASK_RESPONSIVE')] };
       const a = answerFor(s.phase, e.intent);
       if (a === 'yes') {
@@ -313,7 +339,6 @@ export function step(s: CoachState, e: CoachEvent): Step {
         return enterPosition(s, e.now, [{ type: 'record', kind: 'not_breathing', detail: 'no answer' }]);
       }
       if (e.type !== 'INTENT') return { state: s, effects: [] };
-      if (e.intent === 'AMBULANCE') return enterHandover(s, e.now);
       if (e.intent === 'REPEAT') return { state: s, effects: [{ type: 'clearTimer', id: 'answer' }, ask(s, 'ASK_BREATHING')] };
       const a = answerFor(s.phase, e.intent);
       if (a === 'yes') {
@@ -339,7 +364,6 @@ export function step(s: CoachState, e: CoachEvent): Step {
       if (e.type === 'INTENT') {
         if (e.intent === 'YES') return enterCpr(s, e.now);
         if (e.intent === 'REPEAT') return { state: s, effects: [say(s, 'POSITION')] };
-        if (e.intent === 'AMBULANCE') return enterHandover(s, e.now);
       }
       return { state: s, effects: [] };
     }
@@ -364,21 +388,18 @@ export function step(s: CoachState, e: CoachEvent): Step {
       if (e.type !== 'INTENT') return { state: s, effects: [] };
       switch (e.intent) {
         case 'TIRED':
+          // The reply asks them to switch, so it counts as a switch prompt too.
           return {
-            state: { ...s, tiredCount: s.tiredCount + 1 },
-            effects: [{ type: 'record', kind: 'rescuer_tired' }, say(s, 'TIRED')],
+            state: { ...s, tiredCount: s.tiredCount + 1, switchPrompts: s.switchPrompts + 1 },
+            effects: [{ type: 'record', kind: 'rescuer_tired' }, { type: 'record', kind: 'switch_prompt', detail: 'tired' }, say(s, 'TIRED')],
           };
         case 'SCARED':
           // Reassure without touching the beat: fear is the commonest reason people stop.
           return { state: s, effects: [{ type: 'record', kind: 'rescuer_scared' }, say(s, 'SCARED')] };
-        case 'BREATHING': {
-          const st = { ...s, phase: 'CONFIRM_BREATHING' as const };
-          return { state: st, effects: [{ type: 'clearTimer', id: 'encourage' }, say(st, 'CONFIRM_BREATHING'), { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true }] };
-        }
-        case 'AMBULANCE': {
-          const st = { ...s, phase: 'CONFIRM_AMBULANCE' as const };
-          return { state: st, effects: [{ type: 'clearTimer', id: 'encourage' }, say(st, 'CONFIRM_AMBULANCE'), { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true }] };
-        }
+        case 'BREATHING':
+          return enterConfirm(s, 'CONFIRM_BREATHING');
+        case 'AMBULANCE':
+          return enterConfirm(s, 'CONFIRM_AMBULANCE');
         case 'REPEAT':
           return { state: s, effects: [say(s, 'START')] };
         default:
@@ -395,11 +416,14 @@ export function step(s: CoachState, e: CoachEvent): Step {
         return { state: s, effects: [] };
       }
       if (e.type !== 'INTENT') return { state: s, effects: [] };
-      const a = answerFor(s.phase, e.intent);
-      if (a === 'yes') {
+      const wanted: Intent = s.phase === 'CONFIRM_BREATHING' ? 'BREATHING' : 'AMBULANCE';
+      // What counts: the rescuer saying the thing itself, or tapping its labelled button.
+      // The network can raise the question but never answer it.
+      const confirmed = e.source !== 'network' && (e.intent === wanted || (e.intent === 'YES' && e.source === 'button'));
+      if (confirmed) {
         if (s.phase === 'CONFIRM_AMBULANCE') return enterHandover(s, e.now);
         const stopped = stopBeat(s, e.now);
-        const st: CoachState = { ...stopped, phase: 'RECOVERY', roscAt: e.now };
+        const st: CoachState = { ...stopped, phase: 'RECOVERY', roscAt: e.now, confirmNudged: false };
         return {
           state: st,
           effects: [
@@ -412,11 +436,15 @@ export function step(s: CoachState, e: CoachEvent): Step {
           ],
         };
       }
-      if (a === 'no' || a === 'unsure' || e.intent === 'NOT_BREATHING' || e.intent === 'TIRED') return backToCpr(s, true);
-      if (e.intent === 'AMBULANCE' && s.phase === 'CONFIRM_BREATHING') {
-        const st = { ...s, phase: 'CONFIRM_AMBULANCE' as const };
-        return { state: st, effects: [{ type: 'clearTimer', id: 'confirm' }, say(st, 'CONFIRM_AMBULANCE'), { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true }] };
+      if (e.intent === 'YES' && e.source === 'voice') {
+        // A bare "yes" is too easy to mishear: ask once more, naming what to say. The beat runs on.
+        if (s.confirmNudged) return { state: s, effects: [] };
+        const st = { ...s, confirmNudged: true };
+        return { state: st, effects: [{ type: 'clearTimer', id: 'confirm' }, say(st, s.phase), { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true }] };
       }
+      const a = answerFor(s.phase, e.intent);
+      if (a === 'no' || a === 'unsure' || e.intent === 'NOT_BREATHING' || e.intent === 'TIRED') return backToCpr(s, true);
+      if (e.intent === 'AMBULANCE' && e.source !== 'network' && s.phase === 'CONFIRM_BREATHING') return enterConfirm(s, 'CONFIRM_AMBULANCE');
       return { state: s, effects: [] };
     }
 

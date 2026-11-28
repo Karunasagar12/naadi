@@ -35,7 +35,9 @@ describe('coach state machine', () => {
       T('position', 20000),
       T('encourage', 38000),
       I('AMBULANCE', 300000),
-      I('YES', 303000),
+      // A bare spoken "yes" only repeats the question; "they're here" answers it.
+      I('YES', 301000),
+      I('AMBULANCE', 303000),
     ]);
     expect(s.phase).toBe('HANDOVER');
     expect(said(effects)).toEqual([
@@ -46,6 +48,7 @@ describe('coach state machine', () => {
       'POSITION',
       'START',
       'ENCOURAGE_1',
+      'CONFIRM_AMBULANCE',
       'CONFIRM_AMBULANCE',
       'HANDOVER',
     ]);
@@ -103,7 +106,8 @@ describe('coach state machine', () => {
     expect(r.effects).toContainEqual({ type: 'beat', on: true });
     r = run([T('encourage'), T('encourage'), T('encourage'), T('encourage'), T('switch'), I('TIRED')], r.s);
     expect(said(r.effects)).toEqual(['ENCOURAGE_1', 'ENCOURAGE_2', 'ENCOURAGE_3', 'ENCOURAGE_1', 'SWITCH', 'TIRED']);
-    expect(r.s.switchPrompts).toBe(1);
+    // The timer prompted once and the reply to "I'm tired" asked them to switch too.
+    expect(r.s.switchPrompts).toBe(2);
     expect(r.s.tiredCount).toBe(1);
     expect(r.s.beatOn).toBe(true);
   });
@@ -149,7 +153,7 @@ describe('coach state machine', () => {
 
   it('stops only on a confirmed "breathing", and restarts if it stops again', () => {
     let r = toCpr();
-    r = run([I('BREATHING', 60000), I('YES', 62000)], r.s);
+    r = run([I('BREATHING', 60000), I('BREATHING', 62000)], r.s);
     expect(r.s.phase).toBe('RECOVERY');
     expect(r.s.beatOn).toBe(false);
     expect(r.s.roscAt).toBe(62000);
@@ -163,9 +167,54 @@ describe('coach state machine', () => {
     expect(r.effects).toContainEqual({ type: 'record', kind: 'cpr_resumed' });
   });
 
-  it('goes to handover when the ambulance arrives before CPR', () => {
-    const { s } = run([{ type: 'START', mode: 'live', lang: 'en', now: 0 }, I('AMBULANCE')]);
-    expect(s.phase).toBe('HANDOVER');
+  it('keeps coaching when the ambulance comes up before CPR', () => {
+    for (const lang of [null, 'en'] as const) {
+      const { s } = run([{ type: 'START', mode: 'live', lang, now: 0 }, I('AMBULANCE'), I('NO'), I('AMBULANCE')]);
+      expect(s.phase).toBe('ASK_BREATHING');
+    }
+    const pos = run([{ type: 'START', mode: 'live', lang: 'en', now: 0 }, I('NOT_BREATHING'), I('AMBULANCE')]);
+    expect(pos.s.phase).toBe('POSITION');
+  });
+
+  it('never stops the beat on a bare spoken "yes", however often it is said', () => {
+    for (const ask of ['BREATHING', 'AMBULANCE'] as const) {
+      let r = toCpr();
+      r = run([I(ask), I('YES'), I('YES'), I('YES')], r.s);
+      expect(r.s.beatOn).toBe(true);
+      expect(r.s.phase).toBe(`CONFIRM_${ask}`);
+      r = run([T('confirm')], r.s);
+      expect(r.s.phase).toBe('CPR');
+      expect(r.s.beatOn).toBe(true);
+    }
+  });
+
+  it('takes a tap on the labelled confirm button, never the network', () => {
+    let r = toCpr();
+    r = run([{ type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 1 }, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 2 }], r.s);
+    expect(r.s.beatOn).toBe(true);
+    r = run([{ type: 'INTENT', intent: 'YES', source: 'button', now: 3 }], r.s);
+    expect(r.s.phase).toBe('HANDOVER');
+    expect(r.s.beatOn).toBe(false);
+  });
+
+  it('starts CPR again from the handover screen', () => {
+    let r = toCpr();
+    r = run([I('AMBULANCE', 40000), I('AMBULANCE', 42000)], r.s);
+    expect(r.s.phase).toBe('HANDOVER');
+    r = run([{ type: 'RESUME', now: 50000 }], r.s);
+    expect(r.s.phase).toBe('POSITION');
+    expect(said(r.effects)).toEqual(['RESTART']);
+    r = run([T('position', 51000)], r.s);
+    expect(r.s.beatOn).toBe(true);
+    expect(r.effects).toContainEqual({ type: 'record', kind: 'cpr_resumed' });
+  });
+
+  it('moves on from listening when nobody speaks', () => {
+    const r = run([{ type: 'START', mode: 'live', lang: null, now: 0 }, T('answer')]);
+    expect(r.s.phase).toBe('ASK_RESPONSIVE');
+    expect(r.effects).toContainEqual({ type: 'langGrid', show: true });
+    const later = run([T('answer'), T('answer'), T('answer'), T('answer'), T('position')], r.s);
+    expect(later.s.phase).toBe('CPR');
   });
 
   it('switches language mid-CPR without stopping the beat', () => {
@@ -212,9 +261,11 @@ describe('beat stop invariant (randomised)', () => {
               ? { type: 'NEWS', line: NEWS_LINES[Math.floor(r() * NEWS_LINES.length)]!, now }
             : pick < 0.9
               ? { type: 'TIMER', id: timers[Math.floor(r() * timers.length)]!, now }
-              : pick < 0.97
+              : pick < 0.96
                 ? { type: 'READY', now }
-                : { type: 'LANG', lang: LANGS[Math.floor(r() * LANGS.length)]!, now };
+                : pick < 0.98
+                  ? { type: 'RESUME', now }
+                  : { type: 'LANG', lang: LANGS[Math.floor(r() * LANGS.length)]!, now };
         const before = s;
         res = step(s, ev);
         s = res.state;
@@ -224,7 +275,9 @@ describe('beat stop invariant (randomised)', () => {
             ev.type === 'INTENT' &&
             ev.source !== 'network' &&
             (before.phase === 'CONFIRM_BREATHING' || before.phase === 'CONFIRM_AMBULANCE') &&
-            (ev.intent === 'YES' || (before.phase === 'CONFIRM_BREATHING' && ev.intent === 'BREATHING'));
+            ((ev.intent === 'YES' && ev.source === 'button') ||
+              (before.phase === 'CONFIRM_BREATHING' && ev.intent === 'BREATHING') ||
+              (before.phase === 'CONFIRM_AMBULANCE' && ev.intent === 'AMBULANCE'));
           expect(confirmedYes, `run ${run_} step ${i}: ${before.phase} + ${JSON.stringify(ev)}`).toBe(true);
         }
         // The beat flag and beat effects never disagree.
