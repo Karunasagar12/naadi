@@ -23,11 +23,11 @@ Every claim below is something the app does today. The responder, ambulance and 
 2. Answer the breathing question with no. Tap **Hands ready** and push on the pillow for a few beats.
 
 **Say:**
-> Naadi is a CPR coach you open and put on the floor. It listens in eight Indian languages, mixed speech included, and answers in yours. The beat is not AI: it's an audio clock at 110 a minute, tested to stay within ten milliseconds over ten minutes. AI listens. It never decides when you stop.
+> Naadi is a CPR coach you open and put on the floor. It listens in eight Indian languages, mixed speech included, and answers in yours. The beat is not AI: it's an audio clock at 110 a minute, tested on a simulated ten-minute clock to stay within ten milliseconds. AI listens. It never decides when you stop.
 
 ## 0:50 to 2:20 · One voice, the whole rescue network
 
-**On screen:** the laptop at `/demo`, logged in with PIN `108108`, **Operator autopilot** ticked. Press **Start demo**, then tap the speaker on the phone pane to turn on sound.
+**On screen:** the laptop at `/demo` (no PIN), **Operator autopilot** ticked. Press **Start demo**, then tap the speaker on the phone pane to turn on sound.
 
 **Say, as the run starts:**
 > This is one rescue, five screens. The phone on the left is the real coach. The family's lines are a fixed Tamil script played into it in place of a microphone, so the run is the same every time. The responder, ambulance and hospital sides are simulated.
@@ -52,7 +52,7 @@ Then follow the run. Things happen in this order; talk over each as it lands.
 **On screen:** the family says *"ஆமாம், வந்துட்டாங்க"*, "Yes, they're here". The beat stops and the phone shows the handover with its QR code. The hospital pane fills with the same summary.
 
 **Say:**
-> The crew and the hospital get the same short English handover: when they were found not breathing, when compressions started, total CPR time, how often it asked them to switch. Nothing guessed, only what the app saw.
+> The crew and the hospital get the same short English handover: when the family said they weren't breathing, when CPR guidance started and how long it ran, how often it asked them to switch. Nothing guessed: only what the family told it and how long it coached.
 
 Optionally scan the QR with another phone to show the report page, and point out that it has no location on it.
 
@@ -69,7 +69,7 @@ Optionally scan the QR with another phone to show the report page, and point out
 
 - No deploys during the recording session
 - Phone: deployed https link, sound on, brightness up, Practice mode
-- Laptop: `/demo` open and logged in with PIN `108108` before you start; Operator autopilot ticked; browser at 100% zoom on a 1440-wide window or larger so all five panes fit
+- Laptop: `/demo` open before you start (no PIN); Operator autopilot ticked; browser at 100% zoom on a 1440-wide window or larger so all five panes fit
 - Press **Restart** for a clean take; one run takes about two minutes
 - Tap the speaker on the phone pane after each Start or Restart, or the coach is silent
 - One take per section is fine; cut between them

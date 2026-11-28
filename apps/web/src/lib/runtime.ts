@@ -78,6 +78,8 @@ export class CoachRuntime {
   private wakeLock: { release: () => Promise<void> } | null = null;
   private disposed = false;
   private scriptTimers: number[] = [];
+  private started = false;
+  private connected = false;
 
   constructor(
     readonly mode: Mode,
@@ -104,7 +106,12 @@ export class CoachRuntime {
       located: false,
       net: null,
     };
-    this.sync.onChange(() => this.patch({ online: this.sync.online, incident: this.sync.handle }));
+    this.sync.onChange(() => {
+      this.patch({ online: this.sync.online, incident: this.sync.handle });
+      // Started offline? Bring up listening and the network once the session reaches the server.
+      if (this.sync.handle && this.started) void this.connect(this.sync.handle);
+      if (this.sync.online) this.stt?.reconnect();
+    });
     if (lang) audio.preload(lang, LINE_IDS);
   }
 
@@ -127,10 +134,22 @@ export class CoachRuntime {
     void this.keepAwake();
     document.addEventListener('visibilitychange', this.onVisible);
     this.dispatch({ type: 'START', mode: this.mode, lang: this.startLang, now: Date.now() });
+    window.addEventListener('online', this.onOnline);
     const handle = await this.sync.start();
+    this.started = true;
+    if (handle) await this.connect(handle);
+    else if (!this.scripted) this.patch({ stt: 'connecting' });
+  }
+
+  private onOnline = () => this.stt?.reconnect();
+
+  /** Everything that needs the server: who is coming, and the microphone. Runs once. */
+  private async connect(handle: NonNullable<IncidentSync['handle']>) {
+    if (this.connected || this.disposed) return;
+    this.connected = true;
     const cfg = await serverConfig();
     if (this.disposed) return;
-    if (handle) {
+    {
       this.net = new NetClient(handle, {
         state: (net) => this.patch({ net }),
         // News is spoken by the machine (only during CPR); an arrival is only ever a question to the rescuer.
@@ -166,6 +185,7 @@ export class CoachRuntime {
     this.net?.stop();
     void this.wakeLock?.release().catch(() => undefined);
     document.removeEventListener('visibilitychange', this.onVisible);
+    window.removeEventListener('online', this.onOnline);
     this.sync.dispose();
   }
 
@@ -199,6 +219,12 @@ export class CoachRuntime {
 
   ready() {
     this.dispatch({ type: 'READY', now: Date.now() });
+  }
+
+  /** The crew stepped back or the patient got worse: back to hands on the chest. */
+  resume() {
+    this.patch({ handover: null });
+    this.dispatch({ type: 'RESUME', now: Date.now() });
   }
 
   chooseLang(lang: Lang) {

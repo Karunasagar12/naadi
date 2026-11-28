@@ -6,7 +6,6 @@ export interface ClientConfig {
   tts: boolean;
   /** The server speaks the coach's fixed lines (GET /api/voice/:lang/:id). */
   voices?: boolean;
-  demoPin: boolean;
 }
 
 let configPromise: Promise<ClientConfig> | null = null;
@@ -15,7 +14,7 @@ export function serverConfig(): Promise<ClientConfig> {
     .then((r) => (r.ok ? (r.json() as Promise<ClientConfig>) : Promise.reject(new Error(String(r.status)))))
     .catch(() => {
       configPromise = null; // try again next time
-      return { stt: false, translate: false, tts: false, demoPin: false };
+      return { stt: false, translate: false, tts: false };
     });
   return configPromise;
 }
@@ -33,14 +32,25 @@ type Queued = OutEvent & { cid: string; at: number };
 
 export interface IncidentHandle {
   id: string;
+  /** Writes to this session. Never shown or shared. */
   token: string;
+  /** Read-only link for the crew and the hospital. */
   reportUrl: string;
+}
+
+/** A request that gives up instead of hanging on a dead connection. */
+const NET_TIMEOUT_MS = 8000;
+function timed(input: string, init: RequestInit = {}): Promise<Response> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), NET_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: ctl.signal }).finally(() => clearTimeout(t));
 }
 
 /**
  * Sends the session's events to the server. The coach never waits on the network:
- * events queue locally (and survive a reload), the incident is created when the
- * network allows, and retries are safe because the server de-duplicates by id.
+ * events queue in memory while offline, the incident is created when the network
+ * allows, and retries are safe because the server de-duplicates by id. A reload
+ * starts a new session; it does not pick the old one back up.
  */
 const HEARTBEAT_MS = 15_000;
 
@@ -52,7 +62,6 @@ export class IncidentSync {
   private timer: number | null = null;
   private backoff = 1000;
   private flushing = false;
-  private readonly key: string;
   private listeners = new Set<() => void>();
   private pulse: number | null = null;
 
@@ -60,14 +69,16 @@ export class IncidentSync {
     private readonly mode: Mode,
     private readonly lang: Lang | null,
   ) {
-    this.key = `naadi:pending:${Date.now()}`;
     window.addEventListener('online', this.kick);
+    window.addEventListener('offline', this.dropped);
   }
+
+  private dropped = () => this.setOnline(false);
 
   private async heartbeat() {
     if (!this.handle || this.queue.length || this.flushing) return;
     try {
-      const res = await fetch(`/api/incidents/${this.handle.id}/events`, {
+      const res = await timed(`/api/incidents/${this.handle.id}/events`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-incident-token': this.handle.token },
         body: JSON.stringify({ events: [] }),
@@ -101,17 +112,7 @@ export class IncidentSync {
 
   push(e: OutEvent) {
     this.queue.push({ ...e, cid: String(++this.seq), at: Date.now() } as Queued);
-    this.persist();
     this.schedule(150);
-  }
-
-  private persist() {
-    try {
-      if (this.queue.length) localStorage.setItem(this.key, JSON.stringify({ handle: this.handle, queue: this.queue }));
-      else localStorage.removeItem(this.key);
-    } catch {
-      /* private mode or full storage: memory queue still works */
-    }
   }
 
   private schedule(ms: number) {
@@ -134,7 +135,7 @@ export class IncidentSync {
     this.flushing = true;
     try {
       if (!this.handle) {
-        const res = await fetch('/api/incidents', {
+        const res = await timed('/api/incidents', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ mode: this.mode, lang: this.lang }),
@@ -145,21 +146,21 @@ export class IncidentSync {
       }
       while (this.queue.length) {
         const batch = this.queue.slice(0, 50);
-        const res = await fetch(`/api/incidents/${this.handle.id}/events`, {
+        const res = await timed(`/api/incidents/${this.handle.id}/events`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-incident-token': this.handle.token },
           body: JSON.stringify({ events: batch }),
           keepalive: true,
         });
         if (res.status === 400) {
-          this.queue.splice(0, batch.length); // never retry a malformed batch forever
+          // The server keeps every good event and skips bad ones, so a 400 means the whole batch was unusable.
+          this.queue.splice(0, batch.length);
           continue;
         }
         if (!res.ok) throw new Error(String(res.status));
         this.queue.splice(0, batch.length);
       }
-      this.persist();
-      this.setOnline(true);
+        this.setOnline(true);
       this.backoff = 1000;
     } catch {
       this.setOnline(false);
@@ -172,6 +173,7 @@ export class IncidentSync {
 
   dispose() {
     window.removeEventListener('online', this.kick);
+    window.removeEventListener('offline', this.dropped);
     if (this.pulse != null) clearInterval(this.pulse);
     this.pulse = null;
     if (this.timer != null) clearTimeout(this.timer);

@@ -30,7 +30,6 @@ export class AudioEngine {
   private tickBus: GainNode;
   private voiceBus: GainNode;
   private tick: AudioBuffer;
-  private accent: AudioBuffer;
   private clock: BeatClock | null = null;
   private beatTimer: number | null = null;
   private buffers = new Map<string, Promise<AudioBuffer | null>>();
@@ -53,7 +52,6 @@ export class AudioEngine {
     this.voiceBus = this.ctx.createGain();
     this.voiceBus.connect(this.master);
     this.tick = this.makeTick(1250, 0.9);
-    this.accent = this.makeTick(1650, 1);
     void loadManifest();
   }
 
@@ -91,7 +89,7 @@ export class AudioEngine {
       const horizon = document.hidden ? 1500 : 140;
       for (const b of this.clock.due(this.ctx.currentTime * 1000, horizon)) {
         const src = this.ctx.createBufferSource();
-        src.buffer = b.accent ? this.accent : this.tick;
+        src.buffer = this.tick;
         src.connect(this.tickBus);
         src.start(b.at / 1000);
       }

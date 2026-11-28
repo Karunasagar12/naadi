@@ -25,13 +25,6 @@ export default function Console() {
 export function Login({ onIn }: { onIn: () => void }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const [demo, setDemo] = useState(false);
-  useEffect(() => {
-    fetch('/api/config')
-      .then((r) => r.json())
-      .then((c: { demoPin: boolean }) => setDemo(c.demoPin))
-      .catch(() => undefined);
-  }, []);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch('/api/console/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) });
@@ -57,7 +50,6 @@ export function Login({ onIn }: { onIn: () => void }) {
         <button className="btn primary" type="submit">
           Open console
         </button>
-        {demo && <p className="muted" style={{ textAlign: 'center', fontSize: 15, margin: 0 }}>Demo PIN: 108108</p>}
         <button type="button" className="btn quiet" onClick={() => navigate('/')}>
           Back to the coach
         </button>
@@ -358,7 +350,8 @@ const ACTIONS: CopilotAction[] = ['dispatch_ambulance', 'alert_responders', 'pre
  * the network moves without that tap. In the prototype the responders, ambulance and
  * hospital that answer are simulated.
  */
-export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
+/** `send` lets the demo page approve with its own session token instead of the console sign-in. */
+export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; send?: (action: string) => Promise<Response> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const net = networkOf(detail.events.flatMap((e) => (e.kind === 'net' ? [{ at: e.at, ev: e.ev }] : [])));
@@ -368,7 +361,9 @@ export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
     setBusy(action);
     setErr(null);
     try {
-      const r = await fetch(`/api/staff/incidents/${sum.id}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
+      const r = send
+        ? await send(action)
+        : await fetch(`/api/staff/incidents/${sum.id}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
       if (!r.ok && r.status !== 409) setErr(r.status === 401 ? 'Signed out. Log in again.' : 'That did not go through. Try again.');
     } catch {
       setErr('No connection. Try again.');
@@ -380,7 +375,7 @@ export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
   const helper = net.responders.find((r) => r.status === 'arrived') ?? net.responders.find((r) => r.status === 'accepted');
   return (
     <div className="copilot" aria-label="Copilot">
-      <div className="eyebrow">Copilot{sum.mode === 'practice' ? ' · simulated network' : ''}</div>
+      <div className="eyebrow">Copilot{sum.mode === 'practice' ? ' · simulated network' : ' · suggestions only'}</div>
       {!sum.ended &&
         ACTIONS.filter((a) => !done(a)).map((a) => {
           const tip = tips.find((t) => t.action === a);
@@ -390,9 +385,12 @@ export function Copilot({ sum, detail }: { sum: Summary; detail: Detail }) {
                 <b>{actionWords(a)}</b>
                 {tip && <small>{tip.why}</small>}
               </div>
-              <button className={`chip ${tip ? 'call' : ''}`} disabled={busy != null} onClick={() => void act(a)}>
-                {busy === a ? '…' : 'Approve'}
-              </button>
+              {/* Responders, ambulance and hospital are simulated, so they only answer practice sessions. */}
+              {sum.mode === 'practice' && (
+                <button className={`chip ${tip ? 'call' : ''}`} disabled={busy != null} onClick={() => void act(a)}>
+                  {busy === a ? '…' : 'Approve'}
+                </button>
+              )}
             </div>
           );
         })}

@@ -47,7 +47,45 @@ describe('rescue network', () => {
       headers: { 'x-incident-token': inc.token },
       payload: { events: [{ cid: 'x', at: 1, kind: 'net', ev: { net: 'ambulance', status: 'arrived' } }] },
     });
-    expect(forged.statusCode).toBe(400);
+    expect(forged.json()).toMatchObject({ stored: 0, skipped: 1 });
+    expect(store.get(inc.id)!.events.some((e) => e.kind === 'net')).toBe(false);
+  });
+
+  it('never simulates the network for a live session, even signed in', async () => {
+    const cookie = await login();
+    const res = await app.inject({ method: 'POST', url: '/api/incidents', payload: { mode: 'live', lang: 'ta' } });
+    const live = res.json() as { id: string; token: string };
+    expect((await act(cookie, live.id, 'dispatch_ambulance')).statusCode).toBe(403);
+    const own = await app.inject({ method: 'POST', url: `/api/incidents/${live.id}/demo-act`, headers: { 'x-incident-token': live.token }, payload: { action: 'dispatch_ambulance' } });
+    expect(own.statusCode).toBe(403);
+  });
+
+  it('lets the demo page drive only its own practice run, with no PIN', async () => {
+    const mine = await create();
+    const other = await create();
+    const ok = await app.inject({ method: 'POST', url: `/api/incidents/${mine.id}/demo-act`, headers: { 'x-incident-token': mine.token }, payload: { action: 'dispatch_ambulance' } });
+    expect(ok.statusCode).toBe(200);
+    const cross = await app.inject({ method: 'POST', url: `/api/incidents/${other.id}/demo-act`, headers: { 'x-incident-token': mine.token }, payload: { action: 'dispatch_ambulance' } });
+    expect(cross.statusCode).toBe(404);
+  });
+
+  it('shows only practice sessions to the public judges PIN', async () => {
+    const d2 = mkdtempSync(path.join(tmpdir(), 'naadi-pub-'));
+    const config = loadConfig({ DATA_DIR: d2, WEB_DIR: '', CONSOLE_PIN: '108108', COOKIE_SECRET: 'y'.repeat(32) });
+    const st = new Store(d2, config.retentionMs);
+    const pub = await buildApp({ config, store: st, synth: null });
+    try {
+      const live = (await pub.inject({ method: 'POST', url: '/api/incidents', payload: { mode: 'live', lang: 'ta' } })).json() as { id: string };
+      const prac = (await pub.inject({ method: 'POST', url: '/api/incidents', payload: { mode: 'practice', lang: 'ta' } })).json() as { id: string };
+      const li = await pub.inject({ method: 'POST', url: '/api/console/login', payload: { pin: '108108' } });
+      const cookie = String(li.headers['set-cookie']).split(';')[0]!;
+      const list = (await pub.inject({ url: '/api/console/incidents', headers: { cookie } })).json() as { incidents: Array<{ id: string }> };
+      expect(list.incidents.map((i) => i.id)).toEqual([prac.id]);
+      expect((await pub.inject({ url: `/api/console/incidents/${live.id}`, headers: { cookie } })).statusCode).toBe(404);
+    } finally {
+      await pub.close();
+      rmSync(d2, { recursive: true, force: true });
+    }
   });
 
   it('plays a whole rescue: responders, ambulance countdown and arrival, hospital ready', async () => {

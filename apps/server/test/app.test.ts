@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { parseSttMessage } from '../src/sarvam.js';
-import { Store } from '../src/store.js';
+import { Store, reportTokenOf } from '../src/store.js';
 
 let dir: string;
 let app: FastifyInstance;
@@ -49,7 +49,9 @@ describe('incidents API', () => {
     const inc = await create();
     expect(inc.id.length).toBeGreaterThanOrEqual(8);
     expect(inc.token.length).toBeGreaterThanOrEqual(32);
-    expect(inc.reportUrl).toMatch(new RegExp(`/r/${inc.token}$`));
+    // The link the crew gets reads the report; it is not the key that writes to it.
+    expect(inc.reportUrl).toMatch(new RegExp(`/r/${reportTokenOf(inc)}$`));
+    expect(inc.reportUrl).not.toContain(inc.token);
   });
 
   it('rejects events without the right token', async () => {
@@ -73,8 +75,8 @@ describe('incidents API', () => {
     const headers = { 'x-incident-token': inc.token };
     const a = await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload, headers });
     const b = await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload, headers });
-    expect(a.json()).toEqual({ stored: 3, received: 3 });
-    expect(b.json()).toEqual({ stored: 0, received: 3 });
+    expect(a.json()).toEqual({ stored: 3, skipped: 0, received: 3 });
+    expect(b.json()).toEqual({ stored: 0, skipped: 0, received: 3 });
     expect(store.get(inc.id)!.events).toHaveLength(3);
     expect(store.get(inc.id)!.phase).toBe('CPR');
   });
@@ -83,11 +85,17 @@ describe('incidents API', () => {
     const inc = await create();
     const bad = { events: [{ cid: '1', at: 1, kind: 'location', lat: 400, lng: 0, accuracy: null }] };
     const res = await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload: bad, headers: { 'x-incident-token': inc.token } });
-    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ stored: 0, skipped: 1, received: 1 });
     const forged = { events: [{ cid: '1', at: 1, kind: 'translation', ref: 1, en: 'x' }] };
     expect(
-      (await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload: forged, headers: { 'x-incident-token': inc.token } })).statusCode,
-    ).toBe(400);
+      (await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload: forged, headers: { 'x-incident-token': inc.token } })).json(),
+    ).toMatchObject({ stored: 0, skipped: 1 });
+    expect(store.get(inc.id)!.events).toHaveLength(0);
+    // One bad event never costs the good ones next to it.
+    const mixed = { events: [{ cid: '2', at: 2, kind: 'phase', phase: 'CPR' }, { cid: '3', at: 3, kind: 'nonsense' }, { cid: '4', at: 4, kind: 'record', record: 'cpr_started' }] };
+    const m = await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload: mixed, headers: { 'x-incident-token': inc.token } });
+    expect(m.json()).toEqual({ stored: 2, skipped: 1, received: 3 });
+    expect((await app.inject({ method: 'POST', url: `/api/incidents/${inc.id}/events`, payload: { events: 'x' }, headers: { 'x-incident-token': inc.token } })).statusCode).toBe(400);
   });
 
   it('gives button taps an English label for the console without calling translation', async () => {
@@ -114,8 +122,10 @@ describe('paramedic report', () => {
       headers: { 'x-incident-token': inc.token },
       payload: { events: [{ cid: '1', at: 1, kind: 'location', lat: 13, lng: 80, accuracy: 5 }, { cid: '2', at: 2, kind: 'record', record: 'cpr_started' }] },
     });
-    const res = await app.inject({ url: `/api/report/${inc.token}` });
+    const res = await app.inject({ url: `/api/report/${reportTokenOf(inc)}` });
     expect(res.statusCode).toBe(200);
+    // The write token does not open the report: the two keys are separate.
+    expect((await app.inject({ url: `/api/report/${inc.token}` })).statusCode).toBe(404);
     const body = res.body;
     expect(body).not.toContain('"lat"');
     expect(body).not.toContain(inc.token);
@@ -125,7 +135,7 @@ describe('paramedic report', () => {
 
   it('serves a QR code for the report', async () => {
     const inc = await create();
-    const res = await app.inject({ url: `/api/report/${inc.token}/qr.svg` });
+    const res = await app.inject({ url: `/api/report/${reportTokenOf(inc)}/qr.svg` });
     expect(res.headers['content-type']).toContain('image/svg+xml');
     expect(res.body).toContain('<svg');
   });
@@ -170,7 +180,7 @@ describe('108 console', () => {
       headers: { 'x-incident-token': inc.token },
       payload: { events: [] },
     });
-    expect(res.json()).toEqual({ stored: 0, received: 0 });
+    expect(res.json()).toEqual({ stored: 0, skipped: 0, received: 0 });
     const cookie = await login();
     const list = (await app.inject({ url: '/api/console/incidents', headers: { cookie } })).json();
     expect(list.incidents[0].seenAt).toBeGreaterThanOrEqual(before);
@@ -196,7 +206,7 @@ describe('store', () => {
     });
     const again = new Store(dir, 24 * 3600_000);
     expect(again.get(inc.id)?.phase).toBe('CPR');
-    expect(again.byReportToken(inc.token)?.id).toBe(inc.id);
+    expect(again.byReportToken(reportTokenOf(inc))?.id).toBe(inc.id);
     const later = new Store(dir, 24 * 3600_000, () => Date.now() + 25 * 3600_000);
     expect(later.get(inc.id)).toBeUndefined();
     expect(readFileSync(path.join(dir, 'incidents.jsonl'), 'utf8')).toBe('');
@@ -217,8 +227,10 @@ describe('security headers', () => {
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
     expect(res.headers['referrer-policy']).toBe('no-referrer');
   });
-  it('reports voice as off without keys', async () => {
-    expect((await app.inject({ url: '/api/config' })).json()).toMatchObject({ stt: false, tts: false });
+  it('reports voice as off without keys, and never hints at the PIN', async () => {
+    const cfg = (await app.inject({ url: '/api/config' })).json();
+    expect(cfg).toMatchObject({ stt: false, tts: false });
+    expect(JSON.stringify(cfg)).not.toMatch(/pin/i);
   });
 });
 

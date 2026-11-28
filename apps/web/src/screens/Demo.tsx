@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { DEMO_SCRIPT, LANG_META, networkOf, type CopilotAction, type NetworkState } from '@naadi/core';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DEMO_LANG, DEMO_SCRIPT, LANG_META, networkOf, type CopilotAction, type NetworkState } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { clock, mmss, phaseWords } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
-import { Copilot, Login } from './Console';
+import { readSse } from '../lib/net';
+import { Copilot } from './Console';
 
 /**
  * The whole rescue network on one screen, for the live demo: the family's phone (the real
@@ -12,15 +13,6 @@ import { Copilot, Login } from './Console';
  * same incident. Responders, ambulance and hospital are simulated.
  */
 export default function Demo() {
-  const [auth, setAuth] = useState<'checking' | 'out' | 'in'>('checking');
-  useEffect(() => {
-    fetch('/api/console/me')
-      .then((r) => r.json())
-      .then((d: { ok: boolean }) => setAuth(d.ok ? 'in' : 'out'))
-      .catch(() => setAuth('out'));
-  }, []);
-  if (auth === 'checking') return null;
-  if (auth === 'out') return <Login onIn={() => setAuth('in')} />;
   return <Stage />;
 }
 
@@ -31,79 +23,101 @@ const AUTOPILOT: Array<{ action: CopilotAction; afterMs: number }> = [
   { action: 'prealert_hospital', afterMs: 12_000 },
 ];
 
+type Session = { run: number; id: string; token: string };
+
+/**
+ * The page needs no console PIN: the phone in the frame hands over its own practice session,
+ * and every pane reads and acts on that session alone, with that session's token.
+ */
 function Stage() {
   const [run, setRun] = useState<number | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [sum, setSum] = useState<Summary | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [autopilot, setAutopilot] = useState(true);
   const [now, setNow] = useState(Date.now());
+  const frame = useRef<HTMLIFrameElement | null>(null);
   const runRef = useRef<number | null>(null);
   runRef.current = run;
-  const idRef = useRef<string | null>(null);
-  idRef.current = sum?.id ?? null;
-  /** Sessions that already existed when this run started, so an older one is never mistaken for it. */
-  const seen = useRef(new Set<string>());
-  const before = useRef(new Set<string>());
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, []);
 
-  // Follow the console stream and latch onto the first practice session this run creates.
+  // Only the phone in this page's own frame, on this run, can hand over a session.
   useEffect(() => {
-    const es = new EventSource('/api/console/stream');
-    es.addEventListener('snapshot', (e) => {
-      for (const i of (JSON.parse((e as MessageEvent).data) as { incidents: Summary[] }).incidents) seen.current.add(i.id);
-    });
-    es.addEventListener('incident', (e) => {
-      const s = JSON.parse((e as MessageEvent).data) as Summary;
-      const fresh = !before.current.has(s.id) && runRef.current != null;
-      seen.current.add(s.id);
-      if (idRef.current ? s.id === idRef.current : fresh && s.mode === 'practice' && !s.ended) {
-        idRef.current = s.id;
-        setSum(s);
-      }
-    });
-    es.addEventListener('event', (e) => {
-      const d = JSON.parse((e as MessageEvent).data) as { id: string; event: ServerEvent };
-      if (d.id !== idRef.current) return;
-      setDetail((cur) => (cur && cur.id === d.id && !cur.events.some((x) => x.n === d.event.n) ? { ...cur, events: [...cur.events, d.event] } : cur));
-    });
-    return () => es.close();
+    const on = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
+      const d = e.data as { type?: string; run?: string | null; id?: string; token?: string };
+      if (d?.type !== 'naadi-demo' || !d.id || !d.token || String(runRef.current) !== d.run) return;
+      setSession((cur) => (cur && cur.id === d.id ? cur : { run: runRef.current!, id: d.id!, token: d.token! }));
+    };
+    window.addEventListener('message', on);
+    return () => window.removeEventListener('message', on);
   }, []);
 
-  const id = sum?.id ?? null;
+  // Follow this run's session: its summary and every event, live.
   useEffect(() => {
-    if (!id) return;
-    let alive = true;
-    fetch(`/api/console/incidents/${id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: Detail | null) => alive && d && setDetail((cur) => (cur && cur.id === d.id ? { ...d, events: mergeEvents(d.events, cur.events) } : d)))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
+    if (!session) return;
+    const ctl = new AbortController();
+    let backoff = 1000;
+    const loop = async () => {
+      while (!ctl.signal.aborted) {
+        try {
+          const res = await fetch(`/api/incidents/${session.id}/watch`, { headers: { 'x-incident-token': session.token }, signal: ctl.signal });
+          if (!res.ok || !res.body) throw new Error(String(res.status));
+          backoff = 1000;
+          await readSse(res.body, (event, data) => {
+            const d = JSON.parse(data);
+            if (event === 'detail') {
+              setSum(d.summary as Summary);
+              setDetail((cur) => {
+                const fresh = d.detail as Detail;
+                return cur && cur.id === fresh.id ? { ...fresh, events: mergeEvents(fresh.events, cur.events) } : fresh;
+              });
+            } else if (event === 'incident') setSum(d as Summary);
+            else if (event === 'event') {
+              const ev = (d as { event: ServerEvent }).event;
+              setDetail((cur) => (cur && !cur.events.some((x) => x.n === ev.n) ? { ...cur, events: [...cur.events, ev] } : cur));
+            }
+          });
+        } catch {
+          if (ctl.signal.aborted) return;
+        }
+        await new Promise((r) => setTimeout(r, backoff));
+        backoff = Math.min(backoff * 2, 10_000);
+      }
     };
-  }, [id]);
+    void loop();
+    return () => ctl.abort();
+  }, [session]);
+
+  const send = useCallback(
+    (action: string) =>
+      session
+        ? fetch(`/api/incidents/${session.id}/demo-act`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-incident-token': session.token },
+            body: JSON.stringify({ action }),
+          })
+        : Promise.reject(new Error('no session')),
+    [session],
+  );
 
   // The operator autopilot: approves what the copilot would suggest, on a fixed clock, so the demo runs the same every time.
+  const id = sum?.id ?? null;
   const cprAt = sum?.cprStartedAt ?? null;
   useEffect(() => {
     if (!autopilot || !id || cprAt == null) return;
-    const timers = AUTOPILOT.map(({ action, afterMs }) =>
-      window.setTimeout(
-        () => void fetch(`/api/staff/incidents/${id}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) }),
-        Math.max(0, cprAt + afterMs - Date.now()),
-      ),
-    );
+    const timers = AUTOPILOT.map(({ action, afterMs }) => window.setTimeout(() => void send(action).catch(() => undefined), Math.max(0, cprAt + afterMs - Date.now())));
     return () => timers.forEach(clearTimeout);
-  }, [autopilot, id, cprAt]);
+  }, [autopilot, id, cprAt, send]);
 
   const start = () => {
-    before.current = new Set(seen.current);
+    setSession(null);
     setSum(null);
     setDetail(null);
-    idRef.current = null;
     setRun(Date.now());
   };
 
@@ -130,7 +144,13 @@ function Stage() {
         <section className="pane phone" aria-label="Family phone">
           <h3>Family phone</h3>
           {run ? (
-            <iframe key={run} title="Family phone" src={`/coach?mode=practice&demo=1&run=${run}`} allow="autoplay; microphone; geolocation" />
+            <iframe
+              ref={frame}
+              key={run}
+              title="Family phone"
+              src={`/coach?mode=practice&demo=1&lang=${DEMO_LANG}&run=${run}`}
+              allow="autoplay; microphone; geolocation"
+            />
           ) : (
             <div className="pane-empty">
               <p>Press Start demo, then tap the speaker on the phone to turn on sound.</p>
@@ -158,7 +178,7 @@ function Stage() {
           </h3>
           {sum && detail && detail.id === sum.id ? (
             <>
-              <Copilot sum={sum} detail={detail} />
+              <Copilot sum={sum} detail={detail} send={send} />
               <div className="transcript">
                 <Timeline events={events} />
               </div>

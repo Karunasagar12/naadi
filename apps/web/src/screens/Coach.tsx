@@ -7,6 +7,7 @@ import { mmss } from '../lib/format';
 import { Dial, Voice } from '../components/Dial';
 import { PulseLine } from '../components/PulseLine';
 import { Caption } from '../components/Caption';
+import { QrCode } from '../components/QrCode';
 
 const STEPS: StepName[] = ['check', 'alert', 'hands', 'push', 'handover'];
 const STEP_KEY = { check: 'stepCheck', alert: 'stepAlert', hands: 'stepHands', push: 'stepPush', handover: 'stepHandover' } as const;
@@ -29,6 +30,14 @@ export function Coach({ params }: { params: URLSearchParams }) {
 
   const view = useSyncExternalStore(runtime.subscribe, runtime.snapshot);
   const phase = useCallback(() => runtime.beatPhase, [runtime]);
+
+  // Inside the live demo page, hand this run's session to the page that framed it (same origin only).
+  const run = params.get('run');
+  const inc = view.incident;
+  useEffect(() => {
+    if (!scripted || !inc || window.parent === window) return;
+    window.parent.postMessage({ type: 'naadi-demo', run, id: inc.id, token: inc.token }, location.origin);
+  }, [scripted, inc, run]);
 
   if (needsTap) {
     return (
@@ -58,6 +67,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
   const t = (k: Parameters<typeof ui>[1]) => ui(lang, k);
   const [now, setNow] = useState(Date.now());
   const [pickLang, setPickLang] = useState(false);
+  const [askExit, setAskExit] = useState(false);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
@@ -68,10 +78,12 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
   const cpr = cprElapsedMs(s, now);
   const tap = (i: Intent, label?: Parameters<typeof ui>[1]) => runtime.tap(i, label);
 
-  const exit = () => {
+  const leave = () => {
     runtime.end();
     navigate('/', true);
   };
+  // A stray tap must never stop the beat: once coaching has begun, leaving asks first.
+  const exit = () => (s.phase === 'IDLE' || s.phase === 'HANDOVER' ? leave() : setAskExit(true));
 
   let dialMode: 'beat' | 'listen' | 'calm' | 'ok' = 'calm';
   if (s.beatOn) dialMode = 'beat';
@@ -142,10 +154,21 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
           {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
           <NetChips net={view.net} />
         </div>
+        {runtime.mode === 'live' ? (
+          <a className="call-108" href="tel:108" lang={lang}>
+            <PhoneIcon />
+            {t('call108')}
+          </a>
+        ) : (
+          <span className="call-108 off" lang={lang}>
+            <PhoneIcon />
+            {t('call108Practice')}
+          </span>
+        )}
       </div>
 
       {s.phase === 'HANDOVER' ? (
-        <Handover view={view} runtime={runtime} onDone={exit} />
+        <Handover view={view} runtime={runtime} onDone={leave} />
       ) : (
         <>
           <div className="stage">
@@ -164,6 +187,22 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
           </div>
           <Controls view={view} t={t} tap={tap} ready={() => runtime.ready()} showLangs={() => setPickLang(true)} />
         </>
+      )}
+
+      {askExit && (
+        <div className="sheet-backdrop" onClick={() => setAskExit(false)}>
+          <div className="sheet" role="alertdialog" aria-label={t('stopAsk')} onClick={(e) => e.stopPropagation()}>
+            <h2 lang={lang}>{t('stopAsk')}</h2>
+            <div className="controls two">
+              <button className="btn primary" lang={lang} autoFocus onClick={() => setAskExit(false)}>
+                {t('keepGoing')}
+              </button>
+              <button className="btn quiet" lang={lang} onClick={leave}>
+                {t('stopYes')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {(pickLang || view.langGrid) && (
@@ -252,12 +291,19 @@ function Controls({ view, t, tap, ready, showLangs }: { view: View; t: (k: Param
           {B({ on: () => tap('AMBULANCE'), k: 'ambulance' })}
         </div>
       );
+    // Stopping the beat takes a button that says exactly what is true, never a bare "Yes".
     case 'CONFIRM_BREATHING':
+      return (
+        <div className="controls two">
+          {B({ cls: 'primary', on: () => tap('NO', 'keepGoing'), k: 'keepGoing' })}
+          {B({ cls: 'ok', on: () => tap('YES', 'breathingOk'), k: 'breathingOk' })}
+        </div>
+      );
     case 'CONFIRM_AMBULANCE':
       return (
         <div className="controls two">
-          {B({ cls: 'ok', on: () => tap('YES'), k: 'yes' })}
-          {B({ on: () => tap('NO'), k: 'no' })}
+          {B({ cls: 'primary', on: () => tap('NO', 'keepGoing'), k: 'keepGoing' })}
+          {B({ cls: 'ok', on: () => tap('YES', 'crewTookOver'), k: 'crewTookOver' })}
         </div>
       );
     default:
@@ -298,7 +344,7 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       </div>
       {inc && (
         <div className="card qr">
-          <img src={`/api/report/${inc.token}/qr.svg`} alt="QR code for the full report" />
+          <QrCode text={inc.reportUrl} label="QR code for the full report" />
           <div>
             <strong>Full timeline for the crew</strong>
             <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>
@@ -318,11 +364,22 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
         <button className="btn" onClick={() => void share()} disabled={!inc}>
           Share report
         </button>
+        <button className="btn wide" onClick={() => runtime.resume()} lang={lang}>
+          {ui(lang, 'resumeCpr')}
+        </button>
         <button className="btn quiet wide" onClick={onDone} lang={lang}>
           {ui(lang, 'backHome')}
         </button>
       </div>
     </div>
+  );
+}
+
+function PhoneIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+    </svg>
   );
 }
 

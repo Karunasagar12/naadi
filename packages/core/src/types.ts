@@ -9,7 +9,7 @@ export interface LangMeta {
   native: string;
   /** BCP-47 code Sarvam and the browser use. */
   bcp47: string;
-  /** Fully checked by a native speaker before the demo. */
+  /** A focus language for the demo. Native-speaker review is tracked in docs/LANGUAGE_REVIEW.md; only English is done. */
   hero: boolean;
 }
 

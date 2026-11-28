@@ -48,7 +48,8 @@ export function buildHandover(s: CoachState, now: number, events: HandoverEvent[
   const lines: string[] = [];
   const cpr = cprElapsedMs(s, now);
   if (s.startedAt != null) lines.push(`Naadi started at ${istClock(s.startedAt)} IST (${s.mode === 'practice' ? 'practice' : 'live'}).`);
-  lines.push(`Family spoke ${LANG_META[s.lang].name}.`);
+  // Only a language the family chose or spoke; a default is not a fact about them.
+  if (s.langLocked) lines.push(`Family spoke ${LANG_META[s.lang].name}.`);
   const findings = events.filter((e) => e.kind === 'unresponsive' || e.kind === 'not_breathing' || e.kind === 'breathing_normal');
   for (const f of findings) {
     const what = f.kind === 'unresponsive' ? 'Not responding' : f.kind === 'not_breathing' ? 'Not breathing normally' : 'Breathing normally';
@@ -56,24 +57,32 @@ export function buildHandover(s: CoachState, now: number, events: HandoverEvent[
   }
   let collapseToCprSec: number | null = null;
   if (s.cprStartedAt != null) {
-    lines.push(`Hands-only CPR started at ${istClock(s.cprStartedAt)}, guided at 110 per minute.`);
+    // The phone knows how long it guided, not what the hands did, so it says guidance.
+    lines.push(`Hands-only CPR guidance started at ${istClock(s.cprStartedAt)}, beat at 110 per minute.`);
     if (s.startedAt != null) collapseToCprSec = Math.round((s.cprStartedAt - s.startedAt) / 1000);
-    lines.push(`${s.ambulanceAt != null || s.roscAt != null ? 'Total CPR time' : 'CPR time so far'}: ${mins(cpr)}.`);
+    lines.push(`${s.ambulanceAt != null || s.roscAt != null ? 'CPR guidance ran for' : 'CPR guidance so far'}: ${mins(cpr)}.`);
   } else {
-    lines.push('No CPR was given.');
+    lines.push('Naadi did not reach CPR guidance.');
   }
   if (s.switchPrompts > 0) lines.push(`Rescuer change prompted ${s.switchPrompts} time${s.switchPrompts === 1 ? '' : 's'}.`);
   if (s.tiredCount > 0) lines.push(`Rescuer said they were tired ${s.tiredCount} time${s.tiredCount === 1 ? '' : 's'}.`);
   if (s.roscAt != null) lines.push(`Family reported normal breathing at ${istClock(s.roscAt)}.`);
-  if (s.ambulanceAt != null) lines.push(`Ambulance arrived at ${istClock(s.ambulanceAt)}.`);
+  if (s.ambulanceAt != null) lines.push(`Ambulance team took over at ${istClock(s.ambulanceAt)}.`);
 
+  // Read aloud to the crew: the same facts as the screen, in the order they happened.
   const spokenParts: string[] = [];
+  const unresp = findings.find((f) => f.kind === 'unresponsive');
+  const notBreathing = findings.find((f) => f.kind === 'not_breathing');
+  if (unresp) spokenParts.push(`Not responding at ${istClock(unresp.at)}.`);
+  if (notBreathing) spokenParts.push(`Not breathing normally at ${istClock(notBreathing.at)}.`);
   if (s.cprStartedAt != null) {
-    spokenParts.push(`CPR started at ${istClock(s.cprStartedAt)} and ran for ${mins(cpr)}.`);
+    spokenParts.push(`CPR guidance started at ${istClock(s.cprStartedAt)} and ran for ${mins(cpr)}.`);
   } else {
-    spokenParts.push('No CPR was needed so far.');
+    spokenParts.push('Naadi did not reach CPR guidance.');
   }
-  if (s.roscAt != null) spokenParts.push(`Breathing returned at ${istClock(s.roscAt)}.`);
+  if (s.switchPrompts > 0) spokenParts.push(`Rescuer change prompted ${s.switchPrompts} time${s.switchPrompts === 1 ? '' : 's'}.`);
+  if (s.roscAt != null) spokenParts.push(`Family reported normal breathing at ${istClock(s.roscAt)}.`);
+  if (s.ambulanceAt != null) spokenParts.push(`Ambulance team took over at ${istClock(s.ambulanceAt)}.`);
   spokenParts.push('The full timeline is on this screen.');
 
   return {

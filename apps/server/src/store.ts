@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Lang, Mode, NetEvent } from '@naadi/core';
@@ -43,6 +43,14 @@ export interface Incident {
   events: IncidentEvent[];
   /** When the phone last reached the server (memory only; a restart resets it to the last event). */
   seenAt?: number;
+}
+
+/**
+ * The read-only key in the crew's report link. It is derived from the write token, so it
+ * needs no storage, but it cannot be turned back into the write token.
+ */
+export function reportTokenOf(inc: Pick<Incident, 'token'>): string {
+  return createHash('sha256').update(`report:${inc.token}`).digest('base64url').slice(0, 32);
 }
 
 export interface IncidentSummary {
@@ -109,7 +117,7 @@ export class Store {
 
   private index(inc: Incident) {
     this.incidents.set(inc.id, inc);
-    this.byToken.set(inc.token, inc.id);
+    this.byToken.set(reportTokenOf(inc), inc.id);
   }
 
   private write(line: Line) {
@@ -194,7 +202,7 @@ export class Store {
     if (!drop.length) return 0;
     for (const i of drop) {
       this.incidents.delete(i.id);
-      this.byToken.delete(i.token);
+      this.byToken.delete(reportTokenOf(i));
     }
     const tmp = this.file + '.tmp';
     const lines: string[] = [];
@@ -238,7 +246,7 @@ export function consoleView(inc: Incident) {
   return rest;
 }
 
-/** What the paramedic report shows: no location, no raw tokens. */
+/** What the paramedic report shows: no location of any kind, no tokens. */
 export function reportView(inc: Incident) {
   return {
     id: inc.id,
@@ -247,6 +255,12 @@ export function reportView(inc: Incident) {
     lang: inc.lang,
     phase: inc.phase,
     ended: inc.ended,
-    events: inc.events.filter((e) => e.kind !== 'location'),
+    events: inc.events.filter((e) => e.kind !== 'location').map(withoutPlaces),
   };
+}
+
+/** Responders are placed around the patient, so their coordinates would give the patient away. */
+function withoutPlaces(e: IncidentEvent): IncidentEvent {
+  if (e.kind !== 'net' || e.ev.net !== 'responders_alerted') return e;
+  return { ...e, ev: { ...e.ev, responders: e.ev.responders.map(({ lat: _a, lng: _b, ...r }) => ({ ...r, lat: 0, lng: 0 })) } };
 }

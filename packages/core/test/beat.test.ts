@@ -38,9 +38,10 @@ describe('beat clock', () => {
     expect(clock.phase(periodMs() / 2)).toBeCloseTo(0.5, 5);
   });
 
-  it('accents every 30th compression', () => {
-    const clock = new BeatClock(0);
-    const beats = clock.due(0, 40 * periodMs());
-    expect(beats.filter((b) => b.accent).map((b) => b.index)).toEqual([0, 30]);
+  it('sounds every beat the same, with no cycle that hints at a pause', () => {
+    const c = new BeatClock(0, 110);
+    const beats = c.due(0, 40_000);
+    expect(beats.length).toBeGreaterThan(60);
+    expect(beats.every((b) => Object.keys(b).sort().join() === 'at,index')).toBe(true);
   });
 });

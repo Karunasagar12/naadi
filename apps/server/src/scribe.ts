@@ -78,6 +78,14 @@ export function scribeSession(opts: {
   let talking = false;
   let pending: { text: string; timer: NodeJS.Timeout } | null = null;
   let lastFinal = '';
+  let lastFinalAt = 0;
+  /**
+   * Scribe sends each commit twice: plain, then with timestamps. Only that echo, which lands
+   * within moments, is a duplicate. The same word said again later ("No." ... "No.") is a
+   * new answer and must reach the coach.
+   */
+  const ECHO_MS = 3000;
+  const echo = (t: string) => t === lastFinal && now() - lastFinalAt < ECHO_MS;
   const queue: string[] = [];
   const renewals: number[] = [];
 
@@ -94,6 +102,7 @@ export function scribeSession(opts: {
     const t = text.trim();
     if (!t) return;
     lastFinal = t;
+    lastFinalAt = now();
     opts.out({ kind: 'final', text: t, lang: l ?? lang });
   };
 
@@ -139,7 +148,7 @@ export function scribeSession(opts: {
           talking = false;
           opts.out({ kind: 'speech_end' });
         }
-        if (!text.trim() || text.trim() === lastFinal) return;
+        if (!text.trim() || echo(text.trim())) return;
         // The language comes on the timestamped copy that follows; wait for it briefly.
         if (pending) {
           clearTimeout(pending.timer);
@@ -160,7 +169,7 @@ export function scribeSession(opts: {
           const p = pending;
           pending = null;
           emitFinal(text || p.text, heard);
-        } else if (text.trim() && text.trim() !== lastFinal) {
+        } else if (text.trim() && !echo(text.trim())) {
           emitFinal(text, heard);
         }
       } else if (type && type !== 'warning') {

@@ -273,7 +273,8 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .steps-done li::after { content: ''; position: absolute; left: 4.5px; top: 21px; bottom: 2px; width: 1px; background: var(--line-2); }
 .steps-done li:last-child::after { display: none; }
 .qr { display: grid; grid-template-columns: 104px 1fr; gap: 16px; align-items: center; }
-.qr img { width: 104px; height: 104px; background: #fff; border-radius: 14px; padding: 6px; }
+.qr img, .qr .qr-img { width: 104px; height: 104px; background: #fff; border-radius: 14px; padding: 6px; }
+.qr .qr-img svg { display: block; width: 100%; height: 100%; }
 .qr strong { display: block; font-size: 18px; line-height: 1.2; }
 .qr .open-report { display: inline-block; margin-top: 8px; color: var(--pulse-hi); font-weight: 700; font-size: 15px; text-decoration: none; }
 
@@ -464,3 +465,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .demo .pane.card .quote { margin-top: 10px; font-size: 14px; font-style: italic; }
 .demo .pane.card .hlist { margin: 10px 0 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 @media (max-width: 1200px) { .demo-grid { grid-template-columns: 440px minmax(0, 1fr); } .demo .side { grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); grid-template-rows: auto; } }
+
+/* Always one tap from a real phone call. */
+.call-108 { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; min-height: 44px; border-radius: 999px; background: var(--pulse); color: var(--pulse-ink); font-weight: 700; font-size: 16px; text-decoration: none; }
+.call-108.off { background: transparent; color: var(--ink-3); border: 1px dashed var(--line); font-weight: 600; font-size: 14px; }

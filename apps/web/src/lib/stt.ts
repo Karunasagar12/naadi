@@ -32,6 +32,7 @@ export class SttClient {
   private offSpeaking: (() => void) | null = null;
   private lang: Lang | null;
   private pingTimer: number | null = null;
+  private retryTimer: number | null = null;
 
   constructor(
     private readonly audio: AudioEngine,
@@ -101,14 +102,25 @@ export class SttClient {
       this.ws = null;
       if (this.stopped) return;
       if (e.code === 4001 || e.code === 4004) return this.h.onStatus('unavailable');
-      if (e.code === 4003 || this.retries >= 5) return this.h.onStatus('error');
+      if (e.code === 4003) return this.h.onStatus('error');
+      // Keep trying while the session lasts: a dead zone in a stairwell should not end listening for good.
       this.retries++;
-      this.h.onStatus('connecting');
-      window.setTimeout(() => this.connect(), 800 * this.retries);
+      this.h.onStatus(this.retries > 5 ? 'error' : 'connecting');
+      this.retryTimer = window.setTimeout(() => this.connect(), Math.min(800 * this.retries, 10_000));
     };
     this.pingTimer ??= window.setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'ping' }));
     }, 20000);
+  }
+
+  /** The network is back: try again now rather than wait out the backoff. */
+  reconnect() {
+    if (this.stopped || !this.node) return;
+    if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
+    if (this.retryTimer != null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retries = 0;
+    this.connect();
   }
 
   setLang(lang: Lang) {
@@ -125,6 +137,7 @@ export class SttClient {
     this.stopped = true;
     this.offSpeaking?.();
     if (this.pingTimer != null) clearInterval(this.pingTimer);
+    if (this.retryTimer != null) clearTimeout(this.retryTimer);
     this.ws?.close(1000);
     this.node?.disconnect();
     this.source?.disconnect();

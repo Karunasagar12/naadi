@@ -55,7 +55,7 @@ const RECORD_WORDS: Record<string, string> = {
   unresponsive: 'Not responding',
   breathing_normal: 'Breathing normally',
   not_breathing: 'Not breathing normally',
-  cpr_started: 'Hands-only CPR started',
+  cpr_started: 'Hands-only CPR guidance started',
   cpr_resumed: 'CPR restarted',
   rescuer_tired: 'Rescuer tired',
   rescuer_scared: 'Rescuer scared, reassured',

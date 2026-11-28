@@ -22,7 +22,7 @@ import {
 import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
-import { Store, consoleView, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
+import { Store, consoleView, reportTokenOf, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
 const LangZ = z.enum(LANGS);
 const TextZ = z.string().trim().min(1).max(500);
@@ -35,11 +35,8 @@ const ClientEventZ = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('handover'), lines: z.array(z.string().max(300)).max(30) }),
   z.object({ kind: z.literal('ended') }),
 ]);
-const EventsBodyZ = z.object({
-  events: z
-    .array(z.intersection(ClientEventZ, z.object({ cid: z.string().min(1).max(40), at: z.number().int().positive() })))
-    .max(50),
-});
+const ClientItemZ = z.intersection(ClientEventZ, z.object({ cid: z.string().min(1).max(40), at: z.number().int().positive() }));
+const EventsBodyZ = z.object({ events: z.array(z.unknown()).max(50) });
 const CreateBodyZ = z.object({ mode: z.enum(['live', 'practice']), lang: LangZ.nullable() });
 
 export interface AppDeps {
@@ -118,6 +115,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
 
   const isConsole = (req: FastifyRequest) => checkConsoleCookie(config.cookieSecret, readCookie(req.headers.cookie, CONSOLE_COOKIE));
+  /**
+   * The judges' PIN is public, so with it the console shows practice sessions only.
+   * A private CONSOLE_PIN on the server lets it see live sessions too.
+   */
+  const publicPin = config.consolePin === '108108';
+  const consoleCanSee = (inc: Incident) => !publicPin || inc.mode === 'practice';
 
   const baseUrl = (req: FastifyRequest) => {
     if (config.publicUrl) return config.publicUrl.replace(/\/$/, '');
@@ -187,7 +190,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     translate: Boolean(translate),
     tts: Boolean(synth),
     voices: Boolean(voices),
-    demoPin: config.consolePin === '108108',
   }));
 
   app.post('/api/incidents', async (req, reply) => {
@@ -195,7 +197,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const body = CreateBodyZ.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     const inc = store.create(body.data.mode, body.data.lang);
-    return reply.code(201).send({ id: inc.id, token: inc.token, reportUrl: `${baseUrl(req)}/r/${inc.token}` });
+    return reply.code(201).send({ id: inc.id, token: inc.token, reportUrl: `${baseUrl(req)}/r/${reportTokenOf(inc)}` });
   });
 
   app.post<{ Params: { id: string } }>('/api/incidents/:id/events', async (req, reply) => {
@@ -205,8 +207,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const body = EventsBodyZ.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     let stored = 0;
-    for (const e of body.data.events) {
-      const { cid, at, ...rest } = e;
+    let skipped = 0;
+    // One bad event must not cost the rest of the batch: keep every good one, count the others.
+    for (const raw of body.data.events) {
+      const item = ClientItemZ.safeParse(raw);
+      if (!item.success) {
+        skipped++;
+        continue;
+      }
+      const { cid, at, ...rest } = item.data;
       const ev = store.append(inc.id, rest as IncidentEventBody, at, `c:${cid}`);
       if (ev) {
         stored++;
@@ -215,7 +224,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     // An empty batch is the phone's heartbeat; any batch proves the phone is still there.
     store.touch(inc.id);
-    return { stored, received: body.data.events.length };
+    return { stored, skipped, received: body.data.events.length };
   });
 
   /**
@@ -266,7 +275,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Params: { token: string } }>('/api/report/:token/qr.svg', async (req, reply) => {
     const inc = store.byReportToken(req.params.token);
     if (!inc) return reply.code(404).send({ error: 'not_found' });
-    const svg = await QRCode.toString(`${baseUrl(req)}/r/${inc.token}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    const svg = await QRCode.toString(`${baseUrl(req)}/r/${reportTokenOf(inc)}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
     return reply.type('image/svg+xml').header('cache-control', 'private, max-age=3600').send(svg);
   });
 
@@ -547,11 +556,58 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
     if (limited(limits.events, req, reply, 'act')) return;
     const inc = store.get(req.params.id);
-    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    if (!inc || !consoleCanSee(inc)) return reply.code(404).send({ error: 'not_found' });
+    // Responders, the ambulance and the hospital are simulated, so they only ever answer practice sessions.
+    if (inc.mode !== 'practice') return reply.code(403).send({ error: 'practice_only' });
     const body = ActZ.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     const done = sim.act(inc, body.data.action as StaffAction, body.data.responderId);
     return reply.code(done ? 200 : 409).send({ ok: done });
+  });
+
+  /**
+   * The live demo page drives its own practice session with that session's token, so it
+   * needs no console PIN and can only ever touch the run it started.
+   */
+  app.post<{ Params: { id: string } }>('/api/incidents/:id/demo-act', async (req, reply) => {
+    if (limited(limits.events, req, reply, 'act')) return;
+    const inc = incidentFor(req);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    if (inc.mode !== 'practice' || inc.ended) return reply.code(403).send({ error: 'practice_only' });
+    const body = ActZ.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    const done = sim.act(inc, body.data.action as StaffAction, body.data.responderId);
+    return reply.code(done ? 200 : 409).send({ ok: done });
+  });
+
+  /** The demo page's view of its own practice session: the summary, every event, live. */
+  app.get<{ Params: { id: string } }>('/api/incidents/:id/watch', (req, reply) => {
+    const inc = incidentFor(req);
+    if (!inc || inc.mode !== 'practice') {
+      void reply.code(404).send({ error: 'not_found' });
+      return;
+    }
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+      ...SECURITY_HEADERS,
+    });
+    const write = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    write('detail', { summary: summarize(inc), detail: consoleView(inc) });
+    const off = store.onChange((i, ev) => {
+      if (i.id !== inc.id) return;
+      write('incident', summarize(i));
+      if (ev) write('event', { id: i.id, event: ev });
+    });
+    const beat = setInterval(() => res.write(': keepalive\n\n'), 20000);
+    req.raw.on('close', () => {
+      off();
+      clearInterval(beat);
+    });
   });
 
   // ---------- 108 console ----------
@@ -573,13 +629,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/console/incidents', async (req, reply) => {
     if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
-    return { incidents: store.list().map(summarize) };
+    return { incidents: store.list().filter(consoleCanSee).map(summarize) };
   });
 
   app.get<{ Params: { id: string } }>('/api/console/incidents/:id', async (req, reply) => {
     if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
     const inc = store.get(req.params.id);
-    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    if (!inc || !consoleCanSee(inc)) return reply.code(404).send({ error: 'not_found' });
     return consoleView(inc);
   });
 
@@ -610,8 +666,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...SECURITY_HEADERS,
     });
     const write = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    write('snapshot', { incidents: store.list().map(summarize) });
+    write('snapshot', { incidents: store.list().filter(consoleCanSee).map(summarize) });
     const off = store.onChange((inc, ev) => {
+      if (!consoleCanSee(inc)) return;
       write('incident', summarize(inc));
       if (ev) write('event', { id: inc.id, event: ev });
     });

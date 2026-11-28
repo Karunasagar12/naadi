@@ -12,7 +12,7 @@ Reviews run: office hours, CEO review (scope expansion), design review, engineer
 A better CPR app is 1x. The 10x version is "a 108 dispatcher's voice in every home, in every language": the family's phone coaches them, 108 sees the emergency live in English, and the paramedic walks into a clean handover. Roughly 2x the effort of a single app, and it is the only version that answers the investor's distribution question on screen.
 
 ### Platonic ideal (the user's 3 minutes)
-11:02 PM, Chennai. Paati collapses. Arun opens Naadi (home-screen shortcut) and it is already listening. He shouts in Tamil. In about 2 seconds Naadi answers in Tamil: "I'm with you. Tap her shoulders and shout her name. Is she responding?" "Illa." "Is she breathing normally?" "Theriyala" (don't know). Not sure counts as no (AHA telephone-CPR guidance). Naadi alerts the family and the 108 view with location, tells him to get someone to call 108, then: "Phone on the floor, speaker up. Heel of your hand, centre of the chest." The beat starts and never stops. Every 2 minutes: "Switch if someone can take over." "Kai valikkudhu" (my arms hurt) gets "If anyone is there, switch now. If you're alone, keep going, slower is better than stopping." At 11:14 "ambulance vandhuchu", Naadi confirms, stops the beat and speaks the handover in English: "Naadi handover. Unresponsive and not breathing normally at 11:02 PM. Compression-only CPR from 11:03, 11 minutes, 4 switches, longest pause 3 seconds." A QR code on screen opens the same report for the paramedic.
+11:02 PM, Chennai. Paati collapses. Arun opens Naadi (home-screen shortcut) and it is already listening. He shouts in Tamil. In about 2 seconds Naadi answers in Tamil: "I'm with you. Tap her shoulders and shout her name. Is she responding?" "Illa." "Is she breathing normally?" "Theriyala" (don't know). Not sure counts as no (AHA telephone-CPR guidance). Naadi tells him to call 108 now (a button dials it) and shows the session with its location in Naadi's own 108 console, then: "Phone on the floor, speaker up. Heel of your hand, centre of the chest." The beat starts and never stops. Every 2 minutes: "Switch if someone can take over." "Kai valikkudhu" (my arms hurt) gets "If anyone is there, switch now. If you're alone, keep going, slower is better than stopping." At 11:14 "ambulance vandhuchu", Naadi confirms, stops the beat and speaks the handover in English: "Naadi handover. Not responding at 11:02 PM. Not breathing normally at 11:02 PM. CPR guidance started at 11:03 PM and ran for 11 minutes. Rescuer change prompted 4 times. Ambulance team took over at 11:14 PM." (Built: it reports only what the family said and how long Naadi coached; it cannot measure pauses or depth.) A QR code on screen opens the same report for the paramedic.
 
 ### Scope decisions
 
@@ -65,7 +65,7 @@ Classifier: OPERATE (rescuer app) + OPERATE (console). Use scene: a dim bedroom 
 | Listening | "Listening..." caption shimmer | no speech 8 s: repeat the question once, then treat as "not sure" | mic denied: buttons take over, spoken "Use the buttons" | caption + spoken reply | low-confidence language: language grid in native scripts |
 | CPR beat | n/a (starts on device instantly) | n/a | audio blocked by browser: full-screen "Tap to start sound" | ring + tick | network lost: beat continues, "Offline: coaching continues" chip |
 | Console | skeleton rows | "No emergencies. Practice runs show here with a PRACTICE tag." | stream lost: "Reconnecting" banner, auto-retry | live row | translation failed: native line shown, "translation pending" |
-| Handover | building summary | n/a | TTS failed: browser voice, then text only | spoken + card + QR | report link offline: QR still encodes the summary text |
+| Handover | building summary | n/a | TTS failed: browser voice, then text only | spoken + card + QR | report link offline: the QR (drawn on the phone) holds the report link, which opens once online |
 
 ### Visual direction (avoid the three AI looks)
 - Palette from the product's own world: deep night-blue ground (#0B1220), pulse colour a warm saffron-coral (#FF6B3D) used only for the beat ring and the primary action, success green only on "breathing" confirmation. CSS variables; themed focus ring, selection and scrollbars.
@@ -128,7 +128,7 @@ Invariant (tested): in CPR_ACTIVE the beat can only stop through a confirmed BRE
 | Sarvam STT socket | 1008 inactivity | client sends ping every 20 s | nothing |
 | Translate | 429/500/timeout 3 s | console shows native line, retries once | "translation pending" |
 | Handover TTS | failure | browser speechSynthesis (en-IN), then text only | summary still on screen |
-| Event POST | offline | queued in IndexedDB with client ids, flushed in order, idempotent | "Offline" chip, coaching unaffected |
+| Event POST | offline | queued in memory with client ids, flushed in order, idempotent; a reload starts a new session (built 28 Nov, IndexedDB was dropped) | "Offline" chip, coaching unaffected |
 | Audio pack | missing file | browser speechSynthesis for that line, logged | slightly different voice |
 | AudioContext | blocked until gesture | Start button is the gesture | n/a |
 | Mic | denied | buttons | spoken "Use the buttons" |
@@ -140,9 +140,9 @@ Invariant (tested): in CPR_ACTIVE the beat can only stop through a confirmed BRE
 
 ### Tests (what makes us confident at 2 AM)
 - core: CoachMachine transitions incl. the stop invariant (property test: random event sequences never stop the beat without confirmation); intent matcher per language with real and misspelt phrases; handover builder from event logs.
-- BeatClock: scheduled tick times drift < 10 ms over 10 simulated minutes.
+- BeatClock: scheduled tick times drift < 10 ms over 10 simulated minutes (a simulated clock, not a real phone).
 - server: API validation, incident lifecycle, SSE, STT proxy against a fake Sarvam socket (bad key, drop, inactivity).
-- e2e (Playwright, Chromium): practice run with buttons from Start to handover; console shows it live; offline mid-CPR keeps the beat.
+- e2e (Playwright, Chromium): planned, not built. Browser downloads are blocked in this build environment (see below), so these flows were checked by hand on the live link instead.
 - Smoke: `docker compose up` on a clean checkout, then `curl /api/health` and load `/` and `/console`.
 
 ### Performance

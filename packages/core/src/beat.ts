@@ -25,8 +25,6 @@ export function nextBeatIndex(startMs: number, t: number, bpm: number = DEFAULT_
 export interface ScheduledBeat {
   index: number;
   at: number;
-  /** Every 30th compression: a soft accent so the rescuer can feel a cycle. */
-  accent: boolean;
 }
 
 export class BeatClock {
@@ -44,7 +42,8 @@ export class BeatClock {
     for (;;) {
       const at = beatTime(this.startMs, this.next, this.bpm);
       if (at >= now + horizonMs) break;
-      out.push({ index: this.next, at, accent: this.next % 30 === 0 });
+      // Every beat sounds the same: hands-only CPR has no 30-count cycle, so nothing should hint at a pause.
+      out.push({ index: this.next, at });
       this.next++;
     }
     return out;
