@@ -224,6 +224,12 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .caption { width: 100%; text-align: center; min-height: 3.1em; padding: 0 6px; }
 .caption p { margin: 0; font-size: clamp(21px, 5.6vw, 27px); line-height: 1.28; font-weight: 600; color: var(--ink-3); text-wrap: balance; }
 .caption p b { color: var(--ink); font-weight: 600; transition: color 0.12s; }
+.caption.long p { font-size: clamp(18px, 4.8vw, 23px); line-height: 1.25; }
+.caption.xlong p { font-size: clamp(16px, 4.3vw, 20px); line-height: 1.24; }
+.stage:has(.caption.long) .dial { width: min(66vw, 34vh, 300px); }
+.stage:has(.caption.xlong) .dial { width: min(58vw, 30vh, 270px); }
+.stage:has(.caption.long) .dial .disc .t { font-size: clamp(56px, 16vw, 82px); }
+.stage:has(.caption.xlong) .dial .disc .t { font-size: clamp(50px, 14vw, 72px); }
 .heard { margin-top: 8px; color: var(--ink-3); font-size: 16px; min-height: 1.4em; text-align: center; }
 .heard q { color: var(--ink-2); quotes: '“' '”'; }
 .heard.matched q { color: var(--ok); }

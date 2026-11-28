@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
 import type { Config } from './config.js';
-import { SarvamError, parseSttMessage, sarvamErrors, speak, sttParams, translateToEnglish } from './sarvam.js';
+import { SarvamError, parseSttMessage, sarvamErrors, sttParams, translateToEnglish } from './sarvam.js';
 import {
   CONSOLE_COOKIE,
   RateLimiter,
@@ -202,12 +202,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (limited(limits.tts, req, reply, 'tts')) return;
     const inc = incidentFor(req);
     if (!inc) return reply.code(404).send({ error: 'not_found' });
-    if (!config.sarvamKey) return reply.code(503).send({ error: 'voice_unavailable' });
+    if (!synth) return reply.code(503).send({ error: 'voice_unavailable' });
     const body = z.object({ text: TextZ, lang: LangZ }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     try {
-      const wav = await speak(config.sarvamKey, body.data.text, body.data.lang);
-      return reply.type('audio/wav').header('cache-control', 'no-store').send(wav);
+      // English (the crew handover) goes through the same voices as the coach's English lines.
+      const audio = await synth(body.data.lang, body.data.text);
+      return reply.type(audio.type).header('cache-control', 'no-store').send(audio.bytes);
     } catch (err) {
       req.log.warn({ err: String(err) }, 'tts failed');
       return reply.code(502).send({ error: 'voice_failed', upstream: err instanceof SarvamError ? err.status : 0 });
