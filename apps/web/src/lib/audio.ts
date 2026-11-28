@@ -1,4 +1,5 @@
 import { BeatClock, LANG_META, line as lineText, type Lang, type LineId } from '@naadi/core';
+import { serverConfig } from './api';
 
 /**
  * Everything the coach plays: the compression beat, scheduled on the audio clock so it
@@ -11,6 +12,9 @@ interface Manifest {
   langs: string[];
   ext: string;
 }
+
+/** How long a line may take to arrive before the phone's own voice reads it. */
+const VOICE_WAIT_MS = 1800;
 
 let manifestPromise: Promise<Manifest> | null = null;
 function loadManifest(): Promise<Manifest> {
@@ -134,20 +138,27 @@ export class AudioEngine {
     }
   }
 
+  /** A recorded line from the repo's voice pack, else the server's voice, else null (the phone speaks it). */
   private packBuffer(lang: Lang, id: LineId): Promise<AudioBuffer | null> {
     const key = `${lang}/${id}`;
     let p = this.buffers.get(key);
     if (!p) {
-      p = loadManifest().then(async (m) => {
-        if (!m.langs.includes(lang)) return null;
+      p = (async () => {
+        const m = await loadManifest();
+        let url: string | null = null;
+        if (m.langs.includes(lang)) url = `/audio/${lang}/${id}.${m.ext}`;
+        else if ((await serverConfig()).voices) url = `/api/voice/${lang}/${id}`;
+        if (!url) return null;
         try {
-          const res = await fetch(`/audio/${lang}/${id}.${m.ext}`);
+          const res = await fetch(url);
           if (!res.ok) return null;
           return await this.ctx.decodeAudioData(await res.arrayBuffer());
         } catch {
           return null;
         }
-      });
+      })();
+      // A failed fetch is tried again next time rather than remembered.
+      p.then((b) => b ?? this.buffers.delete(key)).catch(() => this.buffers.delete(key));
       this.buffers.set(key, p);
     }
     return p;
@@ -166,7 +177,8 @@ export class AudioEngine {
     const gen = this.gen;
     const job = this.queue.then(async () => {
       if (gen !== this.gen) return;
-      const buf = await this.packBuffer(lang, id);
+      // Never keep a rescuer waiting on the network: after a moment the phone speaks instead.
+      const buf = await Promise.race([this.packBuffer(lang, id), new Promise<null>((r) => setTimeout(() => r(null), VOICE_WAIT_MS))]);
       if (gen !== this.gen) return;
       if (buf) return this.playBuffer(buf, gen, onStart);
       return this.speakWithPhone(lang, lineText(lang, id), gen, onStart);

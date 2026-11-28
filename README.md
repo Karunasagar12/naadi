@@ -18,7 +18,7 @@ docker compose up
 
 Open http://localhost:8080. That is the whole setup.
 
-With no keys set, Naadi still works end to end: the coach speaks with the phone or laptop's own voice, you answer with large buttons, and the console, report and handover all run. Add the keys below to turn on live listening and Indian-language voices.
+With no keys set, Naadi still works end to end: the coach speaks with the phone or laptop's own voice, you answer with large buttons, and the console, report and handover all run. Add the keys below to turn on live listening and natural voices: the server speaks each of the coach's fixed lines once per language, keeps the audio in its data folder and serves it to every phone after that, so no key ever reaches the browser.
 
 | Page | Address | What it is |
 |---|---|---|
@@ -37,7 +37,7 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | Variable | Used for | Without it |
 |---|---|---|
 | `SARVAM_API_KEY` | Live speech recognition (Sarvam `saaras:v4` streaming), Indian-language voice (`bulbul:v3`), and translation of the family's words into English for the console (`mayura:v1`) | Buttons instead of listening, the device's own voice, no English line in the console |
-| `ELEVENLABS_API_KEY` | English voice when generating voice packs (`npm run voices`) | English packs use Sarvam |
+| `ELEVENLABS_API_KEY` | English voice for the coach's lines, on the server and in voice packs (`npm run voices`) | English uses Sarvam |
 | `CONSOLE_PIN` | PIN for the 108 console | Demo PIN `108108`, shown on the login screen |
 | `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
 | `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
@@ -105,7 +105,7 @@ npm run build && npm start
 npm run voices            # regenerate the recorded voice packs (needs SARVAM_API_KEY; ELEVENLABS_API_KEY for English)
 ```
 
-The recorded voices in `apps/web/public/audio` ship with the repo, so the coach speaks in a natural voice even when the server has no keys. A language is used only when all its lines are recorded; otherwise the device voice reads that language.
+Voice packs are optional. `npm run voices` records every line into `apps/web/public/audio`, and the app then plays those files before asking the server, so a build with packs speaks naturally with no keys at all. A language is used only when all its lines are recorded. If a line takes more than about two seconds to arrive, the phone's own voice reads it so the rescuer is never kept waiting.
 
 ## Stack
 

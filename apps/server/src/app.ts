@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
-import { INTENTS, LANGS, isLang, keyterms, langFromBcp47, matchIntent, ui, type Lang } from '@naadi/core';
+import { INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, type Lang, type LineId } from '@naadi/core';
 import type { Config } from './config.js';
 import { parseSttMessage, speak, sttParams, translateToEnglish } from './sarvam.js';
 import {
@@ -19,6 +19,7 @@ import {
   readCookie,
   safeEqual,
 } from './security.js';
+import { VoiceCache, defaultSynth, type Synth } from './voices.js';
 import { Store, consoleView, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
 const LangZ = z.enum(LANGS);
@@ -45,6 +46,10 @@ export interface AppDeps {
   store?: Store;
   /** Injected in tests so nothing calls Sarvam. */
   translate?: (text: string, from: Lang | null) => Promise<string>;
+  /** Injected in tests; null turns server voices off. */
+  synth?: Synth | null;
+  /** Speak every line in the background at start (off in tests). */
+  warmVoices?: boolean;
   logger?: boolean;
 }
 
@@ -58,6 +63,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const store = deps.store ?? new Store(path.join(config.dataDir), config.retentionMs);
   const translate =
     deps.translate ?? (config.sarvamKey ? (t: string, l: Lang | null) => translateToEnglish(config.sarvamKey!, t, l) : null);
+
+  const synth = deps.synth !== undefined ? deps.synth : defaultSynth(config.sarvamKey, config.elevenKey);
+  const voices = synth ? new VoiceCache(config.dataDir, synth) : null;
 
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 64 * 1024, trustProxy: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
@@ -122,6 +130,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     stt: Boolean(config.sarvamKey),
     translate: Boolean(translate),
     tts: Boolean(config.sarvamKey),
+    voices: Boolean(voices),
     demoPin: config.consolePin === '108108',
   }));
 
@@ -149,6 +158,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }
     }
     return { stored, received: body.data.events.length };
+  });
+
+  // The coach's fixed lines in the server's voice. Only known lines, so nothing else can be spoken here.
+  app.get<{ Params: { lang: string; id: string } }>('/api/voice/:lang/:id', async (req, reply) => {
+    const { lang } = req.params;
+    const id = req.params.id.replace(/\.(mp3|wav)$/, '');
+    if (!voices || !isLang(lang) || !(LINE_IDS as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });
+    try {
+      const audio = await voices.get(lang, id as LineId);
+      return reply.type(audio.type).header('cache-control', 'public, max-age=86400').send(audio.bytes);
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message, lang, id }, 'voice failed');
+      return reply.code(503).send({ error: 'voice_unavailable' });
+    }
   });
 
   app.get<{ Params: { token: string } }>('/api/report/:token', async (req, reply) => {
@@ -347,7 +370,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const purgeTimer = setInterval(() => store.purge(), 10 * 60_000);
   purgeTimer.unref();
-  app.addHook('onClose', async () => clearInterval(purgeTimer));
+  const warmStop = new AbortController();
+  app.addHook('onClose', async () => {
+    clearInterval(purgeTimer);
+    warmStop.abort();
+  });
+  if (voices && deps.warmVoices) {
+    app.addHook('onReady', async () => {
+      void voices.warm(undefined, warmStop.signal).then((failed) => app.log.info({ failed }, 'voices ready'));
+    });
+  }
 
   return app;
 }

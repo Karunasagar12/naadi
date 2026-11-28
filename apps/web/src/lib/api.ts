@@ -4,6 +4,8 @@ export interface ClientConfig {
   stt: boolean;
   translate: boolean;
   tts: boolean;
+  /** The server speaks the coach's fixed lines (GET /api/voice/:lang/:id). */
+  voices?: boolean;
   demoPin: boolean;
 }
 
