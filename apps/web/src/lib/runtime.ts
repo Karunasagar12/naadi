@@ -355,7 +355,7 @@ export class CoachRuntime {
       case 'handover': {
         const summary = buildHandover(this.s, Date.now(), this.records);
         this.patch({ handover: summary });
-        this.sync.push({ kind: 'handover', lines: summary.lines });
+        this.sync.push({ kind: 'handover', lines: summary.lines, ...(summary.family ? { family: summary.family } : {}) });
         break;
       }
     }

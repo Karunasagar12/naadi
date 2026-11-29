@@ -16,7 +16,7 @@ export type IncidentEventBody =
   | { kind: 'translation'; ref: number; en: string }
   | { kind: 'location'; lat: number; lng: number; accuracy: number | null }
   | { kind: 'lang'; lang: Lang }
-  | { kind: 'handover'; lines: string[] }
+  | { kind: 'handover'; lines: string[]; family?: { lang: Lang; lines: string[] } }
   /** The rescue network (server-written only; clients can't post it). */
   | { kind: 'net'; ev: NetEvent }
   | { kind: 'ended' };

@@ -34,7 +34,7 @@ With no keys set, Naadi still works end to end: the coach speaks with the phone 
 | Page | Address | What it is |
 |---|---|---|
 | Coach | `/` | Start an emergency or a practice run |
-| 108 console | `/console` | Live view of sessions with the copilot. The public demo PIN `108108` shows practice sessions only; set a private `CONSOLE_PIN` to see live ones |
+| 108 console | `/console` | Live view of sessions with the copilot. The public demo PIN `108108` shows practice sessions only, view only; set a private `CONSOLE_PIN` to see live sessions and approve the copilot |
 | Live demo | `/demo` | All five sides of one practice rescue on one screen, no PIN; it drives only the run it started |
 | Handover report | `/r/<token>` | Opened from the QR code or share link at the end of a session |
 | Self-test | `/selftest` | 40 spoken phrases in 4 languages streamed through live listening, plus an offline drill |
@@ -53,7 +53,7 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice and listener | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
 | `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
 | `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
-| `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees and acts on practice sessions only |
+| `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |
 | `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
 | `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
 | `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
@@ -64,11 +64,11 @@ API keys stay on the server. The browser streams microphone audio to Naadi's own
 
 ## What happens in a session
 
-1. **Check.** Naadi greets in Hindi and English, or in the language picked on the home screen, and asks: *Tap their shoulders and shout their name. Are they responding?* Then: *Are they breathing normally?* "Not sure" counts as no, as in telephone-CPR guidance. If nobody answers, Naadi asks again and then assumes the worst rather than waiting.
+1. **Check.** Naadi greets in the language picked on the home screen, or on Auto in English with the language list on screen, then switches to the language the family speaks, and asks: *Tap their shoulders and shout their name. Are they responding?* Then: *Are they breathing normally?* "Not sure" counts as no, as in telephone-CPR guidance. If nobody answers, Naadi asks again and then assumes the worst rather than waiting.
 2. **Alert.** When the person is unresponsive and not breathing normally, Naadi tells the rescuer to call 108 now (a button on screen dials it) and shows the session, with the phone's location rounded to about a metre, in Naadi's own 108 console. Naadi does not call or message 108 itself.
 3. **Position.** *Phone on the floor, speaker up. Heel of your hand on the centre of the chest.*
 4. **Push.** The beat starts at 110 per minute and does not stop until a confirmed "they're breathing" or "the ambulance is here". The orb on screen pulses with every beat for noisy rooms and for people who are hard of hearing. Every 18 seconds Naadi encourages, every 2 minutes it suggests switching rescuers, and "my arms hurt" gets *switch now if someone can, otherwise keep going*, and "I'm scared" gets *you're doing the right thing; pushing hard can't make this worse*. Naadi's voice lowers the beat while it talks but never pauses it.
-5. **Handover.** "Ambulance is here" is confirmed, the beat stops, and Naadi reads a short English summary for the paramedic: when the person was found not responding and not breathing normally, when CPR guidance started and how long it ran, how often a rescuer change was prompted, and when normal breathing was reported or the ambulance team took over. These are what the family told Naadi and how long it coached, not a measure of the CPR itself. The same report opens from a QR code drawn on the phone or a share link. If the person stops breathing again, one tap restarts CPR.
+5. **Handover.** "Ambulance is here" is confirmed, the beat stops, and Naadi reads a short English summary for the paramedic, and on screen shows the same summary in Hindi, Tamil or Telugu when the family used one of those: when the person was found not responding and not breathing normally, when CPR guidance started and how long it ran, how often a rescuer change was prompted, and when normal breathing was reported or the ambulance team took over. These are what the family told Naadi and how long it coached, not a measure of the CPR itself. The same report opens from a QR code drawn on the phone or a share link. If the person stops breathing again, one tap restarts CPR.
 
 The language is picked up from what the rescuer says. Answers are understood in eight languages, including mixed speech such as Hinglish and Tanglish.
 

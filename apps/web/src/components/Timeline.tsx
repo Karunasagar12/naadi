@@ -1,4 +1,4 @@
-import { LANG_META, emptyNetwork, reduceNetwork } from '@naadi/core';
+import { HANDOVER_UI, LANG_META, emptyNetwork, reduceNetwork, type Lang } from '@naadi/core';
 import { clock, netWords, phaseWords, recordWords } from '../lib/format';
 import type { ServerEvent } from '../lib/incident';
 
@@ -6,7 +6,9 @@ const HOT = new Set(['cpr_started', 'cpr_resumed', 'unresponsive', 'not_breathin
 const GOOD = new Set(['rosc', 'ambulance_arrived', 'responsive', 'breathing_normal']);
 
 /** The incident as it happened: the family's own words with English under them, and what Naadi did. */
-export function Timeline({ events, showPhases = false }: { events: ServerEvent[]; showPhases?: boolean }) {
+export function Timeline({ events, showPhases = false, lang = null }: { events: ServerEvent[]; showPhases?: boolean; lang?: Lang | null }) {
+  // The family's language above the crew's English, where Naadi has the words for it.
+  const fam = lang ? HANDOVER_UI[lang] : undefined;
   const en = new Map<number, string>();
   for (const e of events) if (e.kind === 'translation') en.set(e.ref, e.en);
   // Network lines need names from earlier events, so fold the network as we go.
@@ -45,7 +47,14 @@ export function Timeline({ events, showPhases = false }: { events: ServerEvent[]
               {e.lang !== 'en' && <div className="en">{en.get(e.n) ?? (e.lang ? 'Translating…' : '')}</div>}
             </div>
           ) : e.kind === 'record' ? (
-            <div className={`ev ${HOT.has(e.record) ? 'hot' : GOOD.has(e.record) ? 'good' : ''}`}>{recordWords(e.record, e.detail)}</div>
+            <div className={`ev ${HOT.has(e.record) ? 'hot' : GOOD.has(e.record) ? 'good' : ''}`}>
+              {fam?.records[e.record] && (
+                <span lang={lang ?? undefined} style={{ display: 'block' }}>
+                  {fam.records[e.record]}
+                </span>
+              )}
+              {recordWords(e.record, e.detail)}
+            </div>
           ) : e.kind === 'phase' ? (
             <div className="ev dim">{phaseWords(e.phase)}</div>
           ) : e.kind === 'net' ? (
@@ -53,6 +62,14 @@ export function Timeline({ events, showPhases = false }: { events: ServerEvent[]
           ) : e.kind === 'handover' ? (
             <div className="hcard">
               <strong>Handover summary</strong>
+              {e.family && (
+                <ul lang={e.family.lang}>
+                  {e.family.lines.map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                </ul>
+              )}
+              {e.family && <span className="eyebrow">In English, for the crew</span>}
               <ul>
                 {e.lines.map((l, i) => (
                   <li key={i}>{l}</li>

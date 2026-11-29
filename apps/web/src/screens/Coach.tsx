@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { LANGS, LANG_META, cprElapsedMs, isLang, stepOf, ui, type Intent, type Lang, type StepName } from '@naadi/core';
+import { HANDOVER_UI, LANGS, LANG_META, cprElapsedMs, isLang, stepOf, ui, type Intent, type Lang, type StepName } from '@naadi/core';
 import { audioEngine } from '../lib/audio';
 import { CoachRuntime, type View } from '../lib/runtime';
 import { navigate } from '../lib/router';
@@ -322,6 +322,17 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
     if (navigator.share) await navigator.share({ title: 'Naadi handover', text, url: inc.reportUrl }).catch(() => undefined);
     else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   };
+  // The family's language beside the crew's English, where Naadi has the words (Hindi, Tamil, Telugu).
+  const fam = h?.family ? HANDOVER_UI[h.family.lang] : undefined;
+  const both = (en: string, key: Exclude<keyof NonNullable<typeof fam>, 'records'>) =>
+    fam ? (
+      <>
+        <span lang={h!.family!.lang}>{fam[key]}</span>
+        <span className="en-under">{en}</span>
+      </>
+    ) : (
+      en
+    );
   return (
     <div className="handover">
       <div>
@@ -331,28 +342,42 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       {h && (
         <div className="stat-row">
           <div className="stat hot">
-            <span className="k">CPR guidance</span>
+            <span className="k">{both('CPR guidance', 'cprGuidance')}</span>
             <span className="v">{mmss(h.cprMs)}</span>
           </div>
           <div className="stat">
-            <span className="k">Start to CPR guidance</span>
+            <span className="k">{both('Start to CPR guidance', 'startToCpr')}</span>
             <span className="v">{h.collapseToCprSec != null ? mmss(h.collapseToCprSec * 1000) : '–'}</span>
           </div>
         </div>
       )}
+      {h?.family && fam && (
+        <div className="card">
+          <ol className="steps-done" lang={h.family.lang}>
+            {h.family.lines.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
+        </div>
+      )}
       <div className="card">
+        {fam && (
+          <span className="eyebrow" style={{ display: 'block', marginBottom: 8 }}>
+            {both('In English, for the crew', 'inEnglish')}
+          </span>
+        )}
         <ol className="steps-done">{h?.lines.map((l, i) => <li key={i}>{l}</li>)}</ol>
       </div>
       {inc && (
         <div className="card qr">
           <QrCode text={inc.reportUrl} label="QR code for the full report" />
           <div>
-            <strong>Full timeline for the crew</strong>
+            <strong>{both('Full timeline for the crew', 'fullTimeline')}</strong>
             <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>
-              Scan to open the report with the family's words and times.
+              {both("Scan to open the report with the family's words and times.", 'scan')}
             </div>
             <a className="open-report" href={inc.reportUrl}>
-              Open it on this phone
+              {both('Open it on this phone', 'openHere')}
             </a>
           </div>
         </div>
@@ -360,10 +385,10 @@ function Handover({ view, runtime, onDone }: { view: View; runtime: CoachRuntime
       <div className="controls two">
         <button className="btn primary" onClick={() => runtime.readHandover()}>
           <SpeakerIcon size={22} />
-          Read aloud
+          <span className="label-stack">{both('Read aloud', 'readAloud')}</span>
         </button>
         <button className="btn" onClick={() => void share()} disabled={!inc}>
-          Share report
+          <span className="label-stack">{both('Share report', 'share')}</span>
         </button>
         <button className="btn wide" onClick={() => runtime.resume()} lang={lang}>
           {ui(lang, 'resumeCpr')}

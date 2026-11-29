@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LANG_META } from '@naadi/core';
+import { HANDOVER_UI, LANG_META } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { clock, mmss, phaseWords } from '../lib/format';
 import { totals, type Detail } from '../lib/incident';
@@ -40,6 +40,19 @@ export default function Report({ token }: { token: string }) {
   }, [token]);
 
   const t = data ? totals(data.events, now) : null;
+  // Labels in the family's language with English under them, where Naadi has the words (Hindi, Tamil, Telugu).
+  const fam = data?.lang ? HANDOVER_UI[data.lang] : undefined;
+  const both = (en: string, key: 'cprGuidance' | 'startToCpr' | 'switchPrompts' | 'timeline' | 'note') =>
+    fam ? (
+      <>
+        <span lang={data!.lang!} style={{ display: 'block' }}>
+          {fam[key]}
+        </span>
+        <span className="en-under">{en}</span>
+      </>
+    ) : (
+      en
+    );
 
   return (
     <div className="paper">
@@ -75,27 +88,27 @@ export default function Report({ token }: { token: string }) {
           <div className="kpis">
             <div className={`kpi ${t.running ? 'hot' : ''}`}>
               <div className="v">{mmss(t.cprMs)}</div>
-              <div className="k">CPR guidance{t.running ? ' · running' : ''}</div>
+              <div className="k">{both(`CPR guidance${t.running ? ' · running' : ''}`, 'cprGuidance')}</div>
             </div>
             <div className="kpi">
               <div className="v">{t.toFirstPushMs != null ? mmss(t.toFirstPushMs) : '–'}</div>
-              <div className="k">Start to CPR guidance</div>
+              <div className="k">{both('Start to CPR guidance', 'startToCpr')}</div>
             </div>
             <div className="kpi">
               <div className="v">{t.switches}</div>
-              <div className="k">Switch prompts</div>
+              <div className="k">{both('Switch prompts', 'switchPrompts')}</div>
             </div>
           </div>
         )}
         {data && (
           <section className="sheet-card">
-            <span className="eyebrow">Timeline</span>
+            <span className="eyebrow">{both('Timeline', 'timeline')}</span>
             <div style={{ height: 12 }} />
-            <Timeline events={data.events} />
+            <Timeline events={data.events} lang={data.lang} />
           </section>
         )}
         <p className="note">
-          Times are from the family's phone, in IST. Naadi guides the rhythm; it cannot measure compression depth. This report is deleted after 24 hours.
+          {both("Times are from the family's phone, in IST. Naadi guides the rhythm; it cannot measure compression depth. This report is deleted after 24 hours.", 'note')}
         </p>
       </div>
     </div>

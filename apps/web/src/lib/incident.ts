@@ -7,7 +7,7 @@ export type ServerEvent = { n: number; at: number; cid: string } & (
   | { kind: 'translation'; ref: number; en: string }
   | { kind: 'location'; lat: number; lng: number; accuracy: number | null }
   | { kind: 'lang'; lang: Lang }
-  | { kind: 'handover'; lines: string[] }
+  | { kind: 'handover'; lines: string[]; family?: { lang: Lang; lines: string[] } }
   | { kind: 'ended' }
   | { kind: 'net'; ev: NetEvent }
 );

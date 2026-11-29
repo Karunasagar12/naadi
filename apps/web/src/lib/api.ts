@@ -25,7 +25,7 @@ export type OutEvent =
   | { kind: 'utterance'; text: string; lang: Lang | null; source: 'button'; intent: Intent | null }
   | { kind: 'location'; lat: number; lng: number; accuracy: number | null }
   | { kind: 'lang'; lang: Lang }
-  | { kind: 'handover'; lines: string[] }
+  | { kind: 'handover'; lines: string[]; family?: { lang: Lang; lines: string[] } }
   | { kind: 'ended' };
 
 type Queued = OutEvent & { cid: string; at: number };

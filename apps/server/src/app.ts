@@ -33,7 +33,11 @@ const ClientEventZ = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('utterance'), text: TextZ, lang: LangZ.nullable(), source: z.literal('button'), intent: z.enum(INTENTS as [string, ...string[]]).nullable().optional() }),
   z.object({ kind: z.literal('location'), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(1e6).nullable() }),
   z.object({ kind: z.literal('lang'), lang: LangZ }),
-  z.object({ kind: z.literal('handover'), lines: z.array(z.string().max(300)).max(30) }),
+  z.object({
+    kind: z.literal('handover'),
+    lines: z.array(z.string().max(300)).max(30),
+    family: z.object({ lang: LangZ, lines: z.array(z.string().max(300)).max(30) }).optional(),
+  }),
   z.object({ kind: z.literal('ended') }),
 ]);
 const ClientItemZ = z.intersection(ClientEventZ, z.object({ cid: z.string().min(1).max(40), at: z.number().int().positive() }));

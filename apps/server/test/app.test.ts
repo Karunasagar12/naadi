@@ -133,6 +133,20 @@ describe('paramedic report', () => {
     expect((await app.inject({ url: '/api/report/wrong' })).statusCode).toBe(404);
   });
 
+  it('keeps the family-language handover beside the English one on the report', async () => {
+    const inc = await create();
+    const family = { lang: 'ta', lines: ['9:30 PM: கைகளால் சிபிஆர் வழிகாட்டல் தொடங்கியது.'] };
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/incidents/${inc.id}/events`,
+      headers: { 'x-incident-token': inc.token },
+      payload: { events: [{ cid: 'h', at: 3, kind: 'handover', lines: ['Hands-only CPR guidance started at 9:30 PM.'], family }] },
+    });
+    expect(res.statusCode).toBe(200);
+    const ev = (await app.inject({ url: `/api/report/${reportTokenOf(inc)}` })).json().events[0];
+    expect(ev.family).toEqual(family);
+  });
+
   it('serves a QR code for the report', async () => {
     const inc = await create();
     const res = await app.inject({ url: `/api/report/${reportTokenOf(inc)}/qr.svg` });
