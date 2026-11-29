@@ -48,12 +48,16 @@ export function Timeline({ events, showPhases = false, lang = null }: { events: 
             </div>
           ) : e.kind === 'record' ? (
             <div className={`ev ${HOT.has(e.record) ? 'hot' : GOOD.has(e.record) ? 'good' : ''}`}>
-              {fam?.records[e.record] && (
-                <span lang={lang ?? undefined} style={{ display: 'block' }}>
-                  {fam.records[e.record]}
+              {fam?.records[e.record] ? (
+                <span>
+                  <span lang={lang ?? undefined} style={{ display: 'block' }}>
+                    {fam.records[e.record]}
+                  </span>
+                  <span className="en-under">{recordWords(e.record, e.detail)}</span>
                 </span>
+              ) : (
+                recordWords(e.record, e.detail)
               )}
-              {recordWords(e.record, e.detail)}
             </div>
           ) : e.kind === 'phase' ? (
             <div className="ev dim">{phaseWords(e.phase)}</div>
@@ -62,14 +66,14 @@ export function Timeline({ events, showPhases = false, lang = null }: { events: 
           ) : e.kind === 'handover' ? (
             <div className="hcard">
               <strong>Handover summary</strong>
-              {e.family && (
+              {fam && e.family && (
                 <ul lang={e.family.lang}>
                   {e.family.lines.map((l, i) => (
                     <li key={i}>{l}</li>
                   ))}
                 </ul>
               )}
-              {e.family && <span className="eyebrow">In English, for the crew</span>}
+              {fam && e.family && <span className="eyebrow">In English, for the crew</span>}
               <ul>
                 {e.lines.map((l, i) => (
                   <li key={i}>{l}</li>
