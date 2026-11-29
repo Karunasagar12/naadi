@@ -9,7 +9,8 @@ import { PulseLine } from '../components/PulseLine';
 import { Caption } from '../components/Caption';
 import { QrCode } from '../components/QrCode';
 
-const STEPS: StepName[] = ['check', 'alert', 'hands', 'push', 'handover'];
+// The call-108 alert is said on the way to the hands step, with its own button above, so it is not a dot.
+const STEPS: StepName[] = ['check', 'hands', 'push', 'handover'];
 const STEP_KEY = { check: 'stepCheck', alert: 'stepAlert', hands: 'stepHands', push: 'stepPush', handover: 'stepHandover' } as const;
 
 export function Coach({ params }: { params: URLSearchParams }) {
@@ -144,7 +145,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
         </div>
         <ol className="steps">
           {STEPS.map((st, i) => {
-            const done = i < stepIdx || (st === 'alert' && view.alertAt != null && stepIdx > 1);
+            const done = i < stepIdx;
             const nowStep = st === step;
             return <li key={st} className={nowStep ? 'now' : done ? 'done' : ''} aria-current={nowStep ? 'step' : undefined} aria-label={t(STEP_KEY[st])} />;
           })}

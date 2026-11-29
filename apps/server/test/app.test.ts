@@ -193,6 +193,23 @@ describe('108 console', () => {
     for (let i = 0; i < 8; i++) last = (await app.inject({ method: 'POST', url: '/api/console/login', payload: { pin: 'x' } })).statusCode;
     expect(last).toBe(429);
   });
+
+  it('rate-limits PIN guesses behind a proxy, even with a made-up X-Forwarded-For each time', async () => {
+    let last = 0;
+    for (let i = 0; i < 20; i++)
+      last = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/console/login',
+          payload: { pin: 'x' },
+          headers: { 'x-forwarded-for': `198.51.100.${i}, 203.0.113.7, 10.0.0.3` },
+        })
+      ).statusCode;
+    expect(last).toBe(429);
+    // Someone else, behind the same proxy, can still try.
+    const other = await app.inject({ method: 'POST', url: '/api/console/login', payload: { pin: 'x' }, headers: { 'x-forwarded-for': '203.0.113.8, 10.0.0.3' } });
+    expect(other.statusCode).toBe(401);
+  });
 });
 
 describe('store', () => {

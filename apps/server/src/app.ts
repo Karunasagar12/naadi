@@ -14,6 +14,7 @@ import {
   RateLimiter,
   SECURITY_HEADERS,
   checkConsoleCookie,
+  clientAddress,
   cookieHeader,
   issueConsoleCookie,
   readCookie,
@@ -101,8 +102,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // Each socket opens a paid speech-to-text stream, so cap how fast one address can open them.
     stt: new RateLimiter(30, 30 / 60),
   };
+  const who = (req: FastifyRequest) => clientAddress(req.headers['x-forwarded-for'], req.socket.remoteAddress);
   const limited = (lim: RateLimiter, req: FastifyRequest, reply: FastifyReply, route: string) => {
-    if (lim.take(`${route}:${req.ip}`)) return false;
+    if (lim.take(`${route}:${who(req)}`)) return false;
     void reply.code(429).send({ error: 'too_many_requests' });
     return true;
   };
@@ -399,7 +401,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // A phone needs one socket (two while it reconnects); more for one incident is abuse.
   const sttOpen = new Map<string, number>();
   const sttAdmit = (inc: Incident, req: FastifyRequest): (() => void) | null => {
-    if (!limits.stt.take(`stt:${req.ip}`) || (sttOpen.get(inc.id) ?? 0) >= 2) return null;
+    if (!limits.stt.take(`stt:${who(req)}`) || (sttOpen.get(inc.id) ?? 0) >= 2) return null;
     sttOpen.set(inc.id, (sttOpen.get(inc.id) ?? 0) + 1);
     let counted = true;
     return () => {
@@ -554,6 +556,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   /** 108, ambulance crew, hospital and responder actions. All simulated; staff sign in with the console PIN. */
   app.post<{ Params: { id: string } }>('/api/staff/incidents/:id/act', async (req, reply) => {
     if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });
+    // Everyone has the public PIN, so with it the console only watches: anyone could otherwise
+    // dispatch or land an ambulance in someone else's practice run. The demo page drives its own run.
+    if (publicPin) return reply.code(403).send({ error: 'view_only' });
     if (limited(limits.events, req, reply, 'act')) return;
     const inc = store.get(req.params.id);
     if (!inc || !consoleCanSee(inc)) return reply.code(404).send({ error: 'not_found' });
@@ -625,7 +630,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { ok: true };
   });
 
-  app.get('/api/console/me', async (req) => ({ ok: isConsole(req) }));
+  app.get('/api/console/me', async (req) => ({ ok: isConsole(req), viewOnly: publicPin }));
 
   app.get('/api/console/incidents', async (req, reply) => {
     if (!isConsole(req)) return reply.code(401).send({ error: 'login_required' });

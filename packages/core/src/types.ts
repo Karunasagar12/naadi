@@ -47,6 +47,8 @@ export type Intent =
   | 'TIRED'
   | 'SCARED'
   | 'AMBULANCE'
+  /** "They're here" with no crew named: only answers the "has the ambulance team taken over?" question. */
+  | 'ARRIVED'
   | 'REPEAT';
 
 export const INTENTS: Intent[] = [
@@ -58,6 +60,7 @@ export const INTENTS: Intent[] = [
   'TIRED',
   'SCARED',
   'AMBULANCE',
+  'ARRIVED',
   'REPEAT',
 ];
 

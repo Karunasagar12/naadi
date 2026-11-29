@@ -13,14 +13,19 @@ import type { Intent, Lang } from './types.js';
  * - BREATHING counts only when it is plain and normal ("breathing normally", "breathing again").
  *   Any negation ("not", "no longer", "hardly", "n't", "stopped") or odd breathing ("funny",
  *   "gasping") means not breathing, as in telephone-CPR guidance.
- * - AMBULANCE means the crew has arrived ("the ambulance is here", "they're here"), never
- *   "call the ambulance", "is the ambulance coming?" or "no ambulance yet".
+ * - AMBULANCE means the crew has arrived and names them ("the ambulance is here", "the doctor
+ *   came"), never "call the ambulance", "is the ambulance here yet?" or "no ambulance yet".
+ *   A bare "they're here" or "aa gaye" (papa, the neighbour...) is ARRIVED, which only answers
+ *   the machine's own "has the ambulance team taken over?" question.
+ * - YES never counts when the sentence is negated: "he isn't responding" is NO.
+ * - A question ("saans le rahe hai kya?", "is he breathing?") decides nothing.
  */
 export const INTENT_ORDER: Intent[] = [
   'NOT_BREATHING',
   'UNSURE',
   'BREATHING',
   'AMBULANCE',
+  'ARRIVED',
   'SCARED',
   'TIRED',
   'REPEAT',
@@ -71,16 +76,16 @@ const EN: Phrases = {
     'crew has arrived',
     'crew arrived',
     'medical team is here',
+    'team is here',
+    'team has arrived',
+    'team arrived',
     'doctor is here',
+    'doctor has come',
     'doctor came',
+    'doctor arrived',
     'doctors are here',
-    'they are here',
-    "they're here",
-    'they have arrived',
-    'they arrived',
-    'they have come',
-    'they came',
   ],
+  ARRIVED: ['they are here', "they're here", 'they have arrived', 'they arrived', 'they have come', 'they came', 'here now'],
   UNSURE: ['not sure', "don't know", 'dont know', 'do not know', 'no idea', "can't tell", 'cannot tell', 'unsure', 'maybe'],
   // Plain "breathing" is decided by englishBreathing() below, which looks for negation first.
   BREATHING: [
@@ -90,7 +95,6 @@ const EN: Phrases = {
     'opened eyes',
     'opened his eyes',
     'opened her eyes',
-    'coughing',
   ],
   SCARED: ['scared', 'afraid', 'frightened', 'terrified', 'panicking', 'panic', 'nervous', 'what if i hurt', 'will i hurt', 'break the ribs', 'break his ribs', 'break her ribs', 'breaking ribs'],
   TIRED: [
@@ -107,8 +111,9 @@ const EN: Phrases = {
     'swap',
   ],
   REPEAT: ['repeat', 'say again', 'say that again', 'again', "didn't hear", 'pardon', 'what did you say'],
-  NO: ['no', 'nope', 'not responding', 'no response', 'unconscious', 'not moving', 'nothing', 'not awake', 'not here', 'not yet', 'not arrived', "haven't arrived", "hasn't arrived", "haven't come", "hasn't come"],
-  YES: ['yes', 'yeah', 'yep', 'yup', 'correct', 'responding', 'he is', 'she is', 'they are', 'awake', 'talking'],
+  // Negated "responding", "awake", "talking" are decided by englishResponsive() below.
+  NO: ['no', 'nope', 'unconscious', 'unresponsive', 'no response', 'not moving', 'nothing', 'passed out', 'fainted', 'collapsed', 'limp', 'cold', 'not here', 'not yet', 'not arrived', "haven't arrived", "hasn't arrived", "haven't come", "hasn't come"],
+  YES: ['yes', 'yeah', 'yep', 'yup', 'correct', 'responding', 'awake', 'talking', 'answering', 'conscious'],
 };
 
 const PHRASES: Record<Lang, Phrases> = {
@@ -140,10 +145,7 @@ const PHRASES: Record<Lang, Phrases> = {
       'एंबुलेंस आई',
       'एंबुलेंस पहुँच',
       'एंबुलेंस पहुंच',
-      'आ गए',
-      'आ गये',
-      'पहुँच गए',
-      'पहुंच गए',
+      'एम्बुलेंस वाले आ गए',
       'डॉक्टर आ गए',
       'ambulance aa gayi',
       'ambulance aa gai',
@@ -151,12 +153,11 @@ const PHRASES: Record<Lang, Phrases> = {
       'ambulance aayi',
       'ambulance aai',
       'ambulance pahunch',
-      'aa gaye',
-      'aagaye',
-      'pahunch gaye',
+      'ambulance wale aa gaye',
       'doctor aa gaye',
       'doctor aagaye',
     ],
+    ARRIVED: ['आ गए', 'आ गये', 'पहुँच गए', 'पहुंच गए', 'aa gaye', 'aagaye', 'pahunch gaye'],
     UNSURE: ['पता नहीं', 'नहीं पता', 'मालूम नहीं', 'शायद', 'समझ नहीं', 'pata nahi', 'pata nahin', 'maloom nahi', 'shayad'],
     BREATHING: [
       'साँस ले रहे',
@@ -200,18 +201,13 @@ const PHRASES: Record<Lang, Phrases> = {
       'ஆம்புலன்ஸ் வந்துவிட்டது',
       'ஆம்புலன்ஸ் வந்தது',
       'ஆம்புலென்ஸ் வந்துடுச்சு',
-      'வந்துட்டாங்க',
-      'வந்துவிட்டார்கள்',
-      'வந்தாச்சு',
       'டாக்டர் வந்துட்டாங்க',
       'ambulance vanduchu',
       'ambulance vandhuduchu',
       'ambulance vandhaachu',
-      'vandhutaanga',
-      'vandhuttanga',
-      'vanthutaanga',
       'doctor vandhaanga',
     ],
+    ARRIVED: ['வந்துட்டாங்க', 'வந்துவிட்டார்கள்', 'வந்தாச்சு', 'vandhutaanga', 'vandhuttanga', 'vanthutaanga'],
     UNSURE: ['தெரியல', 'தெரியலை', 'தெரியவில்லை', 'தெரியாது', 'சொல்ல முடியல', 'theriyala', 'theriyale', 'theriyadhu', 'theriyathu'],
     BREATHING: [
       'மூச்சு விடுறாங்க',
@@ -246,15 +242,11 @@ const PHRASES: Record<Lang, Phrases> = {
       'ఆంబులెన్స్ వచ్చింది',
       'ఆంబులెన్స్ వచ్చేసింది',
       'యాంబులెన్స్ వచ్చింది',
-      'వచ్చేశారు',
-      'వచ్చేసారు',
-      'వచ్చారు',
       'డాక్టర్ వచ్చారు',
       'ambulance vachindi',
       'ambulance vachesindi',
-      'vachesaru',
-      'vacharu',
     ],
+    ARRIVED: ['వచ్చేశారు', 'వచ్చేసారు', 'వచ్చారు', 'vachesaru', 'vacharu'],
     UNSURE: ['తెలియదు', 'తెలీదు', 'తెలియట్లేదు', 'చెప్పలేను', 'teliyadu', 'teliyadhu', 'teledu'],
     BREATHING: [
       'ఊపిరి తీసుకుంటున్నారు',
@@ -282,7 +274,8 @@ const PHRASES: Record<Lang, Phrases> = {
       'usiru illa',
       'usiraadtilla',
     ],
-    AMBULANCE: ['ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂತು', 'ಆಂಬುಲೆನ್ಸ್ ಬಂತು', 'ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಬಂದಿದ್ದಾರೆ', 'ಬಂದ್ರು', 'ಬಂದರು', 'ಡಾಕ್ಟರ್ ಬಂದ', 'ambulance bantu', 'bandiddare', 'bandru'],
+    AMBULANCE: ['ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂತು', 'ಆಂಬುಲೆನ್ಸ್ ಬಂತು', 'ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಡಾಕ್ಟರ್ ಬಂದ', 'ambulance bantu'],
+    ARRIVED: ['ಬಂದಿದ್ದಾರೆ', 'ಬಂದ್ರು', 'ಬಂದರು', 'bandiddare', 'bandru'],
     UNSURE: ['ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಾಗ್ತಿಲ್ಲ', 'ಹೇಳೋಕಾಗಲ್ಲ', 'gottilla', 'gotilla'],
     BREATHING: ['ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ', 'ಉಸಿರಾಡ್ತಿದ್ದಾರೆ', 'ಉಸಿರು ಬರ್ತಿದೆ', 'ಉಸಿರು ಬಂತು', 'ಕಣ್ಣು ತೆರೆದ', 'usiru barthide', 'usiru bantu'],
     SCARED: ['ಭಯ ಆಗ', 'ಭಯವಾಗ', 'ಹೆದರಿಕೆ', 'ಗಾಬರಿ', 'bhaya aagtide', 'hedarike', 'gaabari'],
@@ -302,7 +295,8 @@ const PHRASES: Record<Lang, Phrases> = {
       'shwasam illa',
       'swasikkunnilla',
     ],
-    AMBULANCE: ['ആംബുലൻസ് വന്നു', 'ആംബുലൻസ് എത്തി', 'അവർ എത്തി', 'അവർ വന്നു', 'ഡോക്ടർ വന്നു', 'ambulance vannu', 'ambulance etthi', 'avar etthi'],
+    AMBULANCE: ['ആംബുലൻസ് വന്നു', 'ആംബുലൻസ് എത്തി', 'ഡോക്ടർ വന്നു', 'ambulance vannu', 'ambulance etthi'],
+    ARRIVED: ['അവർ എത്തി', 'അവർ വന്നു', 'avar etthi'],
     UNSURE: ['അറിയില്ല', 'ഉറപ്പില്ല', 'ariyilla', 'urappilla'],
     BREATHING: ['ശ്വസിക്കുന്നുണ്ട്', 'ശ്വാസം ഉണ്ട്', 'ശ്വാസം വന്നു', 'കണ്ണ് തുറന്നു', 'swasikkunnundu', 'swasam undu', 'swasam vannu'],
     SCARED: ['പേടി', 'പേടിയാ', 'ഭയമാ', 'ഭയം', 'pedi', 'pediyaa', 'pediyavunnu'],
@@ -329,13 +323,10 @@ const PHRASES: Record<Lang, Phrases> = {
       'এম্বুলেন্স এসেছে',
       'এম্বুলেন্স এসে গেছে',
       'অ্যাম্বুলেন্সের লোক এসে',
-      'এসে গেছেন',
-      'এসে গেছে',
       'ডাক্তার এসে',
       'ambulance eseche',
-      'ese gechhe',
-      'ese geche',
     ],
+    ARRIVED: ['এসে গেছেন', 'এসে গেছে', 'ese gechhe', 'ese geche'],
     UNSURE: ['জানি না', 'বুঝতে পারছি না', 'বলতে পারছি না', 'নিশ্চিত না', 'jani na', 'bujhte parchi na'],
     BREATHING: ['শ্বাস নিচ্ছে', 'শ্বাস নিচ্ছেন', 'শ্বাস ফিরে', 'চোখ খুলে', 'shash nicche', 'shash fire'],
     SCARED: ['ভয় লাগ', 'ভয় পাচ্ছি', 'ভয় করছে', 'ঘাবড়ে', 'bhoy lagche', 'bhoy pachhi', 'ghabre'],
@@ -362,11 +353,10 @@ const PHRASES: Record<Lang, Phrases> = {
       'ॲम्बुलन्स आली',
       'एम्बुलन्स आली',
       'रुग्णवाहिका आली',
-      'ते आले',
       'डॉक्टर आले',
       'ambulance aali',
-      'te aale',
     ],
+    ARRIVED: ['ते आले', 'te aale'],
     UNSURE: ['माहीत नाही', 'माहित नाही', 'सांगता येत नाही', 'कळत नाही', 'mahit nahi', 'kalat nahi'],
     BREATHING: ['श्वास घेत आहे', 'श्वास घेत आहेत', 'श्वास घेतायत', 'श्वास येतोय', 'श्वास आला', 'डोळे उघडले', 'shwas ghet ahe', 'shwas ala'],
     SCARED: ['भीती', 'घाबर', 'bhiti', 'ghabarlo', 'ghabarle'],
@@ -442,12 +432,18 @@ function fuzzyWordMatch(normText: string, phrase: string): boolean {
  * "ambulance nahi aayi", "வந்துட்டாங்களா?" (have they come?), "थका नहीं" (not tired).
  */
 const CANCEL: Partial<Record<Lang, Partial<Record<Intent, string[]>>>> = {
+  en: {
+    AMBULANCE: ['yet', 'when', 'where', 'whether', 'if', 'soon', 'waiting', 'minutes'],
+  },
   hi: {
     AMBULANCE: ['नहीं', 'नही', 'क्या', 'कब', 'nahi', 'nahin', 'kya', 'kab'],
+    // "saans le rahe hai kya?" asks; "lagta hai saans le rahe" guesses; "ajeeb saans" is not normal.
+    BREATHING: ['क्या', 'kya', 'लगता', 'lagta', 'नहीं', 'नही', 'nahi', 'nahin', 'अजीब', 'ajeeb', 'ajib', 'मुश्किल', 'mushkil', 'खाँस', 'खांस', 'khaans', 'khans'],
     TIRED: ['थका नहीं', 'थकी नहीं', 'थके नहीं', 'नहीं थका', 'नहीं थकी', 'thaka nahi', 'thaki nahi', 'nahi thaka', 'nahi thaki'],
     SCARED: ['डर नहीं', 'नहीं डर', 'dar nahi', 'darr nahi'],
   },
   ta: {
+    BREATHING: ['விடுறாங்களா', 'இல்ல', 'மாதிரி', 'தெரியுது', 'இருமு'],
     AMBULANCE: ['இல்ல', 'வரல', 'வரலை', 'வரவில்லை', 'வந்துட்டாங்களா', 'வந்தாச்சா', 'வந்துடுச்சா', 'வந்துச்சா', 'வந்திருச்சா', 'எப்போ', 'எப்ப', 'illa', 'varala'],
   },
   te: { AMBULANCE: ['లేదు', 'రాలేదు', 'ఎప్పుడు', 'ledu', 'raledu'] },
@@ -471,7 +467,12 @@ const EN_NEGATORS = new Set([
 ]);
 const EN_NEGATION = /\b(not|no|never|nobody|without|hardly|barely|cannot|longer)\b|n't\b/;
 /** Breathing that is not normal is not breathing, for a bystander deciding whether to push. */
-const EN_ABNORMAL = /\b(funny|weird|strange|odd|gasp\w*|noisy|snor\w*|gurgl\w*|irregular\w*|shallow|heavy|heavily|labou?red|struggl\w*|difficult\w*|trouble|hard|slow\w*|little|bit|stopped|stop|stops|weak\w*)\b/;
+const EN_ABNORMAL =
+  /\b(funn\w*|weird\w*|strange\w*|odd\w*|abnormal\w*|unusual\w*|gasp\w*|nois\w*|snor\w*|gurgl\w*|rattl\w*|wheez\w*|chok\w*|cough\w*|irregular\w*|uneven\w*|shallow\w*|heav\w*|labou?r\w*|struggl\w*|difficult\w*|trouble|hard|slow\w*|little|bit|stopped|stop|stops|weak\w*)\b/;
+/** A guess is not an answer: "I think he's breathing" means not sure, so CPR is not skipped. */
+const EN_DOUBT = /\b(think|thinks|maybe|might|perhaps|guess|probably|seems?|looks? like|kind of|kinda|sort of|believe|hope|possibly|unsure)\b/;
+/** Words for "responding" that a negation turns into NO: "he isn't responding", "not awake". */
+const EN_RESPONSIVE = /\b(respond\w*|awake|talk\w*|answer\w*|conscious|mov(e|es|ed|ing)|react\w*|speak\w*|wak\w*)\b/;
 const EN_QUESTION = /^(is|are|was|were|has|have|had|did|does|do|when|where|will|would|should|can|could|why|how|what)\b/;
 
 function negatedBefore(norm: string, phraseNorm: string): boolean {
@@ -484,17 +485,32 @@ function negatedBefore(norm: string, phraseNorm: string): boolean {
 /**
  * English mentions of breathing, decided once with the whole sentence in view:
  * "he's not even breathing", "I don't think he's breathing", "breathing funny" are NOT_BREATHING;
- * "breathing normally", "he's breathing again" are BREATHING; a question decides nothing.
+ * "breathing normally", "he's breathing again" are BREATHING; "I think he's breathing" is UNSURE;
+ * a question decides nothing.
  */
-export function englishBreathing(norm: string): 'BREATHING' | 'NOT_BREATHING' | null {
+export function englishBreathing(norm: string): 'BREATHING' | 'NOT_BREATHING' | 'UNSURE' | null {
   if (!/\bbreath/.test(norm)) return null;
   if (EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return 'NOT_BREATHING';
   if (EN_QUESTION.test(norm)) return null;
+  if (EN_DOUBT.test(norm)) return 'UNSURE';
   if (/\bbreath(ing|es|e)?\b.*\b(normal|normally|properly|fine|okay|ok|again|back|regular|regularly|well|good|on (his|her|their) own)\b/.test(norm)) return 'BREATHING';
   if (/\b(started|starting|start|is|are|he's|she's|they're|still|now)\s+(breathing)\b/.test(norm)) return 'BREATHING';
   if (/\bbreath (is|has) (back|come back|returned)\b/.test(norm)) return 'BREATHING';
   return null;
 }
+
+/** "He isn't responding", "he's not talking", "won't wake up": NO, never the YES inside them. */
+export function englishResponsive(norm: string): 'NO' | null {
+  return EN_RESPONSIVE.test(norm) && EN_NEGATION.test(norm) ? 'NO' : null;
+}
+
+/** Words that name the crew. With one, a bare "they're here" ("ambulance வந்தாச்சு") is an arrival. */
+const CREW = [
+  'ambulance', 'ambulence', 'paramedic', 'paramedics', 'doctor', 'doctors', 'crew', 'medical team',
+  'एम्बुलेंस', 'एंबुलेंस', 'डॉक्टर', 'ஆம்புலன்ஸ்', 'ஆம்புலென்ஸ்', 'டாக்டர்', 'అంబులెన్స్', 'ఆంబులెన్స్', 'యాంబులెన్స్', 'డాక్టర్',
+  'ಆಂಬ್ಯುಲೆನ್ಸ್', 'ಆಂಬುಲೆನ್ಸ್', 'ಡಾಕ್ಟರ್', 'ആംബുലൻസ്', 'ഡോക്ടർ', 'অ্যাম্বুলেন্স', 'এম্বুলেন্স', 'ডাক্তার',
+  'अ‍ॅम्ब्युलन्स', 'ॲम्ब्युलन्स', 'अॅम्ब्युलन्स', 'ॲम्बुलन्स', 'एम्बुलन्स', 'रुग्णवाहिका', 'डॉक्टर',
+];
 
 export interface Match {
   intent: Intent;
@@ -516,12 +532,16 @@ const ROMANISED: Phrases = (() => {
 })();
 
 function cancelled(norm: string, intent: Intent, langs: Lang[]): boolean {
-  for (const l of langs) for (const p of CANCEL[l]?.[intent] ?? []) if (containsPhrase(norm, p)) return true;
+  // A bare "they're here" is held to the same words as "the ambulance is here".
+  const key: Intent = intent === 'ARRIVED' ? 'AMBULANCE' : intent;
+  for (const l of langs) for (const p of CANCEL[l]?.[key] ?? []) if (containsPhrase(norm, p)) return true;
   return false;
 }
 
 /** Intents that can stop the beat or would be wrong to act on when negated or asked about. */
-const GUARDED: Intent[] = ['BREATHING', 'AMBULANCE', 'TIRED', 'SCARED'];
+const GUARDED: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED', 'TIRED', 'SCARED', 'YES'];
+/** Intents that a question can never be: "is the ambulance here yet?", "saans le rahe hai kya?". */
+const NOT_A_QUESTION: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED'];
 
 /**
  * Find the intent in a transcript. Checks the given language and English together, because
@@ -532,34 +552,46 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
   if (!norm) return null;
   const sets: Phrases[] =
     lang && lang !== 'en' ? [PHRASES[lang], EN] : lang === 'en' ? [EN, ROMANISED] : Object.values(PHRASES);
-  const cancelLangs: Lang[] = lang ? [lang, ...(lang === 'en' ? (['hi'] as Lang[]) : [])] : [...(Object.keys(PHRASES) as Lang[])];
+  const cancelLangs: Lang[] = lang
+    ? [...new Set<Lang>([lang, 'en', ...(lang === 'en' ? (['hi'] as Lang[]) : [])])]
+    : [...(Object.keys(PHRASES) as Lang[])];
   const enBreath = englishBreathing(norm);
+  const enResponsive = englishResponsive(norm);
+  // Speech recognition writes a question mark in every script; normalize() drops it, so look first.
+  const asked = /[?？]/.test(text);
   const enQuestion = EN_QUESTION.test(norm);
 
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
+    if (asked && NOT_A_QUESTION.includes(intent)) return false;
     if (cancelled(norm, intent, cancelLangs)) return false;
     if (set === EN || LATIN.test(phrase)) {
+      if (intent === 'YES') return !EN_NEGATION.test(norm);
       if (negatedBefore(norm, normalize(phrase))) return false;
-      if ((intent === 'AMBULANCE' || intent === 'BREATHING') && enQuestion) return false;
+      if (NOT_A_QUESTION.includes(intent) && enQuestion) return false;
       // Breathing words inside an English sentence that says otherwise ("woke up but not breathing").
-      if (intent === 'BREATHING' && enBreath === 'NOT_BREATHING') return false;
+      if (intent === 'BREATHING' && enBreath && enBreath !== 'BREATHING') return false;
     }
     return true;
   };
 
   for (const intent of INTENT_ORDER) {
     if (intent === 'NOT_BREATHING' && enBreath === 'NOT_BREATHING') return { intent, phrase: 'breathing (negated)' };
+    if (intent === 'SCARED' && enResponsive === 'NO') return { intent: 'NO', phrase: 'responding (negated)' };
     for (const set of sets) {
       for (const phrase of set[intent] ?? []) {
-        if (containsPhrase(norm, phrase) && allowed(intent, phrase, set)) return { intent, phrase };
+        if (containsPhrase(norm, phrase) && allowed(intent, phrase, set)) {
+          if (intent === 'ARRIVED' && CREW.some((c) => containsPhrase(norm, c) || norm.includes(normalize(c)))) return { intent: 'AMBULANCE', phrase };
+          return { intent, phrase };
+        }
       }
     }
-    if (intent === 'BREATHING' && enBreath === 'BREATHING' && !cancelled(norm, 'BREATHING', cancelLangs)) return { intent, phrase: 'breathing' };
+    if (intent === 'UNSURE' && enBreath === 'UNSURE') return { intent, phrase: 'breathing (a guess)' };
+    if (intent === 'BREATHING' && enBreath === 'BREATHING' && !asked && !cancelled(norm, 'BREATHING', cancelLangs)) return { intent, phrase: 'breathing' };
   }
   for (const intent of INTENT_ORDER) {
     // A one-letter slip is fine for "tired" or "repeat", never for words that can stop the beat.
-    if (intent === 'AMBULANCE' || intent === 'BREATHING') continue;
+    if (intent === 'AMBULANCE' || intent === 'ARRIVED' || intent === 'BREATHING') continue;
     for (const set of sets) {
       for (const phrase of set[intent] ?? []) {
         if (fuzzyWordMatch(norm, phrase) && allowed(intent, phrase, set)) return { intent, phrase };

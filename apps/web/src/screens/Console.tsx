@@ -1,6 +1,6 @@
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { LANGS, LANG_META, LINE_IDS, networkOf, suggest, type CopilotAction } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { actionWords, ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
@@ -9,17 +9,28 @@ import { navigate } from '../lib/router';
 
 type Auth = 'checking' | 'out' | 'in';
 
+/** Signed in with the public PIN: the console watches practice runs but can't act on them. */
+const ViewOnly = createContext(false);
+
 export default function Console() {
   const [auth, setAuth] = useState<Auth>('checking');
-  useEffect(() => {
+  const [viewOnly, setViewOnly] = useState(false);
+  const check = () =>
     fetch('/api/console/me')
       .then((r) => r.json())
-      .then((d: { ok: boolean }) => setAuth(d.ok ? 'in' : 'out'))
+      .then((d: { ok: boolean; viewOnly?: boolean }) => {
+        setViewOnly(Boolean(d.viewOnly));
+        setAuth(d.ok ? 'in' : 'out');
+      })
       .catch(() => setAuth('out'));
-  }, []);
+  useEffect(() => void check(), []);
   if (auth === 'checking') return null;
-  if (auth === 'out') return <Login onIn={() => setAuth('in')} />;
-  return <Dispatch onOut={() => setAuth('out')} />;
+  if (auth === 'out') return <Login onIn={() => void check()} />;
+  return (
+    <ViewOnly.Provider value={viewOnly}>
+      <Dispatch onOut={() => setAuth('out')} />
+    </ViewOnly.Provider>
+  );
 }
 
 export function Login({ onIn }: { onIn: () => void }) {
@@ -354,6 +365,9 @@ const ACTIONS: CopilotAction[] = ['dispatch_ambulance', 'alert_responders', 'pre
 export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; send?: (action: string) => Promise<Response> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The demo page acts on its own run with its own token; the public console only watches.
+  const viewOnly = useContext(ViewOnly);
+  const canAct = Boolean(send) || !viewOnly;
   const net = networkOf(detail.events.flatMap((e) => (e.kind === 'net' ? [{ at: e.at, ev: e.ev }] : [])));
   const tips = suggest({ cprStarted: sum.cprStartedAt != null, located: sum.location != null, ended: sum.ended }, net);
   const done = (a: CopilotAction) => net.approved.includes(a);
@@ -376,6 +390,7 @@ export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; s
   return (
     <div className="copilot" aria-label="Copilot">
       <div className="eyebrow">Copilot{sum.mode === 'practice' ? ' · simulated network' : ' · suggestions only'}</div>
+      {!canAct && sum.mode === 'practice' && <small className="silent">View only with the public PIN. The /demo page runs the whole rescue.</small>}
       {!sum.ended &&
         ACTIONS.filter((a) => !done(a)).map((a) => {
           const tip = tips.find((t) => t.action === a);
@@ -386,7 +401,7 @@ export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; s
                 {tip && <small>{tip.why}</small>}
               </div>
               {/* Responders, ambulance and hospital are simulated, so they only answer practice sessions. */}
-              {sum.mode === 'practice' && (
+              {sum.mode === 'practice' && canAct && (
                 <button className={`chip ${tip ? 'call' : ''}`} disabled={busy != null} onClick={() => void act(a)}>
                   {busy === a ? '…' : 'Approve'}
                 </button>
@@ -409,7 +424,7 @@ export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; s
               <b>
                 {net.ambulance.unit ?? '108'} · {net.ambulance.status === 'arrived' ? 'on scene' : `${net.ambulance.etaMin ?? '?'} min`}
               </b>
-              {net.ambulance.status === 'dispatched' && !sum.ended && (
+              {net.ambulance.status === 'dispatched' && !sum.ended && canAct && (
                 <button className="chip" disabled={busy != null} onClick={() => void act('ambulance_arrived')}>
                   Mark arrived
                 </button>

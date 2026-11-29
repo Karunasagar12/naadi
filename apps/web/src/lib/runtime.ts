@@ -57,6 +57,7 @@ const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   TIRED: 'tired',
   SCARED: 'scared',
   AMBULANCE: 'ambulance',
+  ARRIVED: 'ambulance',
   REPEAT: 'repeat',
 };
 

@@ -49,6 +49,33 @@ export function cookieHeader(name: string, value: string, opts: { maxAgeSec: num
   ].join('; ');
 }
 
+/** Private, loopback, link-local and carrier-grade NAT addresses: the host's own proxies, never a phone. */
+function internalAddress(ip: string): boolean {
+  const v4 = ip.replace(/^::ffff:/i, '');
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(v4);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  const v6 = ip.toLowerCase();
+  return v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
+}
+
+/**
+ * The address to rate-limit by. Each proxy appends the address it heard from to
+ * X-Forwarded-For, so the right-most outside address is the one the host's edge saw; anything
+ * to its left was sent by the caller and can be anything. Trusting the left-most entry (what
+ * Fastify's trustProxy: true does) let every request choose its own address.
+ */
+export function clientAddress(forwardedFor: string | string[] | undefined, socketAddress: string | undefined): string {
+  const chain = (Array.isArray(forwardedFor) ? forwardedFor.join(',') : (forwardedFor ?? ''))
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (let i = chain.length - 1; i >= 0; i--) if (!internalAddress(chain[i]!)) return chain[i]!;
+  return chain[0] ?? socketAddress ?? 'unknown';
+}
+
 /** A small token bucket per key (IP + route). Enough to stop a script hammering the API. */
 export class RateLimiter {
   private buckets = new Map<string, { tokens: number; ts: number }>();

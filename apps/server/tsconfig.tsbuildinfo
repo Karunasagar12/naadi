@@ -1,0 +1,1 @@
+{"root":["./src/app.ts","./src/config.ts","./src/sarvam.ts","./src/scribe.ts","./src/security.ts","./src/server.ts","./src/sim.ts","./src/store.ts","./src/voices.ts","./test/app.test.ts","./test/eleven.test.ts","./test/network.test.ts","./test/scribe-repeat.test.ts","./test/scribe.test.ts","./test/stt.test.ts","./test/voices.test.ts"],"version":"5.9.3"}

@@ -82,6 +82,10 @@ describe('rescue network', () => {
       const list = (await pub.inject({ url: '/api/console/incidents', headers: { cookie } })).json() as { incidents: Array<{ id: string }> };
       expect(list.incidents.map((i) => i.id)).toEqual([prac.id]);
       expect((await pub.inject({ url: `/api/console/incidents/${live.id}`, headers: { cookie } })).statusCode).toBe(404);
+      // The public PIN only watches: it can't dispatch or land an ambulance in anyone's practice run.
+      expect((await pub.inject({ url: '/api/console/me', headers: { cookie } })).json()).toEqual({ ok: true, viewOnly: true });
+      const tamper = await pub.inject({ method: 'POST', url: `/api/staff/incidents/${prac.id}/act`, headers: { cookie }, payload: { action: 'ambulance_arrived' } });
+      expect(tamper.statusCode).toBe(403);
     } finally {
       await pub.close();
       rmSync(d2, { recursive: true, force: true });

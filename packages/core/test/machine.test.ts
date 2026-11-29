@@ -277,7 +277,7 @@ describe('beat stop invariant (randomised)', () => {
             (before.phase === 'CONFIRM_BREATHING' || before.phase === 'CONFIRM_AMBULANCE') &&
             ((ev.intent === 'YES' && ev.source === 'button') ||
               (before.phase === 'CONFIRM_BREATHING' && ev.intent === 'BREATHING') ||
-              (before.phase === 'CONFIRM_AMBULANCE' && ev.intent === 'AMBULANCE'));
+              (before.phase === 'CONFIRM_AMBULANCE' && (ev.intent === 'AMBULANCE' || ev.intent === 'ARRIVED')));
           expect(confirmedYes, `run ${run_} step ${i}: ${before.phase} + ${JSON.stringify(ev)}`).toBe(true);
         }
         // The beat flag and beat effects never disagree.

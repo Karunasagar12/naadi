@@ -21,7 +21,8 @@ describe('confirm lines ask for words the coach understands', () => {
     expect(LINES[lang].CONFIRM_BREATHING).toContain(b);
     expect(LINES[lang].CONFIRM_AMBULANCE).toContain(a);
     expect(matchIntent(b, lang)?.intent).toBe('BREATHING');
-    expect(matchIntent(a, lang)?.intent).toBe('AMBULANCE');
+    // A bare "they're here" answers the confirm question (the machine accepts ARRIVED there) but can't raise it.
+    expect(matchIntent(a, lang)?.intent).toBe('ARRIVED');
   });
 
   it.each(LANGS)('%s lines never claim help was sent', (lang) => {
