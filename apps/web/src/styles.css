@@ -159,13 +159,13 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 
 /* ---------- coach ---------- */
 .coach {
-  position: relative; height: 100%; display: grid; grid-template-rows: auto 1fr auto; max-width: 620px; margin: 0 auto;
+  position: relative; height: 100%; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); max-width: 620px; margin: 0 auto;
   padding: calc(12px + var(--safe-t)) 16px calc(14px + var(--safe-b)); overflow: hidden;
 }
 .beat-glow { position: fixed; inset: 0; pointer-events: none; z-index: 0; background: radial-gradient(70% 45% at 50% 42%, rgba(255, 91, 48, 0.22), transparent 70%); opacity: var(--flash, 0); }
 .coach > *:not(.beat-glow):not(.sheet-backdrop) { position: relative; z-index: 1; }
 .coach-top { display: grid; gap: 12px; }
-.coach-top .bar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.coach-top .bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .coach-top .where { display: grid; justify-items: center; gap: 1px; line-height: 1.15; }
 .coach-top .where b { font-family: var(--display); font-stretch: 90%; font-weight: 700; font-size: 18px; }
 .coach-top .where b:not(:lang(en)) { font-family: var(--font); }
@@ -177,12 +177,14 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .steps li.now { background: var(--pulse); box-shadow: 0 0 14px var(--pulse); }
 .status-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; min-height: 0; }
 .status-row:empty { display: none; }
+.status-row .chip { max-width: 100%; text-align: center; white-space: normal; }
 
-.stage { display: grid; grid-template-rows: 1fr auto auto; align-items: center; justify-items: center; gap: 6px; min-height: 0; padding: 4px 0 6px; }
+.stage { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; align-items: center; justify-items: center; gap: 6px; min-height: 0; padding: 4px 0 6px; }
 .stage .trace { width: calc(100% + 32px); margin: 0 -16px; height: clamp(54px, 9vh, 84px); }
 
 /* The dial: the beat target. A disc that thumps on the click, ripples that fly outward, and an arc that fills over each 2-minute shift. */
-.dial { position: relative; width: min(76vw, 40vh, 330px); aspect-ratio: 1; display: grid; place-items: center; }
+/* Height-led so the dial shrinks to the room left above the caption and buttons on short screens. */
+.dial { position: relative; height: min(100%, 76vw, 40vh, 330px); width: auto; max-width: 100%; aspect-ratio: 1; display: grid; place-items: center; container-type: inline-size; }
 .dial svg.arc { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
 .dial .track { fill: none; stroke: var(--line-2); stroke-width: 1.5; }
 .dial .ticks { fill: none; stroke: var(--ink-3); stroke-width: 4; stroke-dasharray: 0.3 2.2; opacity: 0.45; }
@@ -194,7 +196,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
   color: var(--pulse-ink); transform: scale(var(--core, 1));
   box-shadow: 0 0 0 10px rgba(255, 91, 48, calc(var(--glow, 0.3) * 0.25)), 0 30px 90px -20px rgba(255, 91, 48, calc(0.3 + var(--glow, 0.3) * 0.6)), inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
-.dial .disc .t { font-family: var(--display); font-weight: 800; font-stretch: 75%; font-size: clamp(64px, 19vw, 92px); line-height: 0.85; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.dial .disc .t { font-family: var(--display); font-weight: 800; font-stretch: 75%; font-size: min(clamp(64px, 19vw, 92px), 27cqi); line-height: 0.85; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .dial .disc .l { font-size: 15px; font-weight: 700; margin-top: 8px; opacity: 0.8; max-width: 80%; margin-inline: auto; line-height: 1.15; }
 .dial.calm .disc, .dial.listen .disc { background: radial-gradient(120% 120% at 50% 0%, #2a2724, var(--s2) 55%, var(--s1)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2), 0 30px 80px -30px #000; }
 .dial.ok .disc { background: radial-gradient(120% 120% at 50% 0%, #8ff0c4, var(--ok) 50%, #1fae70); color: #03170e; box-shadow: 0 30px 90px -25px rgba(61, 220, 151, 0.6); }
@@ -226,18 +228,19 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .caption p b { color: var(--ink); font-weight: 600; transition: color 0.12s; }
 .caption.long p { font-size: clamp(18px, 4.8vw, 23px); line-height: 1.25; }
 .caption.xlong p { font-size: clamp(16px, 4.3vw, 20px); line-height: 1.24; }
-.stage:has(.caption.long) .dial { width: min(66vw, 34vh, 300px); }
-.stage:has(.caption.xlong) .dial { width: min(58vw, 30vh, 270px); }
-.stage:has(.caption.long) .dial .disc .t { font-size: clamp(56px, 16vw, 82px); }
-.stage:has(.caption.xlong) .dial .disc .t { font-size: clamp(50px, 14vw, 72px); }
+.stage:has(.caption.long) .dial { height: min(100%, 66vw, 34vh, 300px); }
+.stage:has(.caption.xlong) .dial { height: min(100%, 58vw, 30vh, 270px); }
+.stage:has(.caption.long) .dial .disc .t { font-size: min(clamp(56px, 16vw, 82px), 27cqi); }
+.stage:has(.caption.xlong) .dial .disc .t { font-size: min(clamp(50px, 14vw, 72px), 27cqi); }
 .heard { margin-top: 8px; color: var(--ink-3); font-size: 16px; min-height: 1.4em; text-align: center; }
 .heard q { color: var(--ink-2); quotes: '“' '”'; }
 .heard.matched q { color: var(--ok); }
 
 .controls { display: grid; gap: 8px; }
-.controls.two { grid-template-columns: 1fr 1fr; }
-.controls.three { grid-template-columns: 1fr 1fr 1fr; }
-.controls.three .btn { font-size: 17px; padding: 10px 8px; }
+.controls.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.controls.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.controls .btn { min-width: 0; overflow-wrap: anywhere; }
+.controls.three .btn { font-size: clamp(13px, 3.6vw, 17px); padding: 10px 6px; }
 .controls .wide { grid-column: 1 / -1; }
 
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(5, 4, 3, 0.72); backdrop-filter: blur(8px); display: grid; align-items: end; z-index: 20; }
@@ -260,19 +263,20 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
 .handover h2 { margin: 2px 0 0; font-size: 30px; line-height: 1.08; font-family: var(--display); font-weight: 800; font-stretch: 85%; letter-spacing: -0.02em; }
 .handover h2:not(:lang(en)) { font-family: var(--font); font-weight: 700; font-size: 26px; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px; }
-.stat-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
-.stat { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; display: grid; gap: 6px; align-content: end; }
+.handover > * { min-width: 0; }
+.stat-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+.stat { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; display: grid; gap: 6px; align-content: end; min-width: 0; overflow-wrap: anywhere; }
 .stat.hot { background: var(--pulse); color: var(--pulse-ink); border-color: transparent; }
 .stat .v { font-family: var(--display); font-weight: 800; font-stretch: 75%; font-size: 56px; line-height: 0.85; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .stat .k { font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.7; }
 .stat:not(.hot) .v { font-size: 40px; }
 .steps-done { list-style: none; margin: 0; padding: 4px 0; display: grid; }
-.steps-done li { position: relative; padding: 0 0 14px 26px; font-size: 17px; line-height: 1.35; }
+.steps-done li { position: relative; padding: 0 0 14px 26px; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
 .steps-done li:last-child { padding-bottom: 0; }
 .steps-done li::before { content: ''; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--pulse); box-shadow: 0 0 0 4px var(--pulse-soft); }
 .steps-done li::after { content: ''; position: absolute; left: 4.5px; top: 21px; bottom: 2px; width: 1px; background: var(--line-2); }
 .steps-done li:last-child::after { display: none; }
-.qr { display: grid; grid-template-columns: 104px 1fr; gap: 16px; align-items: center; }
+.qr { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: center; overflow-wrap: anywhere; }
 .qr img, .qr .qr-img { width: 104px; height: 104px; background: #fff; border-radius: 14px; padding: 6px; }
 .qr .qr-img svg { display: block; width: 100%; height: 100%; }
 .qr strong { display: block; font-size: 18px; line-height: 1.2; }
@@ -404,7 +408,7 @@ button.chip:hover, a.chip:hover { border-color: var(--line-2); color: var(--ink)
   .console .detail { overflow: visible; }
 }
 @media (max-height: 700px) {
-  .dial { width: min(70vw, 36vh, 280px); }
+  .dial { height: min(100%, 70vw, 36vh, 280px); }
   .btn { min-height: 64px; }
   .hero h1 { font-size: clamp(64px, 20vw, 100px); }
 }

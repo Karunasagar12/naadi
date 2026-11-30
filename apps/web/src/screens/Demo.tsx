@@ -122,6 +122,10 @@ function Stage() {
   };
 
   const events = detail && sum && detail.id === sum.id ? detail.events : [];
+  const deskScroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    deskScroller.current?.scrollTo({ top: deskScroller.current.scrollHeight, behavior: 'smooth' });
+  }, [events.length]);
   const net = networkOf(events.flatMap((e) => (e.kind === 'net' ? [{ at: e.at, ev: e.ev }] : [])));
   const t = totals(events, now);
 
@@ -179,7 +183,7 @@ function Stage() {
           {sum && detail && detail.id === sum.id ? (
             <>
               <Copilot sum={sum} detail={detail} send={send} />
-              <div className="transcript">
+              <div className="transcript" ref={deskScroller}>
                 <Timeline events={events} />
               </div>
             </>
