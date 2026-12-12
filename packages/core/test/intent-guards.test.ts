@@ -324,3 +324,214 @@ describe('1b. only the sentence holding the "yes" is judged', () => {
     expect(heard('haan, jawab de rahe hain. ab kya karun?', 'hi')).toBe('YES');
   });
 });
+
+/** Codex review of PR #19: four P1 findings. */
+describe('R1. in RECOVERY a negated breathing word with particles in between still restarts CPR', () => {
+  const stopped: Array<[Lang, string]> = [
+    ['hi', 'saans ab nahi chal rahi'],
+    ['hi', 'saans abhi bhi nahi chal rahi hai'],
+    ['hi', 'साँस अब नहीं चल रही'],
+    ['hi', 'सांस अभी नहीं चल रही है'],
+    ['hi', 'saans band ho gayi'],
+    ['ta', 'moochu ippo illa'],
+    ['ta', 'மூச்சு இப்போ இல்ல'],
+    ['te', 'oopiri ippudu ledu'],
+    ['te', 'ఊపిరి ఇప్పుడు లేదు'],
+    ['en', 'he is still not breathing'],
+    ['en', 'he stopped breathing'],
+    ['en', 'not breathing'],
+  ];
+  it.each(stopped)('%s: "%s" is NOT_BREATHING and restarts CPR from RECOVERY', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('POSITION');
+  });
+  it('a plain "no" still leaves RECOVERY alone', () => {
+    for (const [lang, text] of [['en', 'no'], ['hi', 'nahi'], ['ta', 'illa'], ['te', 'ledu']] as Array<[Lang, string]>) {
+      expect(say(recovery(lang), text, lang, 70000).phase, text).toBe('RECOVERY');
+    }
+  });
+  it('a negation in another clause is not "not breathing"', () => {
+    for (const [lang, text] of [
+      ['hi', 'saans le rahe hain, ambulance nahi aayi'],
+      ['hi', 'saans le rahe hain, ab ambulance nahi chahiye'],
+    ] as Array<[Lang, string]>) {
+      expect(heard(text, lang), text).not.toBe('NOT_BREATHING');
+      expect(say(recovery(lang), text, lang, 70000).phase, text).toBe('RECOVERY');
+    }
+  });
+});
+
+describe('R2. weak words must belong to the breathing clause', () => {
+  const fine: Array<[Lang, string]> = [
+    ['hi', 'saans le rahe hain, mujhe thoda paani chahiye'],
+    ['hi', 'saans le rahe hain aur mujhe thoda paani chahiye'],
+    ['hi', 'सांस ले रहे हैं, मुझे थोड़ा पानी चाहिए'],
+    ['hi', 'saans le rahe hain, ab main thoda rest kar lu'],
+    ['hi', 'breathing ho rahi hai, mujhe thoda paani chahiye'],
+    ['ta', 'மூச்சு விடுறாங்க, எனக்கு கொஞ்சம் தண்ணி வேணும்'],
+    ['ta', 'breathing irukku, enakku konjam thanni venum'],
+    ['te', 'ఊపిరి తీసుకుంటున్నారు, నాకు కొంచెం నీళ్లు కావాలి'],
+    ['te', 'breathing undi, naaku koncham neellu kavali'],
+  ];
+  it.each(fine)('%s: "%s" is BREATHING', (lang, text) => {
+    expect(heard(text, lang)).toBe('BREATHING');
+  });
+  const weak: Array<[Lang, string]> = [
+    ['hi', 'saans le rahe hain thoda thoda'],
+    ['hi', 'thodi saans le rahe hain'],
+    ['hi', 'saans halki chal rahi hai'],
+    ['hi', 'breathing thodi ho rahi hai'],
+    ['ta', 'breathing konjam irukku'],
+    ['te', 'breathing koncham undi'],
+  ];
+  it.each(weak)('%s: "%s" is still not BREATHING', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('BREATHING');
+  });
+});
+
+describe('R3. questions and tag questions without "?" are never BREATHING or an arrival', () => {
+  const asks: Array<[Lang, string, Intent[]]> = [
+    ['ta', 'மூச்சு விடுறாங்கல்ல', ['BREATHING']],
+    ['ta', 'moochu vidraanga thaane', ['BREATHING']],
+    ['te', 'ఊపిరి తీసుకుంటున్నారు కదా', ['BREATHING']],
+    ['hi', 'saans le rahe hain na', ['BREATHING']],
+    ['hi', 'ambulance aa gayi na', ['AMBULANCE', 'ARRIVED']],
+    ['hi', 'एम्बुलेंस आ गई ना', ['AMBULANCE', 'ARRIVED']],
+    ['ta', 'ambulance vandhuchu thaane', ['AMBULANCE', 'ARRIVED']],
+    ['ta', 'ஆம்புலன்ஸ் வந்துடுச்சு தானே', ['AMBULANCE', 'ARRIVED']],
+    ['ta', 'ஆம்புலன்ஸ் வந்துடுச்சுல்ல', ['AMBULANCE', 'ARRIVED']],
+    ['te', 'ambulance vachindi kada', ['AMBULANCE', 'ARRIVED']],
+    ['te', 'అంబులెన్స్ వచ్చింది కదా', ['AMBULANCE', 'ARRIVED']],
+    ['te', 'అంబులెన్స్ వచ్చిందా', ['AMBULANCE', 'ARRIVED']],
+  ];
+  it.each(asks)('%s: "%s" decides nothing, said twice from CPR', (lang, text, bad) => {
+    expect(bad).not.toContain(heard(text, lang));
+    let s = cpr(lang);
+    for (let i = 0; i < 3; i++) s = say(s, text, lang, 60000 + i * 3000);
+    expect(['RECOVERY', 'HANDOVER']).not.toContain(s.phase);
+    expect(s.beatOn).toBe(true);
+  });
+  it('a kinship word ending in the vowel sign is not a question', () => {
+    expect(heard('அப்பா மூச்சு விடுறாங்க', 'ta')).toBe('BREATHING');
+    expect(heard('மூச்சு விடுறாங்க அப்பா', 'ta')).toBe('BREATHING');
+    expect(heard('அப்பா பதில் சொல்றாங்க', 'ta')).toBe('YES');
+    expect(heard('అమ్మా అవును', 'te')).toBe('YES');
+  });
+});
+
+describe('R4. the crew word must be the subject of the arrival verb', () => {
+  const sons: Array<[Lang, string]> = [
+    ['te', 'డాక్టర్ కొడుకు వచ్చారు'],
+    ['ta', 'டாக்டர் மகன் வந்துட்டாங்க'],
+    ['ta', 'doctor kodukku vandhutaanga'],
+    ['hi', 'doctor ka beta aa gaye'],
+    ['hi', 'डॉक्टर का बेटा आ गए'],
+    ['hi', 'doctor ki beti aa gaye'],
+    ['en', 'the doctor son they are here'],
+    ['hi', 'ambulance papa aa gaye'],
+  ];
+  it.each(sons)('%s: "%s" is not an arrival of the crew', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('AMBULANCE');
+    let s = cpr(lang);
+    s = step(s, { type: 'INTENT', intent: 'AMBULANCE', source: 'voice', now: 60000 }).state;
+    for (let i = 0; i < 2; i++) s = say(s, text, lang, 62000 + i * 2000);
+    expect(s.phase).not.toBe('HANDOVER');
+    expect(s.beatOn).toBe(true);
+  });
+  it('the genuine forms still confirm', () => {
+    for (const [lang, text] of [['hi', 'ambulance wale aa gaye'], ['hi', 'crew aa gaye'], ['te', 'డాక్టర్ వచ్చారు'], ['en', 'paramedics they have arrived']] as Array<[Lang, string]>) {
+      expect(heard(text, lang), text).toBe('AMBULANCE');
+    }
+  });
+});
+
+/** Second review of PR #19 (pr-review-toolkit): blockers 5 and 6, and the non-blocking items. */
+describe('R5. new Hindi breathing forms never turn abnormal breathing into BREATHING', () => {
+  const abnormal = [
+    'ulti saans chal rahi hai',
+    'उल्टी साँस चल रही है',
+    'ukhdi saans chal rahi hai',
+    'atak atak ke saans le raha hai',
+    'ghar ghar karke saans le raha hai',
+    'ghurghur saans le raha hai',
+    'kharate le raha hai, saans chal rahi hai',
+    'bahut tez saans le raha hai',
+    'tez tez saans chal rahi hai',
+    'jhatke se saans le raha hai',
+    'muh khol ke saans le raha hai',
+    'machine se saans chal rahi hai',
+    'lambi lambi saans le raha hai',
+    'zor zor se saans le raha hai',
+    'haanf raha hai, saans le raha hai',
+    'ulti saans le rahe hain',
+    'tez saans le rahe hain',
+  ];
+  it.each(abnormal)('"%s" is NOT_BREATHING, never BREATHING', (text) => {
+    expect(heard(text, 'hi')).toBe('NOT_BREATHING');
+    expect(heard(text, null)).not.toBe('BREATHING');
+  });
+  it('"haan ulti saans chal rahi hai" at CONFIRM_BREATHING does not reach RECOVERY', () => {
+    let s = cpr('hi');
+    s = step(s, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 60000 }).state;
+    expect(s.phase).toBe('CONFIRM_BREATHING');
+    for (let i = 0; i < 2; i++) s = say(s, 'haan ulti saans chal rahi hai', 'hi', 62000 + i * 2000);
+    expect(s.phase).not.toBe('RECOVERY');
+    expect(s.beatOn).toBe(true);
+  });
+});
+
+describe('R6. a breath noun plus a negation in the same clause is NOT_BREATHING', () => {
+  const stopped: Array<[Lang, string]> = [
+    ['ta', 'மூச்சு வரல'],
+    ['ta', 'மூச்சே இல்ல'],
+    ['ta', 'மூச்சு இல்ல'],
+    ['te', 'ఊపిరి ఆడట్లేదు'],
+    ['te', 'ఊపిరి రావట్లేదు'],
+    ['te', 'ఊపిరి రావడం లేదు'],
+    ['te', 'ఊపిరి తీసుకోవట్లేదు'],
+    ['te', 'ఊపిరి లేదు'],
+    ['hi', 'saans nahi le rahe'],
+    ['hi', 'साँस नहीं ले रहे'],
+    ['hi', 'saans ruk gayi'],
+    ['ta', 'moochu illa'],
+    ['te', 'oopiri ledu'],
+    ['hi', 'breathing nahi'],
+    ['ta', 'breathing illa'],
+    ['te', 'breathing ledu'],
+    ['en', 'he stopped breathing'],
+    ['en', 'gasping'],
+    ['en', 'no, he stopped'],
+  ];
+  it.each(stopped)('%s: "%s" is NOT_BREATHING and restarts CPR from RECOVERY', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('POSITION');
+  });
+  it('"the ambulance stopped outside, they are here" is not "not breathing"', () => {
+    expect(heard('the ambulance stopped outside, the crew is here', 'en')).toBe('AMBULANCE');
+  });
+});
+
+describe('R7. non-blocking review items', () => {
+  it('"no problem" (పర్వాలేదు contains లేదు) is not a negation of breathing', () => {
+    expect(heard('ఊపిరి తీసుకుంటున్నారు, పర్వాలేదు', 'te')).toBe('BREATHING');
+  });
+  it('a question ending is judged on the last word only', () => {
+    expect(heard('ஆமா நல்லா பேசுறாங்க', 'ta')).toBe('YES');
+    expect(heard('ஆமாம் சரியா பேசுறாங்க', 'ta')).toBe('YES');
+    expect(heard('అవును బాగా మాట్లాడుతున్నారు', 'te')).toBe('YES');
+    expect(heard('பேசுறாங்களா', 'ta')).not.toBe('YES');
+  });
+  it('the Tamil tag "தானே" (with the Tamil vowel sign) is a question word', () => {
+    expect(heard('ஆமா தானே', 'ta')).not.toBe('YES');
+  });
+});
+
+describe('R8. a negation far from the breath noun, in another part of the sentence, is not "not breathing"', () => {
+  it('"saans le rahe hain ambulance nahi aayi" is not NOT_BREATHING and does not restart CPR', () => {
+    expect(heard('saans le rahe hain ambulance nahi aayi', 'hi')).not.toBe('NOT_BREATHING');
+    expect(say(recovery('hi'), 'saans le rahe hain ambulance nahi aayi', 'hi', 70000).phase).toBe('RECOVERY');
+  });
+  it('a loanword in native script with a negation next to it is NOT_BREATHING', () => {
+    expect(heard('ब्रीदिंग नहीं हो रही', 'hi')).toBe('NOT_BREATHING');
+  });
+});

@@ -133,6 +133,8 @@ const PHRASES: Record<Lang, Phrases> = {
       'saans nahin',
       'saans ruk',
       'saans band',
+      'haanf',
+      'hanf',
     ],
     AMBULANCE: [
       'एम्बुलेंस आ गई',
@@ -594,6 +596,8 @@ interface Loanwords {
   weak: string[];
   /** "I think / it seems": a guess, never a confirmation. */
   doubt: string[];
+  /** Words that describe abnormal breathing (noisy, intermittent, reversed, gasping, machine). Anywhere in the sentence they make it NOT_BREATHING. */
+  abnormal: string[];
 }
 
 const LOANWORDS: Record<LoanLang, Loanwords> = {
@@ -609,9 +613,14 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     ],
     breathes: ['ho rahi', 'chal rahi', 'chal raha', 'aa gayi', 'aa gai', 'le rahe', 'le raha', 'le rahi', 'shuru ho gayi', 'हो रही', 'चल रही', 'चल रहा', 'आ गई', 'आ गयी', 'ले रहे', 'ले रहा', 'ले रही', 'शुरू हो गई'],
     negation: ['nahi', 'nahin', 'band', 'ruk', 'नहीं', 'नही', 'बंद', 'रुक'],
-    weak: ['thoda', 'thodi', 'thodaa', 'halki', 'halka', 'dheere', 'dhire', 'kam', 'थोड़ा', 'थोड़ी', 'हल्की', 'हल्का', 'धीरे', 'कम',
-      // intermittent, noisy or hiccup-like breathing is not normal breathing
-      'kabhi kabhi', 'kabhi', 'awaaz', 'awaz', 'hichki', 'कभी कभी', 'कभी', 'आवाज', 'हिचकी'],
+    weak: ['thoda', 'thodi', 'thodaa', 'halki', 'halka', 'dheere', 'dhire', 'kam', 'थोड़ा', 'थोड़ी', 'हल्की', 'हल्का', 'धीरे', 'कम'],
+    abnormal: [
+      // intermittent, noisy, reversed, forced or hiccup-like breathing is not normal breathing
+      'kabhi kabhi', 'kabhi', 'awaaz', 'awaz', 'hichki', 'कभी कभी', 'कभी', 'आवाज', 'हिचकी',
+      'ulti', 'उल्टी', 'ukhdi', 'ukhadi', 'उखड़ी', 'उखड़', 'atak', 'अटक', 'ghar ghar', 'घर घर', 'ghurghur', 'घुरघुर',
+      'kharate', 'kharrate', 'खर्राटे', 'खर्राटा', 'tez', 'तेज', 'tez tez', 'jhatke', 'jhatka', 'झटके', 'झटका', 'lambi', 'lamba', 'लंबी', 'लम्बी',
+      'zor', 'jor', 'जोर', 'ज़ोर', 'haanf', 'hanf', 'हांफ', 'हाँफ', 'muh khol', 'muh khul', 'mooh khol', 'मुँह खोल', 'मुंह खोल', 'machine', 'mashin', 'मशीन',
+    ],
     doubt: ['lagta', 'lag raha', 'lag rahi', 'jaise', 'jaisi', 'jaisa', 'लगता', 'लग रहा', 'लग रही', 'जैसे', 'जैसी', 'जैसा'],
   },
   ta: {
@@ -620,8 +629,9 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     arrived: ['வந்துடுச்சு', 'வந்துருச்சு', 'வந்திருச்சு', 'வந்துடுச்சி', 'வந்துடிச்சு', 'வந்திடுச்சு', 'வந்துச்சு', 'வந்தாச்சு', 'வந்துவிட்டது', 'வந்தது', 'வந்துட்டாங்க'],
     arrivedWord: /^van[dt]h?(uchu|uchi|uduchu|uduchi|uruchu|uruchi|aachu|aachi|achu|achi|utu|uttu|iruchu|irukku|iruku|utaanga|uttaanga|utanga|uttanga)$/,
     breathes: ['irukku', 'iruku', 'varudhu', 'varuthu', 'vidraanga', 'vidurar', 'இருக்கு', 'வருது', 'விடுறாங்க', 'விடுது'],
-    negation: ['illa', 'illai', 'vidala', 'இல்ல', 'இல்லை', 'விடல', 'விடவில்லை'],
-    weak: ['konjam', 'kammi', 'kammiya', 'mella', 'meduvaa', 'கொஞ்சம்', 'குறைவா', 'குறைவாக', 'மெல்ல', 'கம்மி', 'கம்மியா', 'sathama', 'sathamaa', 'satham', 'சத்தமா', 'சத்தம்'],
+    negation: ['illa', 'illai', 'vidala', 'varala', 'varalai', 'இல்ல', 'இல்லை', 'விடல', 'விடவில்லை', 'வரல', 'வரலை', 'வரவில்லை'],
+    weak: ['konjam', 'kammi', 'kammiya', 'mella', 'meduvaa', 'கொஞ்சம்', 'குறைவா', 'குறைவாக', 'மெல்ல', 'கம்மி', 'கம்மியா'],
+    abnormal: ['sathama', 'sathamaa', 'satham', 'சத்தமா', 'சத்தம்'],
     doubt: [
       'maadhiri', 'madhiri', 'maathiri', 'மாதிரி', 'தெரியுது',
       'ninaikiren', 'ninaikkiren', 'nenaikiren', 'நினைக்கிறேன்', 'நெனைக்கிறேன்',
@@ -636,7 +646,8 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     arrivedWord: /^vac{1,2}h{0,2}(es|esh|ey)?indh?i$/,
     breathes: ['undi', 'vastondi', 'vastundi', 'vachindi', 'vachesindi', 'ఉంది', 'వస్తోంది', 'వచ్చింది', 'తీసుకుంటున్నారు'],
     negation: ['ledu', 'ledhu', 'లేదు'],
-    weak: ['koncham', 'konchem', 'takkuva', 'nemmadi', 'nemmadiga', 'కొంచెం', 'తక్కువ', 'నెమ్మది', 'నెమ్మదిగా', 'sabdam', 'sabdham', 'శబ్దం', 'appudappudu', 'అప్పుడప్పుడు'],
+    weak: ['koncham', 'konchem', 'takkuva', 'nemmadi', 'nemmadiga', 'కొంచెం', 'తక్కువ', 'నెమ్మది', 'నెమ్మదిగా'],
+    abnormal: ['sabdam', 'sabdham', 'శబ్దం', 'appudappudu', 'అప్పుడప్పుడు'],
     doubt: ['anipistondi', 'anipistundi', 'అనిపిస్తోంది', 'అనిపిస్తుంది', 'emo', 'ఏమో', 'kada', 'కదా', 'chuste', 'చూస్తే'],
   },
 };
@@ -701,9 +712,9 @@ function phraseEnd(words: string[], phrase: string, from: number, limit: number)
 }
 
 /** "ambulance + has come" in this language, however the pieces are spelt, or null. */
-function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
+function loanAmbulanceArrival(norm: string, lang: LoanLang, tag: boolean): string | null {
   const words = norm.split(' ');
-  if (words.some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
+  if (tag || words.some((w) => NOT_AN_ARRIVAL.has(w) || TAG_WORDS.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
   const lw = LOANWORDS[lang];
   const at = loanwordAt(words, lw.ambulance, AMBULANCE_LATIN);
   if (at < 0) return null;
@@ -716,21 +727,110 @@ function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
   return w && lw.arrivedWord?.test(w) ? `${words[at]} ${w}` : null;
 }
 
+/** Words that begin a new clause: "saans le rahe hain, mujhe thoda paani chahiye" is two things. */
+const CLAUSE_STARTERS = new Set([
+  'mujhe', 'main', 'mai', 'mera', 'meri', 'mere', 'hum', 'humein', 'मुझे', 'मैं', 'मेरा', 'मेरी', 'मेरे', 'हम',
+  'enakku', 'naan', 'எனக்கு', 'நான்', 'naaku', 'nenu', 'నాకు', 'నేను', 'i', "i'm", "i've", 'me', 'my',
+  'aur', 'और', 'and', 'ya', 'या',
+]);
+/** The sentence split into clauses (at punctuation and at the words above), each as normalised words. */
+function clausesOf(text: string): string[][] {
+  const out: string[][] = [];
+  for (const part of text.split(/[,;.!?？।،\n]+/)) {
+    let cur: string[] = [];
+    for (const w of normalize(part).split(' ').filter(Boolean)) {
+      if (CLAUSE_STARTERS.has(w)) {
+        if (cur.length) out.push(cur);
+        cur = w === 'aur' || w === 'और' || w === 'and' || w === 'ya' || w === 'या' ? [] : [w];
+      } else cur.push(w);
+    }
+    if (cur.length) out.push(cur);
+  }
+  return out;
+}
+
+/** Breath nouns in every language, so "saans ab nahi chal rahi" is read as a breathing clause. */
+const BREATH_LATIN = new Set(['saans', 'sans', 'swas', 'shwas', 'swasa', 'swasam', 'shash', 'usiru', 'moochu', 'muchu', 'oopiri', 'opiri', 'oopiree']);
+const BREATH_NATIVE = ['साँस', 'सांस', 'श्वास', 'மூச்ச', 'ఊపిరి', 'శ్వాస', 'ಉಸಿರ', 'ശ്വാസ', 'শ্বাস'];
+function isBreathNoun(w: string): boolean {
+  return BREATH_LATIN.has(w) || BREATHING_LATIN.has(w) || w.startsWith('breath') || BREATH_NATIVE.some((n) => w.includes(n)) || LOAN_LANGS.some((l) => LOANWORDS[l].breathing.some((n) => w.includes(n)));
+}
+/** "No problem" contains "ledu"/"nahi" but negates nothing about breathing. */
+const NOT_A_NEGATION = ['పర్వాలేదు', 'పరవాలేదు', 'పర్లేదు', 'parvaledu', 'paravaledu', 'parledu'];
+function negationWordsIn(words: string[]): number[] {
+  const hits: number[] = [];
+  words.forEach((w, i) => {
+    if (NOT_A_NEGATION.some((n) => w.includes(n))) return;
+    const lists = LOAN_LANGS.flatMap((l) => LOANWORDS[l].negation);
+    if (lists.some((n) => (LATIN.test(n) ? w === n : w.includes(n)))) hits.push(i);
+  });
+  return hits;
+}
 /**
- * Loanword breathing. NOT_BREATHING when anything negates, weakens or makes it abnormal (the
- * English negation and abnormal-breathing checks run on the whole sentence, in any script);
- * BREATHING only for a plain "is on" verb right after the word, in the present, not asked.
+ * A breath noun with a negation within three words in the same clause is "not breathing", however
+ * many particles sit between ("saans ab nahi chal rahi", "moochu ippo illa", "ఊపిరి రావడం లేదు").
+ * In RECOVERY and while asking, getting this wrong towards CPR is the safe side.
  */
-function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' | 'BREATHING' | 'UNSURE'; phrase: string } | null {
+function breathNegatedInClause(text: string, latinOnly: boolean): boolean {
+  return clausesOf(text).some((all) => {
+    // Speech labelled English is written in Latin letters; native script under "en" is not read.
+    const words = latinOnly ? all.filter((w) => LATIN.test(w)) : all;
+    const neg = negationWordsIn(words);
+    return neg.length > 0 && words.some((w, i) => isBreathNoun(w) && neg.some((j) => Math.abs(i - j) <= 3));
+  });
+}
+
+/** Question markers that end a sentence without a "?": tag questions and "-aa" endings. */
+const TAG_WORDS = new Set(['na', 'ना', 'kya', 'क्या', 'kyaa', 'kada', 'కదా', 'thaane', 'தானே', 'illaya', 'இல்லையா']);
+/** Kinship and address words that end in the same vowel sign without asking anything: "அப்பா", "அம்மா". */
+const VOCATIVE = new Set(['ஆமா', 'அப்பா', 'அம்மா', 'தாத்தா', 'அண்ணா', 'அக்கா', 'ஐயா', 'அய்யா', 'అమ్మా', 'నాన్నా', 'అక్కా', 'అన్నా', 'తాతా']);
+const TA_TE_QUESTION_END = /[ாా]$|ல்ல$/;
+/** The last word of a clause carries the Tamil/Telugu question ending. */
+function endsAsQuestion(sentence: string): boolean {
+  const last = normalize(sentence).split(' ').filter(Boolean).pop();
+  return !!last && !VOCATIVE.has(last) && TA_TE_QUESTION_END.test(last);
+}
+/** A tag question or "-aa" question without a "?": "ambulance aa gayi na", "ambulance vachindi kada", "மூச்சு விடுறாங்கல்ல". */
+function askedWithoutMark(text: string): boolean {
+  if (normalize(text).split(' ').some((w) => TAG_WORDS.has(w))) return true;
+  return text.split(/[,;.!?？।،\n]+/).some(endsAsQuestion);
+}
+
+/** The clause(s) holding a word that `hit` recognises; every clause if none does. */
+function clausesWith(text: string, hit: (words: string[]) => boolean): string {
+  const all = clausesOf(text);
+  const picked = all.filter(hit);
+  return (picked.length ? picked : all).map((w) => w.join(' ')).join(' | ');
+}
+
+/**
+ * Words that cancel or weaken breathing. Negation and "a little" must sit in the breathing clause
+ * ("saans le rahe hain, mujhe thoda paani chahiye" is breathing plus a request for water).
+ * Descriptions of abnormal breathing and guesses count anywhere in the sentence.
+ */
+function breathingDoubtIn(text: string, norm: string, langs: LoanLang[], hit: (words: string[]) => boolean): 'NOT_BREATHING' | 'UNSURE' | null {
+  const clause = clausesWith(text, hit);
+  const inClause = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(clause, n)));
+  const anywhere = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(norm, n)));
+  if (inClause((l) => l.weak) || EN_NEGATION.test(clause) || EN_ABNORMAL.test(clause) || anywhere((l) => l.abnormal)) return 'NOT_BREATHING';
+  if (anywhere((l) => l.doubt) || EN_DOUBT.test(norm)) return 'UNSURE';
+  return null;
+}
+
+/**
+ * Loanword breathing. NOT_BREATHING when anything in its clause negates or weakens it, or the
+ * sentence describes abnormal breathing; BREATHING only for a plain "is on" verb right after the
+ * word, in the present, not asked.
+ */
+function loanBreathing(text: string, norm: string, lang: LoanLang, tag: boolean): { intent: 'NOT_BREATHING' | 'BREATHING' | 'UNSURE'; phrase: string } | null {
   const words = norm.split(' ');
   const lw = LOANWORDS[lang];
   const at = loanwordAt(words, lw.breathing, BREATHING_LATIN);
   if (at < 0) return null;
   const phrase = words[at]!;
-  const has = (list: string[]) => list.some((n) => containsPhrase(norm, n));
-  if (has(lw.negation) || has(lw.weak) || EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return { intent: 'NOT_BREATHING', phrase };
-  if (has(lw.doubt) || EN_DOUBT.test(norm)) return { intent: 'UNSURE', phrase };
-  if (words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
+  const doubt = breathingDoubtIn(text, norm, [lang], (cw) => loanwordAt(cw, lw.breathing, BREATHING_LATIN) >= 0);
+  if (doubt) return { intent: doubt, phrase };
+  if (tag || words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
   let from = at + 1;
   while (from < words.length && GAP_PARTICLES.has(words[from]!)) from++;
   for (const v of lw.breathes) {
@@ -742,29 +842,18 @@ function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' 
   return null;
 }
 
-/**
- * Native-path breathing guard (issue #2). The same weak, negation and doubt words that guard the
- * loanword path now guard the plain phrases too: "saans le rahe hai kabhi kabhi" (sometimes),
- * "moochu vidraanga sathama" (noisy), "oopiri teesukuntunnaru emo" (maybe) are not "breathing normally".
- * Abnormal or negated gives NOT_BREATHING, a guess gives UNSURE; both only keep CPR going.
- */
-function nativeBreathingDoubt(norm: string, langs: LoanLang[]): 'NOT_BREATHING' | 'UNSURE' | null {
-  const has = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(norm, n)));
-  if (has((l) => l.negation) || has((l) => l.weak) || EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return 'NOT_BREATHING';
-  if (has((l) => l.doubt) || EN_DOUBT.test(norm)) return 'UNSURE';
-  return null;
+/** Native-path breathing guard (issue #2): the same words that guard the loanword path guard the plain phrases. */
+function nativeBreathingDoubt(text: string, norm: string, langs: LoanLang[], phrases: string[]): 'NOT_BREATHING' | 'UNSURE' | null {
+  return breathingDoubtIn(text, norm, langs, (cw) => phrases.some((p) => containsPhrase(cw.join(' '), p)));
 }
 
-/** Question words that, anywhere in a short answer, make it a question: "kya woh jawab de rahe hain". */
+/** Question words that, in the sentence holding a "yes", make it a question: "kya woh jawab de rahe hain". */
 const QUESTION_WORDS = new Set([
   'kya', 'kyaa', 'kaise', 'kab', 'kahan', 'kaun', 'kyun', 'kyu', 'क्या', 'कैसे', 'कब', 'कहाँ', 'कौन', 'क्यों',
   'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
   'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
-  // tag questions: "..., na?", "... kada?", "... thaane?", "... illaya?"
-  'na', 'ना', 'kada', 'కదా', 'thaane', 'தானే', 'illaya', 'இல்லையா',
+  'na', 'ना', 'kada', 'కదా', 'thaane', 'தானே', 'illaya', 'இல்லையా',
 ]);
-/** Tamil and Telugu write the question "-aa" as a vowel sign on the last word (and Tamil tags "-lla") ("சொல்றாங்களா", "స్పందిస్తున్నారా"). */
-const TA_TE_QUESTION_END = /[ாా]$|ல்ல$/;
 /** A bare "yes" with a question mark is still a yes. */
 const BARE_YES = new Set(['yes', 'yeah', 'yep', 'yup', 'haan', 'han', 'haanji', 'haan ji', 'ji', 'हाँ', 'हां', 'जी', 'हाँ जी', 'aama', 'aamaa', 'aamam', 'ஆமா', 'ஆமாம்', 'avunu', 'అవును']);
 function yesIsAQuestion(text: string, phrase: string): boolean {
@@ -776,18 +865,24 @@ function yesIsAQuestion(text: string, phrase: string): boolean {
   const sentence = own ?? text;
   const sn = normalize(sentence);
   if (/[?？]\s*$/.test(sentence.trim()) || EN_QUESTION.test(sn)) return true;
-  return sn.split(' ').some((w) => QUESTION_WORDS.has(w) || (TA_TE_QUESTION_END.test(w) && w !== 'ஆமா'));
+  return sn.split(' ').some((w) => QUESTION_WORDS.has(w)) || endsAsQuestion(sentence);
 }
 
-/** Crew words within the two words before a bare arrival phrase ("ambulance wale aa gaye"). "Papa aa gaye" has none. */
+/**
+ * Crew words just before a bare arrival phrase, as its subject: "ambulance wale aa gaye". Only
+ * particles may sit between ("ab", "wale", "sab"); another noun ("doctor ka beta aa gaye",
+ * "డాక్టర్ కొడుకు వచ్చారు") means the crew word belongs to someone else.
+ */
+const SUBJECT_FILLER = new Set([...ARRIVAL_GAP, 'the', 'sab', 'sabhi', 'log', 'logon', 'team', 'all', 'सब', 'लोग']);
 function crewJustBefore(norm: string, phrase: string): boolean {
   const words = norm.split(' ');
   const p = normalize(phrase).split(' ');
+  const isCrew = (w: string) => w === 'medical' || CREW.some((c) => !c.includes(' ') && (LATIN.test(normalize(c)) ? w === normalize(c) : w.includes(normalize(c))));
   for (let i = 0; i + p.length <= words.length; i++) {
     if (!p.every((w, k) => words[i + k] === w)) continue;
     const before = words.slice(Math.max(0, i - 2), i);
-    const text = before.join(' ');
-    if (CREW.some((c) => (LATIN.test(normalize(c)) ? containsPhrase(text, c) : text.includes(normalize(c))))) return true;
+    const at = before.findIndex(isCrew);
+    if (at >= 0 && before.slice(at + 1).every((w) => SUBJECT_FILLER.has(w))) return true;
   }
   return false;
 }
@@ -817,13 +912,17 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
 
   // Loanwords only for the languages that borrow them; with no language known, try all three.
   const loanLangs: LoanLang[] = lang === null ? LOAN_LANGS : LOAN_LANGS.filter((l) => l === lang);
-  const loanBreath = loanLangs.map((l) => ({ l, r: loanBreathing(norm, l) })).find((x) => x.r);
+  const tagAsked = askedWithoutMark(text);
+  const loanBreath = loanLangs.map((l) => ({ l, r: loanBreathing(text, norm, l, tagAsked) })).find((x) => x.r);
   // "breathing ho rahi hai, ambulance aa gayi" has always been AMBULANCE; a loanword breathing report does not outrank it.
-  const loanArrival = loanLangs.some((l) => loanAmbulanceArrival(norm, l) !== null);
+  const loanArrival = loanLangs.some((l) => loanAmbulanceArrival(norm, l, tagAsked) !== null);
   // A plain native or romanised breathing phrase that comes with an abnormal or uncertain word is NOT_BREATHING or UNSURE.
   const guardLangs: LoanLang[] = lang === null || lang === 'en' ? LOAN_LANGS : LOAN_LANGS.filter((l) => l === lang);
   const nativeBreathingHit = sets.some((set) => set !== EN && (set.BREATHING ?? []).some((p) => containsPhrase(norm, p)));
-  const nativeDoubt = nativeBreathingHit ? nativeBreathingDoubt(norm, guardLangs) : null;
+  const nativeBreathPhrases = sets.flatMap((set) => (set !== EN ? set.BREATHING ?? [] : [])).filter((p) => containsPhrase(norm, p));
+  const nativeDoubt = nativeBreathingHit ? nativeBreathingDoubt(text, norm, guardLangs, nativeBreathPhrases) : null;
+  // A breath noun and a negation in the same clause, however many particles sit between, is "not breathing".
+  const negatedBreath = breathNegatedInClause(text, lang === 'en') || /\b(he|she|they|it)\s+(has\s+|have\s+)?stopped\b/.test(norm) && !CREW.some((c) => containsPhrase(norm, c));
 
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
@@ -834,14 +933,14 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
     // conditionals, questions without "?", tag questions, other times, and a past or future marker after the phrase.
     if (intent === 'BREATHING' && set !== EN) {
       const words = norm.split(' ');
-      if (words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, set !== PHRASES.hi)) return false;
+      if (tagAsked || words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, set !== PHRASES.hi)) return false;
       const p = normalize(phrase);
       const at = norm.indexOf(p);
       if (at >= 0 && norm.slice(at + p.length).trim().split(' ').slice(0, 3).some((w) => NOT_NOW.has(w))) return false;
     }
     if (cancelled(norm, intent, cancelLangs)) return false;
     // News, calls, plans and the past are not the crew standing there ("ambulance ka phone aaya", "... aayi thi kal").
-    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' '), set !== PHRASES.hi))) return false;
+    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (tagAsked || norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' '), set !== PHRASES.hi))) return false;
     if (set === EN || LATIN.test(phrase)) {
       if (intent === 'YES') return !EN_NEGATION.test(norm);
       if (negatedBefore(norm, normalize(phrase))) return false;
@@ -854,6 +953,7 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
 
   for (const intent of INTENT_ORDER) {
     if (intent === 'NOT_BREATHING' && enBreath === 'NOT_BREATHING') return { intent, phrase: 'breathing (negated)' };
+    if (intent === 'NOT_BREATHING' && negatedBreath) return { intent, phrase: 'breathing (negated)' };
     if (intent === 'NOT_BREATHING' && nativeDoubt === 'NOT_BREATHING') return { intent, phrase: 'breathing (abnormal or negated)' };
     if (intent === 'UNSURE' && nativeDoubt === 'UNSURE') return { intent, phrase: 'breathing (a guess)' };
     if (intent === 'SCARED' && enResponsive === 'NO') return { intent: 'NO', phrase: 'responding (negated)' };
@@ -867,7 +967,7 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
     }
     if (intent === 'AMBULANCE') {
       for (const l of loanLangs) {
-        const phrase = loanAmbulanceArrival(norm, l);
+        const phrase = loanAmbulanceArrival(norm, l, tagAsked);
         if (phrase && allowed(intent, phrase, PHRASES[l])) return { intent, phrase };
       }
     }
