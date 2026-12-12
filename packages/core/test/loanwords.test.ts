@@ -163,3 +163,113 @@ describe('the safety flow is unchanged: a loanword arrival still has to be confi
     expect(done.state.beatOn).toBe(false);
   });
 });
+
+/** Review of PR #14: words and forms that must never stop, or even start to stop, the beat. */
+describe('review regressions: never BREATHING or AMBULANCE', () => {
+  const notBreathing: Array<[Lang, string]> = [
+    // near-spellings of "breathing" are different words
+    ['hi', 'heart beating chal rahi hai'],
+    ['hi', 'beating ho rahi hai'],
+    ['ta', 'beating irukku'],
+    ['te', 'beating undi'],
+    ['hi', 'breaking ho rahi hai'],
+    ['hi', 'treating chal rahi hai'],
+    ['hi', 'creating ho rahi hai'],
+    // partial, weak, past, future, asked
+    ['hi', 'breathing thodi thodi ho rahi hai'],
+    ['hi', 'breathing halki halki chal rahi hai'],
+    ['ta', 'breathing konjam irukku'],
+    ['ta', 'breathing kammiya irukku'],
+    ['te', 'breathing koncham undi'],
+    ['hi', 'breathing ho rahi thi'],
+    ['hi', 'breathing ho rahi hai na'],
+    ['hi', 'breathing shuru ho jayegi'],
+    ['hi', 'ब्रीदिंग शुरू हो जाएगी'],
+    ['ta', 'ப்ரீத்திங் இருக்குமா'],
+    // native script and misspellings go through the same negation and abnormal checks
+    ['hi', 'not ब्रीदिंग हो रही है'],
+    ['hi', 'ब्रीदिंग not हो रही है'],
+    ['hi', 'brething weird ho rahi hai'],
+  ];
+  it.each(notBreathing)('%s: "%s" is not BREATHING', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('BREATHING');
+  });
+
+  it.each<[Lang, string]>([
+    ['hi', 'breathing thodi thodi ho rahi hai'],
+    ['hi', 'breathing halki halki chal rahi hai'],
+    ['ta', 'breathing konjam irukku'],
+    ['ta', 'breathing kammiya irukku'],
+    ['te', 'breathing koncham undi'],
+    ['hi', 'not ब्रीदिंग हो रही है'],
+    ['hi', 'brething weird ho rahi hai'],
+  ])('%s: weak or negated "%s" is NOT_BREATHING', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+  });
+
+  const notAmbulance: Array<[Lang, string]> = [
+    ['hi', 'ambulance ka phone aaya'],
+    ['hi', 'ambulance se message aaya'],
+    ['ta', 'ambulance-ku call vandhuchu'],
+    ['te', 'ambulance nunchi call vachindi'],
+    ['hi', 'ambulance pahunch rahi hai'],
+    ['hi', 'ambulance पहुंच रही है'],
+    ['hi', 'ambulance 5 minute mein pahunch jayegi'],
+    ['hi', 'ambulance पहुंचने वाली है'],
+    ['hi', 'ambulance aa gayi to batana'],
+    ['hi', 'ambulance aayi thi kal'],
+    ['hi', 'ambulance ko bulaane aaya'],
+  ];
+  it.each(notAmbulance)('%s: "%s" is not AMBULANCE or ARRIVED', (lang, text) => {
+    const i = heard(text, lang);
+    expect(i).not.toBe('AMBULANCE');
+    expect(i).not.toBe('ARRIVED');
+  });
+
+  it('still matches the real transcripts and completed forms', () => {
+    for (const t of ['Ambulance aa gayi hai', 'Ambulance आ गई है', 'ambulance pahunch gayi', 'ambulance पहुंच गई है']) expect(heard(t, 'hi')).toBe('AMBULANCE');
+  });
+
+  it('no typo tolerance on beat-stopping words, only listed spellings', () => {
+    expect(heard('ambulanxe aa gayi', 'hi')).toBeNull();
+    expect(heard('breathinq ho rahi hai', 'hi')).toBeNull();
+    expect(heard('brething ho rahi hai', 'hi')).toBe('BREATHING');
+    expect(heard('breathing ho rahi hai', 'hi')).toBe('BREATHING');
+  });
+
+  it('keeps main\'s order: breathing and ambulance in one sentence is AMBULANCE', () => {
+    expect(heard('breathing ho rahi hai, ambulance aa gayi', 'hi')).toBe('AMBULANCE');
+  });
+});
+
+describe('review regressions: transcripts never reach RECOVERY or HANDOVER through step()', () => {
+  const sentences: Array<[Lang, string]> = [
+    ['hi', 'heart beating chal rahi hai'], ['hi', 'beating ho rahi hai'], ['ta', 'beating irukku'], ['te', 'beating undi'],
+    ['hi', 'breaking ho rahi hai'], ['hi', 'treating chal rahi hai'], ['hi', 'creating ho rahi hai'],
+    ['hi', 'breathing thodi thodi ho rahi hai'], ['hi', 'breathing halki halki chal rahi hai'], ['ta', 'breathing konjam irukku'],
+    ['ta', 'breathing kammiya irukku'], ['te', 'breathing koncham undi'], ['hi', 'breathing ho rahi thi'], ['hi', 'breathing ho rahi hai na'],
+    ['hi', 'breathing shuru ho jayegi'], ['hi', 'ब्रीदिंग शुरू हो जाएगी'], ['ta', 'ப்ரீத்திங் இருக்குமா'],
+    ['hi', 'not ब्रीदिंग हो रही है'], ['hi', 'ब्रीदिंग not हो रही है'], ['hi', 'brething weird ho rahi hai'],
+    ['hi', 'ambulance ka phone aaya'], ['hi', 'ambulance se message aaya'], ['ta', 'ambulance-ku call vandhuchu'], ['te', 'ambulance nunchi call vachindi'],
+    ['hi', 'ambulance pahunch rahi hai'], ['hi', 'ambulance पहुंच रही है'], ['hi', 'ambulance 5 minute mein pahunch jayegi'],
+    ['hi', 'ambulance पहुंचने वाली है'], ['hi', 'ambulance aa gayi to batana'], ['hi', 'ambulance aayi thi kal'],
+  ];
+  it.each(sentences)('%s: "%s"', (lang, text) => {
+    let s: CoachState = initialState();
+    for (const e of [
+      { type: 'START', mode: 'live', lang, now: 0 } as CoachEvent,
+      { type: 'INTENT', intent: 'NOT_BREATHING', source: 'voice', now: 5000 } as CoachEvent,
+      { type: 'TIMER', id: 'position', now: 15000 } as CoachEvent,
+    ]) s = step(s, e).state;
+    const intent = heard(text, lang);
+    let now = 60000;
+    // Said twice, as a rescuer repeating themselves would: even a "yes" in a row never gets past the confirmation by speech alone.
+    for (let i = 0; i < 2 && intent; i++, now += 3000) {
+      const r = step(s, { type: 'INTENT', intent, source: 'voice', now });
+      s = r.state;
+      expect(s.phase, `after "${text}" -> ${intent}`).not.toBe('RECOVERY');
+      expect(s.phase).not.toBe('HANDOVER');
+      expect(s.beatOn).toBe(true);
+    }
+  });
+});
