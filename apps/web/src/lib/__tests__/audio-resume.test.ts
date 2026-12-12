@@ -7,6 +7,7 @@ describe('AudioResume', () => {
   let audio: FakeAudio;
   let r: AudioResume;
   beforeEach(() => {
+    vi.useFakeTimers();
     b = installBrowser();
     audio = new FakeAudio();
     r = new AudioResume(audio.asEngine());
@@ -14,6 +15,7 @@ describe('AudioResume', () => {
   });
   afterEach(() => {
     r.stop();
+    vi.useRealTimers();
     uninstallBrowser();
   });
 
@@ -24,8 +26,7 @@ describe('AudioResume', () => {
   const show = async () => {
     b.document.visibilityState = 'visible';
     b.document.dispatchEvent(new Event('visibilitychange'));
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(1100);
   };
 
   it('tries to resume when the page becomes visible, and shows nothing if that works', async () => {
@@ -33,7 +34,7 @@ describe('AudioResume', () => {
     audio.ctx.state = 'suspended';
     await show();
     expect(audio.ctx.resume).toHaveBeenCalledTimes(1);
-    expect(r.needsTap).toBe(false);
+    expect(r.mode).toBe('none');
   });
 
   it('does not touch the audio while hidden', () => {
@@ -45,60 +46,123 @@ describe('AudioResume', () => {
   it('also tries on pageshow', async () => {
     audio.ctx.state = 'suspended';
     b.window.dispatchEvent(new Event('pageshow'));
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(audio.ctx.resume).toHaveBeenCalledTimes(1);
   });
 
-  it('asks for a tap when the context is still not running after resume', async () => {
+  it('shows the full-screen overlay when the context is still not running after resume', async () => {
     audio.resumeBlocked = true;
     audio.ctx.state = 'interrupted';
     const seen = vi.fn();
     r.subscribe(seen);
     hide();
     await show();
-    expect(r.needsTap).toBe(true);
+    expect(r.mode).toBe('overlay');
     expect(seen).toHaveBeenCalled();
   });
 
-  it('a tap resumes the audio and clears the overlay', async () => {
+  it('shows the overlay when resume() never settles (iOS), after about a second', async () => {
+    audio.ctx.state = 'suspended';
+    audio.ctx.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    b.document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(r.mode).toBe('none');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(r.mode).toBe('overlay');
+  });
+
+  it('shows the overlay and warns with the reason when resume() rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    audio.ctx.state = 'suspended';
+    audio.ctx.resume.mockImplementation(() => Promise.reject(new Error('not allowed')));
+    await show();
+    expect(r.mode).toBe('overlay');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not resume'), 'not allowed');
+    warn.mockRestore();
+  });
+
+  it('a tap that works closes the overlay and resumes the audio', async () => {
     audio.resumeBlocked = true;
     audio.ctx.state = 'suspended';
     await show();
-    expect(r.needsTap).toBe(true);
+    expect(r.mode).toBe('overlay');
     audio.resumeBlocked = false;
     await r.tap();
-    expect(audio.unlock).toHaveBeenCalled();
     expect(audio.ctx.state).toBe('running');
-    expect(r.needsTap).toBe(false);
+    expect(r.mode).toBe('none');
   });
 
-  it('a tap that still does not resume keeps the overlay up', async () => {
+  it('a tap ALWAYS closes the full-screen overlay, even when resume is refused: a small banner stays', async () => {
     audio.resumeBlocked = true;
-    audio.ctx.state = 'suspended';
+    audio.ctx.state = 'interrupted';
+    await show();
+    expect(r.mode).toBe('overlay');
+    const p = r.tap();
+    expect(r.mode).toBe('banner'); // closed at once, not after the resume attempt
+    await vi.advanceTimersByTimeAsync(1100);
+    await p;
+    expect(r.mode).toBe('banner');
+  });
+
+  it('a tap whose resume never settles still closes the overlay', async () => {
+    audio.ctx.state = 'interrupted';
+    audio.ctx.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    await show();
+    void r.tap();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(r.mode).toBe('banner');
+  });
+
+  it('the banner can be tapped to retry, and clears when sound returns', async () => {
+    audio.resumeBlocked = true;
+    audio.ctx.state = 'interrupted';
     await show();
     await r.tap();
-    expect(r.needsTap).toBe(true);
+    audio.resumeBlocked = false;
+    await r.tap();
+    expect(r.mode).toBe('none');
   });
 
-  it('never starts, stops or cancels anything: the beat keeps running from its own clock', async () => {
-    audio.beating = true;
+  it('coming back again with sound still off does not put the full-screen overlay back over a banner', async () => {
+    audio.resumeBlocked = true;
+    audio.ctx.state = 'interrupted';
+    await show();
+    await r.tap();
+    hide();
+    await show();
+    expect(r.mode).toBe('banner');
+  });
+
+  it('clears the overlay or banner when the context runs again on its own (statechange)', async () => {
+    audio.resumeBlocked = true;
+    audio.ctx.state = 'interrupted';
+    await show();
+    expect(r.mode).toBe('overlay');
+    audio.setCtxState('running'); // the phone call ended
+    expect(r.mode).toBe('none');
+  });
+
+  it('only calls unlock/resume on the audio: no beat, speech or other engine call', async () => {
     audio.resumeBlocked = true;
     audio.ctx.state = 'suspended';
     hide();
     await show();
     audio.resumeBlocked = false;
     await r.tap();
-    expect(audio.startBeat).not.toHaveBeenCalled();
-    expect(audio.stopBeat).not.toHaveBeenCalled();
-    expect(audio.cancelSpeech).not.toHaveBeenCalled();
-    expect(audio.beating).toBe(true);
+    const engineCalls = Object.entries(audio)
+      .filter(([k, v]) => k !== 'unlock' && vi.isMockFunction(v))
+      .filter(([, v]) => (v as ReturnType<typeof vi.fn>).mock.calls.length > 0)
+      .map(([k]) => k);
+    expect(engineCalls).toEqual([]);
+    expect(audio.ctx.resume).toHaveBeenCalled();
   });
 
-  it('stop() removes the listeners', async () => {
+  it('stop() removes every listener', async () => {
     r.stop();
     audio.ctx.state = 'suspended';
     await show();
     expect(audio.ctx.resume).not.toHaveBeenCalled();
+    expect(audio.ctx.removeEventListener).toHaveBeenCalledWith('statechange', expect.any(Function));
+    audio.setCtxState('running');
   });
 });

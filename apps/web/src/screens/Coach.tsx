@@ -74,14 +74,22 @@ function ResumeSound({ audio, lang }: { audio: ReturnType<typeof audioEngine>; l
     resume.start();
     return () => resume.stop();
   }, [resume]);
-  const needsTap = useSyncExternalStore(resume.subscribe, () => resume.needsTap);
-  if (!needsTap) return null;
+  const mode = useSyncExternalStore(resume.subscribe, () => resume.mode);
+  const text = ui(lang, 'tapToResumeSound');
+  if (mode === 'none') return null;
+  if (mode === 'banner')
+    // Small and out of the way: never covers the stop buttons, Call 108 or stop session.
+    return (
+      <button className="resume-chip" lang={lang} onClick={() => void resume.tap()}>
+        <SpeakerIcon size={18} /> {text}
+      </button>
+    );
   return (
-    <div className="overlay resume-sound" role="alertdialog" aria-label={ui(lang, 'tapToResumeSound')} onClick={() => void resume.tap()}>
-      <button className="sound-btn" aria-label={ui(lang, 'tapToResumeSound')}>
+    <div className="overlay resume-sound" role="alertdialog" aria-label={text} onClick={() => void resume.tap()}>
+      <button className="sound-btn" aria-label={text}>
         <SpeakerIcon />
       </button>
-      <p lang={lang}>{ui(lang, 'tapToResumeSound')}</p>
+      <p lang={lang}>{text}</p>
     </div>
   );
 }

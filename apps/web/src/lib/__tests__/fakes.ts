@@ -203,12 +203,20 @@ export class FakeAudio {
   worklet = { addModule: vi.fn(() => Promise.resolve()) };
   /** Set true to simulate iOS refusing to resume without a tap. */
   resumeBlocked = false;
+  private ctxListeners = new Set<() => void>();
+  /** Pretend the context changed state on its own (e.g. the phone call ended). */
+  setCtxState(state: 'running' | 'suspended' | 'interrupted' | 'closed') {
+    this.ctx.state = state;
+    for (const f of this.ctxListeners) f();
+  }
   ctx = {
     state: 'running' as 'running' | 'suspended' | 'interrupted' | 'closed',
     resume: vi.fn((): Promise<void> => {
       if (!this.resumeBlocked) this.ctx.state = 'running';
       return Promise.resolve();
     }),
+    addEventListener: vi.fn((t: string, fn: () => void) => void this.ctxListeners.add(fn)),
+    removeEventListener: vi.fn((t: string, fn: () => void) => void this.ctxListeners.delete(fn)),
     audioWorklet: this.worklet,
     destination: {},
     createMediaStreamSource: () => ({ connect: (n: unknown) => n, disconnect: () => undefined }),
