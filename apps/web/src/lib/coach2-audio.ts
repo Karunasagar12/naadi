@@ -1,0 +1,243 @@
+import { line as lineText, periodMs, DEFAULT_BPM, type Lang, type LineId } from '@naadi/core';
+import { COUNT_OFF_MS, COUNT_ON_MS } from './coach2-count';
+
+/**
+ * Sound for the live coach (no tick, no generated clips). The spoken count uses the browser's
+ * speechSynthesis (no voices are generated or fetched for it); fixed-line clips come from the existing
+ * /api/voice endpoint. The count is a clock: this file only decides which word falls when, never
+ * whether CPR runs.
+ */
+
+export const COUNT_WORDS: Record<'en' | 'hi', readonly [string, string, string, string]> = {
+  en: ['one', 'two', 'three', 'four'],
+  hi: ['एक', 'दो', 'तीन', 'चार'],
+};
+const SPEECH_LANG: Record<'en' | 'hi', string> = { en: 'en-IN', hi: 'hi-IN' };
+
+export interface DueWord {
+  beat: 1 | 2 | 3 | 4;
+  /** Time of the beat on the counting clock (ms since counting began). */
+  atMs: number;
+}
+
+/**
+ * The beats that fall in (prevMs, nowMs] on the counting clock: nothing when `counting` is false and
+ * nothing during the 10 s rests. Each burst restarts at "one". Pass prevMs = -1 for the first window.
+ */
+export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, bpm = DEFAULT_BPM): DueWord[] {
+  if (!counting || nowMs <= prevMs) return [];
+  const period = periodMs(bpm);
+  const cycle = COUNT_ON_MS + COUNT_OFF_MS;
+  const out: DueWord[] = [];
+  for (let c = Math.max(0, Math.floor(prevMs / cycle)); c * cycle <= nowMs; c++) {
+    for (let k = 0; k * period < COUNT_ON_MS; k++) {
+      const t = c * cycle + k * period;
+      if (t > prevMs && t <= nowMs) out.push({ beat: ((k % 4) + 1) as DueWord['beat'], atMs: t });
+    }
+  }
+  return out;
+}
+
+/** A beat more than this late is not spoken: a stale number is worse than a missed one. */
+export const MAX_LATE_MS = 150;
+
+/**
+ * Of the beats due since the last look, speak only the newest, and only if it is fresh and the speech engine
+ * is free. After a locked screen or a background tab every missed beat is due at once; none of them is spoken.
+ */
+export function pickWordToSpeak(due: DueWord[], nowMs: number, engineBusy: boolean): DueWord | null {
+  const newest = due[due.length - 1];
+  if (!newest || engineBusy || nowMs - newest.atMs >= MAX_LATE_MS) return null;
+  return newest;
+}
+
+export function speechEngineBusy(): boolean {
+  return typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending);
+}
+
+/** The count drops to 40% while a clip or the Live voice can be heard, and is never switched off. */
+export function countVolume(a: { clip: boolean; live: boolean }): number {
+  return a.clip || a.live ? 0.4 : 1;
+}
+
+export function speechVoiceFor(lang: Lang): SpeechSynthesisVoice | null {
+  if (lang !== 'en' && lang !== 'hi') return null;
+  if (typeof speechSynthesis === 'undefined') return null;
+  const want = SPEECH_LANG[lang].slice(0, 2);
+  return speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(want)) ?? null;
+}
+
+/** False when the phone has no voice for the language: the screen then shows the visual count only. */
+export function canSpeakCount(lang: Lang): boolean {
+  return speechVoiceFor(lang) !== null;
+}
+
+export function speakCountWord(lang: 'en' | 'hi', beat: 1 | 2 | 3 | 4, volume: number) {
+  const voice = speechVoiceFor(lang);
+  if (!voice) return;
+  const u = new SpeechSynthesisUtterance(COUNT_WORDS[lang][beat - 1]);
+  u.voice = voice;
+  u.lang = voice.lang;
+  u.volume = volume;
+  u.rate = 1.15;
+  speechSynthesis.speak(u);
+}
+
+let cancelActiveSpeech: (() => void) | null = null;
+
+/**
+ * Speak a line's text with the phone's voice. `onEnd(true)` only when the speech finished by itself; with no
+ * speech engine, no voice for the language, an error or a cancel it is `onEnd(false)`, so nothing that was not
+ * heard is ever reported as heard. Returns a function that cuts the line off: it ignores the line's own end
+ * event from then on (Safari fires `end`, not `error`, on cancel), cancels the engine, and only then reports.
+ */
+export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void): (() => void) | void {
+  const voice = speechVoiceFor(lang);
+  if (typeof speechSynthesis === 'undefined' || !voice) return onEnd(false);
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice;
+  u.lang = voice.lang;
+  let over = false;
+  const end = (ok: boolean) => {
+    if (over) return;
+    over = true;
+    if (cancelActiveSpeech === cancel) cancelActiveSpeech = null;
+    onEnd(ok);
+  };
+  const cancel = () => {
+    if (over) return;
+    over = true; // marked cut off first, so a later end event is ignored
+    if (cancelActiveSpeech === cancel) cancelActiveSpeech = null;
+    speechSynthesis.cancel();
+    onEnd(false);
+  };
+  cancelActiveSpeech = cancel;
+  u.onend = () => end(true);
+  u.onerror = () => end(false);
+  speechSynthesis.speak(u);
+  return cancel;
+}
+
+/** Cancel everything the speech engine is saying. A fallback line being spoken is reported as not heard. */
+export function cancelAllSpeech() {
+  if (cancelActiveSpeech) cancelActiveSpeech();
+  else if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+}
+
+export interface PlayEvent {
+  line: LineId;
+  lang: Lang;
+  confirmationId?: number;
+}
+
+export interface ClipAudio {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onended: ((this: any, ev: Event) => any) | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onerror: ((this: any, ev: any) => any) | null;
+  duration?: number;
+  play(): Promise<unknown>;
+  pause(): void;
+}
+
+export interface ClipDeps {
+  fetch: (url: string) => Promise<Response>;
+  createAudio: (url: string) => ClipAudio;
+  objectUrl: { create: (b: Blob) => string; revoke: (u: string) => void };
+  /** May return a function that cuts the spoken line off (cancelling the engine). */
+  speak: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => (() => void) | void;
+  muteLive: (muted: boolean) => void;
+  onClipEnded: (line: LineId) => void;
+  onPlayed: (confirmationId: number) => void;
+  /** The browser refused to play (needs a tap): show the tap-to-resume prompt. */
+  onBlocked?: () => void;
+  lineText?: (lang: Lang, id: LineId) => string;
+}
+
+const BLOB_TIMEOUT_MS = 8000;
+const UNKNOWN_DURATION_MS = 15_000;
+const END_SLACK_MS = 3000;
+
+/**
+ * Plays a fixed line as a clip and mutes the Live voice while it plays.
+ *
+ * `clipEnded` is always reported when the line is over, however it ended. `played` (which lets the server
+ * accept a stop reply to that question) is reported ONLY when the question was really heard: the clip's own
+ * `ended` event, or the phone's own speech finishing without error. A blocked play(), a fetch or audio error
+ * with no working speech, a cancelled speech, a timeout or a newer clip replacing this one all report
+ * `clipEnded` only, so the server's confirmation stays unplayed and a stop cannot hang on a question nobody heard.
+ */
+export class ClipPlayer {
+  playing = false;
+  private current = 0;
+  private abortActive: (() => void) | null = null;
+  constructor(private readonly d: ClipDeps) {}
+
+  async play(ev: PlayEvent): Promise<void> {
+    this.abortActive?.(); // a new play stops the previous clip
+    const id = ++this.current;
+    this.playing = true;
+    this.d.muteLive(true);
+    let done = false;
+    let fellBack = false;
+    let url: string | null = null;
+    let audio: ClipAudio | null = null;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let cancelSpeech: (() => void) | void;
+    const finish = (heard: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(watchdog);
+      if (this.abortActive === abort) this.abortActive = null;
+      if (url) this.d.objectUrl.revoke(url);
+      if (id === this.current) {
+        this.playing = false;
+        this.d.muteLive(false);
+      }
+      this.d.onClipEnded(ev.line);
+      if (heard && ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
+    };
+    const abort = () => {
+      // A line being spoken is cut off BEFORE Live is unmuted, so the two are never audible together.
+      cancelSpeech?.();
+      try {
+        audio?.pause();
+      } catch {
+        /* already gone */
+      }
+      finish(false);
+    };
+    this.abortActive = abort;
+    const fallback = () => {
+      if (done || fellBack) return;
+      fellBack = true;
+      clearTimeout(watchdog);
+      const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
+      cancelSpeech = this.d.speak(text, ev.lang, (ok) => finish(ok));
+      watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
+    };
+    try {
+      const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}`);
+      if (done) return;
+      if (!res.ok) return fallback();
+      const blob = await Promise.race([res.blob(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('blob timeout')), BLOB_TIMEOUT_MS))]);
+      if (done) return;
+      url = this.d.objectUrl.create(blob);
+      audio = this.d.createAudio(url);
+      audio.onended = () => finish(true);
+      audio.onerror = fallback;
+      try {
+        await audio.play();
+      } catch {
+        // Refused (screen lock, no tap yet): ask for a tap. Nothing was heard.
+        this.d.onBlocked?.();
+        return finish(false);
+      }
+      if (done) return;
+      const ms = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : UNKNOWN_DURATION_MS;
+      watchdog = setTimeout(abort, ms + END_SLACK_MS); // pauses the stalled clip first, then unmutes Live
+    } catch {
+      fallback();
+    }
+  }
+}

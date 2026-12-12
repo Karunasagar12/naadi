@@ -183,3 +183,45 @@ export const C2: Record<Lang, C2Labels> = {
 export function c2(lang: Lang, key: keyof C2Labels): string {
   return C2[lang][key];
 }
+
+/**
+ * Extra on-screen text for the live coach. English and Hindi only: the live coach runs in those two
+ * languages; every other language goes to today's coach. Not native-reviewed.
+ */
+export interface C2LiveLabels {
+  connecting: string;
+  cantHearButtons: string;
+  handsReady: string;
+  notBreathing: string;
+  resume: string;
+  tapForSound: string;
+  leash: string;
+  connectionLost: string;
+}
+
+export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
+  en: {
+    connecting: 'Connecting…',
+    cantHearButtons: "I can't hear you. Use the buttons.",
+    handsReady: 'My hands are ready',
+    notBreathing: 'They stopped breathing',
+    resume: 'Start CPR again',
+    tapForSound: 'Tap to turn the sound back on',
+    leash: 'Presenter view',
+    connectionLost: 'The connection dropped. Keep going. Use the buttons.',
+  },
+  hi: {
+    connecting: 'जुड़ रहे हैं…',
+    cantHearButtons: 'मुझे आपकी आवाज़ नहीं आ रही। बटन दबाइए।',
+    handsReady: 'मेरे हाथ तैयार हैं',
+    notBreathing: 'उन्होंने साँस लेना बंद कर दिया',
+    resume: 'सीपीआर फिर शुरू करें',
+    tapForSound: 'आवाज़ फिर चालू करने के लिए छुएँ',
+    leash: 'प्रस्तुतकर्ता दृश्य',
+    connectionLost: 'कनेक्शन टूट गया। जारी रखिए। बटन इस्तेमाल कीजिए।',
+  },
+};
+
+export function c2live(lang: Lang, key: keyof C2LiveLabels): string {
+  return C2_LIVE[lang === 'hi' ? 'hi' : 'en'][key];
+}

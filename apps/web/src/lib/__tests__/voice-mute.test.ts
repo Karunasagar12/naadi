@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VoiceMuter } from '../voice-mute';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('VoiceMuter: one owner of audioEl.muted', () => {
+  it('muted = clip playing OR inside a mute window', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.setClip(true);
+    expect(el.muted).toBe(true);
+    m.setClip(false);
+    expect(el.muted).toBe(false);
+    m.muteFor(1000);
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(1001);
+    expect(el.muted).toBe(false);
+  });
+  it('(a) a short clip ending inside the mute window does not unmute early', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(2500); // "you can stop" guard
+    m.setClip(true); // KEEP_GOING plays
+    vi.advanceTimersByTime(1500);
+    m.setClip(false); // clip ends 1 s inside the window
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(900);
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(el.muted).toBe(false);
+  });
+  it('(b) a mute window ending while a long clip still plays does not unmute', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.setClip(true);
+    m.muteFor(2500);
+    vi.advanceTimersByTime(3000);
+    expect(el.muted).toBe(true);
+    m.setClip(false);
+    expect(el.muted).toBe(false);
+  });
+  it('overlapping mutes extend to the later end, a shorter one never shortens', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(1000);
+    m.muteFor(500);
+    vi.advanceTimersByTime(600);
+    expect(el.muted).toBe(true);
+    m.muteFor(2000);
+    vi.advanceTimersByTime(1900);
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(el.muted).toBe(false);
+  });
+  it('dispose clears the timer', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(1000);
+    m.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

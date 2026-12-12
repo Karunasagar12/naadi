@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Lang } from '@naadi/core';
+import { navigate } from '../../lib/router';
+import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
+import { cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
+import type { VoiceMuter } from '../../lib/voice-mute';
+import { WakeLockKeeper } from '../../lib/wake-lock';
+import { AudioResume } from '../../lib/audio-resume';
+import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
+import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
+import { Coach2View, type Status } from './Coach2View';
+
+/**
+ * The live coach: connects to the server's agent session and shows what the server says. Every decision
+ * (including stopping CPR) is the server's, through the agent gate. This component only shows state,
+ * plays sound and forwards button presses. Anyone left without a working connection goes to today's coach.
+ */
+
+const NET_TIMEOUT_MS = 8000;
+function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), NET_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: init.signal ?? ctl.signal }).finally(() => clearTimeout(t));
+}
+
+export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string }) {
+  const [view, setView] = useState<LiveView>(initialView);
+  const [connecting, setConnecting] = useState(false);
+  const [leashToken, setLeashToken] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const connRef = useRef<AgentConnection | null>(null);
+  const outbox = useRef(new Outbox());
+  const muterRef = useRef<VoiceMuter | null>(null);
+  const disposed = useRef(false);
+  const wake = useMemo(() => new WakeLockKeeper(), []);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const resume = useMemo(() => new AudioResume(), []);
+  const liveAudible = useRef(false);
+  const clipRef = useRef<ClipPlayer | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  useEffect(() => {
+    document.title = 'Naadi';
+    return resume.subscribe(setBlocked);
+  }, [resume]);
+  useEffect(() => {
+    disposed.current = false;
+    return () => {
+      disposed.current = true;
+      connRef.current?.close();
+      muterRef.current?.dispose();
+      void wake.stop();
+    };
+  }, [wake]);
+
+  const toFallback = useCallback(() => {
+    connRef.current?.close();
+    navigate(fallbackPath(lang), true);
+  }, [lang]);
+
+  const onEvent = useCallback(
+    (ev: ClientEvent) => {
+      setView((v) => reduceView(v, ev, performance.now()));
+      if (ev.event === 'play') void clipRef.current?.play(ev.data);
+      // The session ended. Before compressions started: today's coach. Once they have, nobody is sent back to
+      // the beginning mid-CPR: this screen stays, with the local count and the buttons.
+      if (ev.event === 'ended' && endedAction(viewRef.current) === 'fallback') toFallback();
+    },
+    [toFallback],
+  );
+
+  const start = () => {
+    if (connecting) return;
+    setConnecting(true);
+    const audioEl = audioRef.current!;
+    // Everything that needs the tap's permission starts now, before any await.
+    const mic: Promise<MediaStream> = navigator.mediaDevices?.getUserMedia ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(new Error('no mic'));
+    mic.catch(() => undefined);
+    try {
+      if (typeof speechSynthesis !== 'undefined') speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    } catch {
+      /* no speech: the visual count still works */
+    }
+    const { muter, clips } = createClipWiring({
+      audioEl,
+      outbox: outbox.current,
+      onBlocked: () => resume.markBlocked(),
+      fetch: (u) => timedFetch(u),
+      createAudio: (u) => new Audio(u),
+      objectUrl: { create: (b) => URL.createObjectURL(b), revoke: (u) => URL.revokeObjectURL(u) },
+    });
+    muterRef.current = muter;
+    clipRef.current = clips;
+    void wake.start();
+    void runStart({
+      mic,
+      createIncident: () => createPracticeIncident(timedFetch, lang),
+      connect: (inc) =>
+        connectAgent({
+          incidentId: inc.id,
+          token: inc.token,
+          lang,
+          onEvent,
+          audioEl,
+          getUserMedia: () => mic,
+          RTCPeerConnection,
+          fetch: timedFetch,
+          EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
+          onAudioBlocked: () => resume.markBlocked(),
+          muter,
+          onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
+        }),
+      isDisposed: () => disposed.current,
+      onConnected: (conn, inc) => {
+        connRef.current = conn;
+        outbox.current.attach(conn);
+        setLeashToken(inc.leashToken);
+        setConnecting(false);
+      },
+      onFallback: () => {
+        void wake.stop();
+        navigate(fallbackPath(lang), true);
+      },
+    });
+  };
+
+  // One clock for the count: the tiles and the spoken words come from the same loop.
+  const [count, setCount] = useState<CountState | null>(null);
+  const [elapsed, setElapsed] = useState('0:00');
+  useEffect(() => {
+    if (!view.counting) {
+      setCount(null);
+      return;
+    }
+    const t0 = performance.now();
+    let raf = 0;
+    const speaker = lang === 'en' || lang === 'hi' ? browserCountSpeaker(lang, () => countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current })) : null;
+    const tick = () => {
+      const ms = performance.now() - t0;
+      const next = countAt(ms);
+      setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
+      speaker?.tick(ms); // only the newest fresh word is ever spoken
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      cancelAllSpeech(); // marks any fallback line being spoken as cut off, then cancels the engine
+    };
+  }, [view.counting, lang]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const v = viewRef.current;
+      setElapsed(formatElapsed(v.cprMs + (v.counting ? performance.now() - v.cprAt : 0)));
+    }, 500);
+    return () => clearInterval(id);
+  }, []);
+
+  // Is the Live voice audible right now? Used only to lower the count to 40%.
+  useEffect(() => {
+    let ctx: AudioContext | null = null;
+    let analyser: AnalyserNode | null = null;
+    let hold = 0;
+    const buf = new Uint8Array(256);
+    const id = window.setInterval(() => {
+      const el = audioRef.current;
+      try {
+        if (!analyser && el?.srcObject) {
+          ctx = new AudioContext();
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          ctx.createMediaStreamSource(el.srcObject as MediaStream).connect(analyser);
+        }
+        if (analyser && el && !el.muted) {
+          analyser.getByteTimeDomainData(buf);
+          let peak = 0;
+          for (const b of buf) peak = Math.max(peak, Math.abs(b - 128));
+          if (peak > 6) hold = Date.now() + 500;
+        }
+      } catch {
+        /* no analyser: the count simply stays at full volume */
+      }
+      liveAudible.current = Date.now() < hold;
+    }, 120);
+    return () => {
+      clearInterval(id);
+      void ctx?.close();
+    };
+  }, []);
+
+  const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
+  // With the session gone the buttons still work: they act on the local count.
+  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
+    if (viewRef.current.ended) setView((v) => degradedButton(v, a));
+    else outbox.current.button(a);
+  };
+
+  return (
+    <>
+      <audio ref={audioRef} autoPlay playsInline hidden />
+      <Coach2View
+        lang={lang}
+        theme={theme}
+        step={view.step}
+        status={status}
+        elapsed={elapsed}
+        count={count}
+        connecting={connecting}
+        onStart={start}
+        onBreathing={() => press('breathing')}
+        onCrew={() => press('crew')}
+        onPrimary={(a) => press(a as 'ready' | 'not_breathing' | 'resume')}
+        leashHref={leashToken ? `/leash/${leashToken}` : null}
+        soundBlocked={blocked ? { onTap: () => void resume.tap(audioRef.current!) } : null}
+      />
+    </>
+  );
+}
