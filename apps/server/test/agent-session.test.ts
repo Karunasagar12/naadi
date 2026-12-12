@@ -92,11 +92,21 @@ const sent = () => fake.sideband.sent as any[];
 const sentTypes = () => sent().map((m) => m.type);
 const outputs = () => sent().filter((m) => m.type === 'response.item.create').map((m) => JSON.parse(m.item.output));
 
+/**
+ * Real Live gives every transcript delta its audio-clock start_ms and end_ms. A delta with neither has no trustworthy start
+ * (it is taken as the earliest possible), so the helper stamps its deltas the way Live does: the audio clock is the server
+ * clock, the transcript runs 900 ms behind it, so the mapped start is "arrival minus 900 ms" once three deltas have calibrated it.
+ */
+const stamp = () => {
+  const end = clock.now();
+  return { start_ms: end - 900, end_ms: end };
+};
+
 /** The caller speaks: one delta per word 100 ms apart, then quiet long enough to close the utterance. */
 async function say(text: string) {
   for (const w of text.split(' ')) {
     lastDeltaId = `d${++dn}`;
-    fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: lastDeltaId });
+    fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, ...stamp(), event_id: lastDeltaId });
     clock.advance(100);
   }
   clock.advance(700);
@@ -400,18 +410,29 @@ describe('stop_cpr evidence is built by the server', () => {
     expect(outputs().at(-1)).toMatchObject({ ok: false });
   });
 
-  it('in live mode the question counts as played 2.5 s after the last output transcript delta', async () => {
+  it('in live mode too the confirming question is the recorded clip, and it counts as played only when the browser reports that clip ended', async () => {
     make({ fixedLines: 'live' });
     await toCpr();
-    await say('the ambulance is here');
-    await tool('ask_stop_confirmation', { kind: 'crew' });
+    s.onButton('crew'); // the machine raises the crew question
+    const q = of('play').at(-1)!.data;
+    expect(q.line).toBe('CONFIRM_AMBULANCE');
+    expect(q.confirmationId).toBeDefined();
+    fake.decisions.length = 0;
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+    // Live says something else, then 2.5 s of quiet: that is not the question having been played.
     voice('Keep pushing. Has the ambulance team taken over?');
-    clock.advance(2500);
-    clock.advance(5000);
-    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+    clock.advance(6000);
+    await say('the ambulance is here'); // a perfect reply, but the clip has not been reported ended
+    await flush();
+    expect(lastState().phase).not.toBe('HANDOVER');
+    expect(lastState().counting).toBe(true);
+    // the clip ends; only a reply after that counts
+    s.onClipEnded(q.line);
+    s.onPlayed(q.confirmationId!);
+    clock.advance(2100);
     await say('the ambulance is here');
-    await tool('stop_cpr', { kind: 'crew' });
-    expect(outputs().at(-1)).toEqual({ ok: true });
+    await flush();
+    expect(lastState().phase).toBe('HANDOVER');
   });
 });
 
@@ -986,7 +1007,8 @@ describe('second review', () => {
       expect(lastState().phase).toBe('HANDOVER');
       voice('Stop now and let the ambulance team take over.');
       clock.advance(2000);
-      expect(of('mute')).toHaveLength(0);
+      // The confirming clip silences the voice (11 s); the guard's own 2.5 s mute must not appear.
+      expect(of('mute').filter((m) => m.data.ms === 2500)).toHaveLength(0);
       expect(plays().filter((l) => l === 'KEEP_GOING')).toHaveLength(0);
     });
 
@@ -1166,7 +1188,7 @@ describe('final pass', () => {
   const words = (text: string) => {
     for (const w of text.split(' ')) {
       lastDeltaId = `d${++dn}`;
-      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: lastDeltaId });
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, ...stamp(), event_id: lastDeltaId });
       clock.advance(100);
     }
   };
@@ -1468,7 +1490,7 @@ describe('stop version when the delegation predates the reply', () => {
       clock.advance(5000);
       // the caller starts late and talks long: the reply closes about 7.5 s after the question ended
       for (const w of ['yes', 'he', 'is', 'breathing', 'normally']) {
-        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `r${++dn}` });
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, ...stamp(), event_id: `r${++dn}` });
         clock.advance(500);
       }
       clock.advance(800);
@@ -1776,6 +1798,7 @@ describe('stop version when the delegation predates the reply', () => {
       make({ fixedLines: 'live', agentTimeoutMs: 3000 });
       await toCpr();
       await tool('ask_stop_confirmation', { kind: 'breathing' });
+      for (let i = 0; i < 6 && s.playingClip; i++) s.onClipEnded(s.playingClip); // the question clip plays out
       fake.decide = (() => new Promise<never>(() => {})) as any;
       const ask = () => {
         const played = of('play');
@@ -1810,6 +1833,7 @@ describe('stop version when the delegation predates the reply', () => {
       make({ fixedLines: 'live' });
       await toCpr();
       await tool('ask_stop_confirmation', { kind: 'breathing' });
+      for (let i = 0; i < 6 && s.playingClip; i++) s.onClipEnded(s.playingClip); // the question clip plays out
       clock.advance(20_000);
       expect(lastState().phase).toBe('CPR');
       expect(of('play').some((e) => e.data.line === 'KEEP_GOING')).toBe(true);
@@ -1823,6 +1847,45 @@ describe('stop version when the delegation predates the reply', () => {
       await tool('report_breathing', { answer: 'normal' }, 'dEarly');
       expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
       expect(lastState().phase).toBe('ASK_BREATHING');
+    });
+  });
+
+  describe('Codex on 57002eb', () => {
+    it('1. a delta with no timestamps, arriving long after the caller spoke during the question, is never bound as a reply after it', async () => {
+      await toCpr();
+      await tool('ask_stop_confirmation', { kind: 'crew' });
+      const p = of('play').at(-1)!.data;
+      s.onClipEnded(p.line);
+      s.onPlayed(p.confirmationId!);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      // Spoken while the question played; the transcript has no start_ms/end_ms and arrives 2.5 s after the clip ended,
+      // so "arrival minus 900 ms" would land 1.6 s after it.
+      clock.advance(2500);
+      for (const w of ['the', 'ambulance', 'is', 'here']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `n${++dn}` });
+        clock.advance(100);
+      }
+      clock.advance(1500);
+      await flush();
+      expect((s as any).lastUtt.fromCaller).toBe(false);
+      expect(lastState().phase).not.toBe('HANDOVER');
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('cheap. losing the sideband clears the utterance flush timer, so no fallback timer is created afterwards', async () => {
+      s.close();
+      make({ agentTimeoutMs: 2500 });
+      await toCpr();
+      autoDelegate = false;
+      for (const w of ['the', 'ambulance', 'is', 'here']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, ...stamp(), event_id: `f${++dn}` });
+        clock.advance(100);
+      }
+      fake.dropSideband(); // the utterance is still open
+      clock.advance(10_000);
+      expect(s.ledgerLog.some((l) => l.tool === 'fallback_intent')).toBe(false);
+      expect((s as any).respTimers.size).toBe(0);
     });
   });
 

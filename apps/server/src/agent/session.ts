@@ -304,7 +304,6 @@ export class AgentSession {
   private outPhase: Phase = 'IDLE';
   private outH: unknown = null;
   private guardUntil = 0;
-  private liveConfirm: { id: number; h: unknown } | null = null;
   private spokenUntil = 0;
 
   private readonly records: HandoverEvent[] = [];
@@ -494,12 +493,11 @@ export class AgentSession {
     void reason;
     this.liveEnded = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, ...this.respTimers.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, ...this.respTimers.values()]) {
       if (h != null) t.clear(h);
     }
     this.flushH = this.outH = this.limitH = this.idleH = null;
     this.respTimers.clear();
-    this.liveConfirm = null;
     this.outBuf = '';
     this.releaseWaiters(false);
     this.endOpenAI();
@@ -512,7 +510,7 @@ export class AgentSession {
     this.closed = true;
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -520,7 +518,6 @@ export class AgentSession {
     this.waiting.clear();
     this.clipQueue = [];
     this.clipPlaying = null;
-    this.liveConfirm = null;
     this.releaseWaiters(false);
     this.endOpenAI();
     if (this.started) this.emit({ event: 'ended', data: { reason } });
@@ -626,6 +623,9 @@ export class AgentSession {
     // Nothing is listening any more: no pending keyword-fallback timer may fire on an old utterance.
     for (const h of this.respTimers.values()) this.d.timers.clear(h);
     this.respTimers.clear();
+    // ...and the utterance flush timer must not create a new one afterwards.
+    if (this.flushH != null) this.d.timers.clear(this.flushH);
+    this.flushH = null;
     this.emit({ event: 'mute', data: { ms: LOST_MUTE_MS } });
     this.setListening('agent_down');
   }
@@ -653,14 +653,16 @@ export class AgentSession {
     if (typeof ev.delta !== 'string' || ev.delta.trim() === '') return;
     const arrival = this.d.now();
     const wasOpen = this.utter.pending;
-    const speechAt = this.providerSpeechAt(ev, arrival);
+    // No trustworthy start (no timestamps at all, or not calibrated yet) is the earliest possible start, so that such an
+    // utterance fails "reply after the question" when in doubt, instead of being bound on "arrival minus 900 ms".
+    const speechAt = this.providerSpeechAt(ev, arrival) ?? this.connectedAt;
     const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined, speechAt);
     if (finished) this.onUtteranceDone(finished);
     if (!this.utter.pending) return; // an empty delta
     this.armIdle();
     // A new utterance begins at its FIRST word, so a correction is visible to the gate at once
     // (evidence built from an earlier reply is then superseded) instead of after the silence.
-    if (!wasOpen || finished) this.onUtteranceStart(speechAt ?? arrival - TRANSCRIPT_LAG_MS);
+    if (!wasOpen || finished) this.onUtteranceStart(speechAt);
     if (this.utter.full) {
       const cut = this.utter.flushNow();
       if (cut) this.onUtteranceDone(cut);
@@ -845,7 +847,6 @@ export class AgentSession {
     if (typeof ev.delta !== 'string') return;
     void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
-    if (this.liveConfirm) this.armLivePlayed();
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
     const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
@@ -921,17 +922,6 @@ export class AgentSession {
       phaseBefore: phase, phaseAfter: this.agent.coach.phase,
       summary: `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
     });
-  }
-
-  private armLivePlayed(): void {
-    const lc = this.liveConfirm;
-    if (!lc) return;
-    if (lc.h != null) this.d.timers.clear(lc.h);
-    lc.h = this.setT(() => {
-      const c = this.liveConfirm;
-      this.liveConfirm = null;
-      if (c) this.notePlayedNow(c.id);
-    }, LIVE_PLAYED_GAP_MS);
   }
 
   // ----- backend tool calls
@@ -1337,7 +1327,8 @@ export class AgentSession {
     }
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
-    const asClip = FIXED_LINES.includes(id) && (this.d.fixedLines === 'clip' || id === 'KEEP_GOING');
+    // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
+    const asClip = FIXED_LINES.includes(id) && (this.d.fixedLines === 'clip' || id === 'KEEP_GOING' || id === 'CONFIRM_BREATHING' || id === 'CONFIRM_AMBULANCE');
     if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
@@ -1360,10 +1351,6 @@ export class AgentSession {
     this.exactTexts.push({ text, at: this.d.now() });
     if (this.exactTexts.length > 8) this.exactTexts.shift();
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
-    if (confirmationId !== undefined) {
-      if (this.liveConfirm?.h != null) this.d.timers.clear(this.liveConfirm.h);
-      this.liveConfirm = { id: confirmationId, h: null };
-    }
   }
 
   private nextClip(): void {
