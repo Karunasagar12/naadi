@@ -5,14 +5,14 @@ import { LANGS } from '../src/types.js';
 
 /** The words each confirm line tells the rescuer to say. */
 const SAY: Record<string, [string, string]> = {
-  en: ['breathing normally', 'they are here'],
-  hi: ['साँस ले रहे हैं', 'वे आ गए'],
-  ta: ['மூச்சு விடுறாங்க', 'வந்துட்டாங்க'],
-  te: ['ఊపిరి తీసుకుంటున్నారు', 'వచ్చేశారు'],
-  kn: ['ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ', 'ಬಂದಿದ್ದಾರೆ'],
-  ml: ['ശ്വസിക്കുന്നുണ്ട്', 'അവർ എത്തി'],
-  bn: ['শ্বাস নিচ্ছেন', 'ওনারা এসে গেছেন'],
-  mr: ['श्वास घेत आहेत', 'ते आले आहेत'],
+  en: ['breathing normally', 'the ambulance is here'],
+  hi: ['साँस ले रहे हैं', 'एम्बुलेंस आ गई'],
+  ta: ['மூச்சு விடுறாங்க', 'ஆம்புலன்ஸ் வந்துடுச்சு'],
+  te: ['ఊపిరి తీసుకుంటున్నారు', 'అంబులెన్స్ వచ్చింది'],
+  kn: ['ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ', 'ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂತು'],
+  ml: ['ശ്വസിക്കുന്നുണ്ട്', 'ആംബുലൻസ് വന്നു'],
+  bn: ['শ্বাস নিচ্ছেন', 'অ্যাম্বুলেন্স এসেছে'],
+  mr: ['श्वास घेत आहेत', 'अ‍ॅम्ब्युलन्स आली'],
 };
 
 describe('confirm lines ask for words the coach understands', () => {
@@ -21,8 +21,8 @@ describe('confirm lines ask for words the coach understands', () => {
     expect(LINES[lang].CONFIRM_BREATHING).toContain(b);
     expect(LINES[lang].CONFIRM_AMBULANCE).toContain(a);
     expect(matchIntent(b, lang)?.intent).toBe('BREATHING');
-    // A bare "they're here" answers the confirm question (the machine accepts ARRIVED there) but can't raise it.
-    expect(matchIntent(a, lang)?.intent).toBe('ARRIVED');
+    // The line asks for words that name the ambulance, so what it asks for is heard as AMBULANCE (issue #2).
+    expect(matchIntent(a, lang)?.intent).toBe('AMBULANCE');
   });
 
   it.each(LANGS)('%s lines never claim help was sent', (lang) => {

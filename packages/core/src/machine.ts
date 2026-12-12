@@ -436,9 +436,9 @@ export function step(s: CoachState, e: CoachEvent): Step {
       const wanted: Intent = s.phase === 'CONFIRM_BREATHING' ? 'BREATHING' : 'AMBULANCE';
       // What counts: the rescuer saying the thing itself, or tapping its labelled button.
       // The network can raise the question but never answer it.
-      // A bare "they're here" answers this question, and only this one: it can't raise it.
-      const arrived = s.phase === 'CONFIRM_AMBULANCE' && e.intent === 'ARRIVED';
-      const confirmed = e.source !== 'network' && (e.intent === wanted || arrived || (e.intent === 'YES' && e.source === 'button'));
+      // A bare "they're here" / "Papa aa gaye" (ARRIVED, no crew word) confirms nothing: it could be
+      // anyone. The question names the ambulance, so only the ambulance, doctors or crew arriving counts.
+      const confirmed = e.source !== 'network' && (e.intent === wanted || (e.intent === 'YES' && e.source === 'button'));
       if (confirmed) {
         if (s.phase === 'CONFIRM_AMBULANCE') return enterHandover(s, e.now);
         const stopped = stopBeat(s, e.now);
@@ -469,7 +469,9 @@ export function step(s: CoachState, e: CoachEvent): Step {
 
     case 'RECOVERY': {
       if (e.type !== 'INTENT') return { state: s, effects: [] };
-      if (e.intent === 'NOT_BREATHING' || e.intent === 'NO') return enterPosition(s, e.now, [{ type: 'record', kind: 'not_breathing', detail: 'stopped again' }]);
+      // Only an explicit "not breathing" (or the button) restarts CPR on someone who was breathing.
+      // A plain "no", "not yet" or "the ambulance hasn't arrived" says nothing about their breathing.
+      if (e.intent === 'NOT_BREATHING') return enterPosition(s, e.now, [{ type: 'record', kind: 'not_breathing', detail: 'stopped again' }]);
       if (e.intent === 'AMBULANCE') return enterHandover(s, e.now);
       if (e.intent === 'REPEAT') return { state: s, effects: [say(s, 'RECOVERY')] };
       return { state: s, effects: [] };
