@@ -6,6 +6,8 @@ export interface ClientConfig {
   tts: boolean;
   /** The server speaks the coach's fixed lines (GET /api/voice/:lang/:id). */
   voices?: boolean;
+  /** The server can run the live agent coach (an OpenAI key is set). */
+  agent?: boolean;
   /** Length of one simulated network minute in ms; 60000 means real time. */
   netMinuteMs?: number;
 }
