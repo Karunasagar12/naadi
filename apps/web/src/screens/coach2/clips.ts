@@ -17,8 +17,8 @@ export const STEP_CLIPS: Partial<Record<AgentStep, StepClip>> = {
   shout: { src: '/coach2/clips/shout.mp4', poster: '/coach2/clips/shout.jpg' },
   breathing: { src: '/coach2/clips/breathing.mp4', poster: '/coach2/clips/breathing.jpg' },
   hands: { src: '/coach2/clips/hands.mp4', poster: '/coach2/clips/hands.jpg' },
-  // Measured ~100 compressions/min in the cut; 110/100 = 1.10 (within 0.75–1.35).
-  push: { src: '/coach2/clips/push.mp4', poster: '/coach2/clips/push.jpg', playbackRate: 1.1 },
+  // Measured ~72 compressions/min; 110/72 ≈ 1.53 is outside 0.75–1.35, so leave rate at 1.
+  push: { src: '/coach2/clips/push.mp4', poster: '/coach2/clips/push.jpg' },
   // recovery: no clean cut without an AED in frame — see CLIPS.md
 };
 

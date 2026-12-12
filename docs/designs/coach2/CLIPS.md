@@ -6,8 +6,8 @@ Short silent looping clips for the five Coach2 step screens. Raw downloads staye
 
 ### Pexels (hands, push)
 
-- https://www.pexels.com/video/hands-on-cpr-training-with-mannequin-outdoors-32252415/
-- Related candidates also reviewed: https://www.pexels.com/video/person-practicing-cpr-3981773/ and https://www.pexels.com/video/a-man-practicing-the-right-way-of-doing-cpr-3981779/ (not used in the final cuts).
+- https://www.pexels.com/video/person-practicing-cpr-3981773/ (indoor: two people kneeling beside a training manikin on a red floor, side view).
+- Also reviewed: https://www.pexels.com/video/a-man-practicing-the-right-way-of-doing-cpr-3981779/ (slower compressions; not used) and https://www.pexels.com/video/hands-on-cpr-training-with-mannequin-outdoors-32252415/ (earlier outdoor cut was too tight on pink sleeves — replaced).
 - Licence as stated on the Pexels License page (https://www.pexels.com/license/): *“All photos and videos on Pexels can be downloaded and used for free. Attribution is not required. You can modify the photos and videos from Pexels. You can use them for commercial and noncommercial purposes. You do not need to ask permission from or provide credit to the photographer or Pexels…”* (live page was Cloudflare-gated when quoting; text matches the published Pexels License).
 
 ### Wikimedia Commons (shout, breathing)
@@ -24,19 +24,19 @@ Credits also appear on the Coach2 handover screen.
 | Step | Clip? | Source | Time range | What the frames show | Files (approx.) |
 | --- | --- | --- | --- | --- | --- |
 | shout | yes | Wikimedia Save a Life Cymru | 17.0–22.0 s (5 s) | Rescuer in red taps/shakes the casualty’s shoulders; no text overlay (text begins ~23 s) | shout.mp4 ~422 KB, shout.jpg ~21 KB |
-| breathing | yes | Wikimedia Save a Life Cymru | 166.0–172.5 s (6.5 s) | Look-listen-feel: hand on forehead / face, other hand on chest/abdomen watching for breathing; before the cloth at ~175 s; no rescue breaths | breathing.mp4 ~410 KB, breathing.jpg ~24 KB |
-| hands | yes | Pexels 32252415 | 1.0–6.5 s (5.5 s) | Heel of hand / interlaced hands on the centre of a training manikin chest (square crop excludes kit/BVM) | hands.mp4 ~430 KB, hands.jpg ~30 KB |
-| push | yes | Pexels 32252415 | 2.7–8.7 s (6.0 s) | Chest compressions on the same manikin; loop starts/ends near the bottom of the compression cycle; same square crop | push.mp4 ~617 KB, push.jpg ~30 KB |
+| breathing | yes | Wikimedia Save a Life Cymru | 166.0–172.5 s (6.5 s) | **Shows a real person (actor), not a manikin.** Look-listen-feel: one hand on the forehead/face to open the airway, the other on the chest/abdomen watching for normal breathing; before the cloth at ~175 s; no rescue breaths | breathing.mp4 ~410 KB, breathing.jpg ~24 KB |
+| hands | yes | Pexels 3981773 | 1.0–6.0 s (5 s) | Gloved hands held interlaced on the centre of a training manikin chest; manikin torso and rescuer’s forearms fill the middle of a 4:3 crop (BVM near the head is out of frame) | hands.mp4 ~206 KB, hands.jpg ~27 KB |
+| push | yes | Pexels 3981773 | 2.8–9.2 s (6.4 s) | Steady compressions on the same manikin; loop starts and ends near a compression bottom; same 4:3 crop | push.mp4 ~245 KB, push.jpg ~27 KB |
 | recovery | **no** | — | — | Every candidate stretch that shows rolling onto the side also shows an AED / defibrillator pads, or is otherwise unclean. No clip invented. | — |
 
-Encode for every clip: H.264 mp4, yuv420p, `+faststart`, no audio, 24 fps, short side ≤720 px, cropped ~4:3 (shout/breathing) or 1:1 (hands/push).
+Encode for every clip: H.264 mp4, yuv420p, `+faststart`, no audio, 24 fps, short side ≤720 px, cropped ~4:3 around the action.
 
 ## Push speed
 
-- In the 6.0 s cut, about **10** compression bottoms were counted → **~100 compressions per minute**.
+- In the 6.4 s cut, about **7** compression bottoms were counted over ~5.0 s of span → **~72 compressions per minute**.
 - Target coaching rate is **110 / min**.
-- `playbackRate = 110 / 100 = 1.10` (inside the allowed 0.75–1.35 band; applied only on the push `<video>`).
-- Effective on-screen rate ≈ 110/min (±5%).
+- Required factor `110 / 72 ≈ 1.53` is **outside** the allowed 0.75–1.35 band, so **playbackRate is left at 1** (no speed change).
+- Pexels 3981779 was slower still (~60/min) and was not used.
 
 ## What could not be verified
 
