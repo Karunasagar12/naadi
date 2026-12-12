@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, ClipPlayer, countVolume, countWordsDue, pickWordToSpeak, MAX_LATE_MS } from '../coach2-audio';
+import { COUNT_WORDS, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -147,6 +147,16 @@ describe('ClipPlayer', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(b.deps.onClipEnded).toHaveBeenCalledTimes(1);
   });
+  it('the watchdog pauses the stalled clip BEFORE unmuting the Live voice', async () => {
+    const { deps, audio } = clipDeps({ duration: 1 });
+    const order: string[] = [];
+    audio.pause = vi.fn(() => void order.push('pause'));
+    deps.muteLive = vi.fn((m: boolean) => void order.push(m ? 'mute' : 'unmute'));
+    await new ClipPlayer(deps).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 3 });
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(order).toEqual(['mute', 'pause', 'unmute']);
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+  });
   it('res.blob() that hangs falls back instead of blocking', async () => {
     const { deps, spoken } = clipDeps();
     deps.fetch = vi.fn(async () => ({ ok: true, blob: () => new Promise<Blob>(() => undefined) }) as unknown as Response);
@@ -208,5 +218,34 @@ describe('AudioResume (tap to resume sound)', () => {
     const r = new AudioResume();
     r.markBlocked();
     expect(r.blocked).toBe(true);
+  });
+});
+
+
+describe('cancelling speech (the count code cancels the speech engine)', () => {
+  function stubSpeech() {
+    const utterances: { text: string; onend: (() => void) | null; onerror: (() => void) | null; voice?: unknown; lang?: string }[] = [];
+    vi.stubGlobal('SpeechSynthesisUtterance', class { onend = null; onerror = null; constructor(public text: string) { utterances.push(this as never); } });
+    vi.stubGlobal('speechSynthesis', { getVoices: () => [{ lang: 'en-IN' }], speak: vi.fn(), cancel: vi.fn(), speaking: false, pending: false });
+    return utterances;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  it('a cut-off fallback line never reports heard, even if the engine fires end (Safari)', () => {
+    const u = stubSpeech();
+    const onEnd = vi.fn();
+    speakText('Are they breathing normally?', 'en', onEnd);
+    cancelAllSpeech();
+    u[0]!.onend?.(); // Safari fires end, not error, on cancel
+    expect(onEnd.mock.calls).toEqual([[false]]);
+    expect((globalThis as unknown as { speechSynthesis: { cancel: () => void } }).speechSynthesis.cancel).toHaveBeenCalled();
+  });
+  it('a line that finishes by itself still reports heard, once', () => {
+    const u = stubSpeech();
+    const onEnd = vi.fn();
+    speakText('hello', 'en', onEnd);
+    u[0]!.onend?.();
+    u[0]!.onend?.();
+    cancelAllSpeech();
+    expect(onEnd.mock.calls).toEqual([[true]]);
   });
 });

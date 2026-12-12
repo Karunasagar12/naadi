@@ -371,6 +371,49 @@ describe('connectAgent: resilience', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it('a button that fails twice reports it, then retries every 2 s up to 5 more times', async () => {
+    const x = setup();
+    const onButtonFailed = vi.fn();
+    const p = connectAgent({ ...x.deps, onButtonFailed });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    x.fetchMock.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onButtonFailed).toHaveBeenCalledWith('breathing');
+    expect(x.fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(x.fetchMock).toHaveBeenCalledTimes(7);
+    expect(onButtonFailed).toHaveBeenCalledTimes(1);
+  });
+  it('a background retry that succeeds stops the retrying', async () => {
+    const x = setup();
+    const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    let n = 0;
+    x.fetchMock.mockImplementation(async () => {
+      if (++n <= 3) throw new Error('offline');
+      return { ok: true, status: 204 } as Response;
+    });
+    conn.button('crew');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(x.fetchMock).toHaveBeenCalledTimes(4);
+  });
+  it('a button that works the first time never reports failure', async () => {
+    const x = setup();
+    const onButtonFailed = vi.fn();
+    const p = connectAgent({ ...x.deps, onButtonFailed });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onButtonFailed).not.toHaveBeenCalled();
+  });
   it('uses a shared muter when given one, so clips and server mutes have one owner', async () => {
     const x = setup();
     const muter = { muteFor: vi.fn(), setClip: vi.fn(), dispose: vi.fn() };

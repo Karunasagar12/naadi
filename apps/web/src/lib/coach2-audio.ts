@@ -83,6 +83,8 @@ export function speakCountWord(lang: 'en' | 'hi', beat: 1 | 2 | 3 | 4, volume: n
   speechSynthesis.speak(u);
 }
 
+let cancelActiveSpeech: (() => void) | null = null;
+
 /**
  * Speak a line's text with the phone's voice. `onEnd(true)` only when the speech finished by itself; with no
  * speech engine, no voice for the language, an error or a cancel it is `onEnd(false)`, so nothing that was not
@@ -94,9 +96,25 @@ export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice;
   u.lang = voice.lang;
-  u.onend = () => onEnd(true);
-  u.onerror = () => onEnd(false);
+  let over = false;
+  const end = (ok: boolean) => {
+    if (over) return;
+    over = true;
+    if (cancelActiveSpeech === cancel) cancelActiveSpeech = null;
+    onEnd(ok);
+  };
+  // Marked cancelled BEFORE the engine is cancelled: Safari fires `end`, not `error`, on cancel.
+  const cancel = () => end(false);
+  cancelActiveSpeech = cancel;
+  u.onend = () => end(true);
+  u.onerror = () => end(false);
   speechSynthesis.speak(u);
+}
+
+/** Cancel everything the speech engine is saying. A fallback line being spoken is reported as not heard. */
+export function cancelAllSpeech() {
+  cancelActiveSpeech?.();
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }
 
 export interface PlayEvent {
@@ -185,7 +203,7 @@ export class ClipPlayer {
       clearTimeout(watchdog);
       const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
       this.d.speak(text, ev.lang, (ok) => finish(ok));
-      watchdog = setTimeout(() => finish(false), UNKNOWN_DURATION_MS + END_SLACK_MS);
+      watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
     };
     try {
       const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}`);
@@ -206,7 +224,7 @@ export class ClipPlayer {
       }
       if (done) return;
       const ms = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : UNKNOWN_DURATION_MS;
-      watchdog = setTimeout(() => finish(false), ms + END_SLACK_MS);
+      watchdog = setTimeout(abort, ms + END_SLACK_MS); // pauses the stalled clip first, then unmutes Live
     } catch {
       fallback();
     }

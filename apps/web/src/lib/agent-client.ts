@@ -66,6 +66,8 @@ export interface ConnectDeps {
   EventSource: OpenStream;
   /** Called when the browser refuses to play the Live voice (needs a tap). */
   onAudioBlocked?: () => void;
+  /** A button press failed twice (it keeps retrying in the background): the screen acts on its local count. */
+  onButtonFailed?: (action: AgentAction) => void;
   /** The single owner of the Live element's `muted`. Pass the same one to the clip player. */
   muter?: MuterLike;
 }
@@ -129,11 +131,33 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const base = `/api/agent/${encodeURIComponent(d.incidentId)}`;
   const headers = { 'content-type': 'application/json', 'x-incident-token': d.token };
   const send = () => (path: string, body: unknown) => d.fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true });
-  /** Fire and forget, but one retry after 500 ms for a dropped request or a 5xx (a 4xx will not get better). */
-  const post = (path: string, body: unknown) => {
-    const once = () => send()(path, body).then((r) => (r.ok || r.status < 500 ? true : false), () => false);
+  let closed = false;
+  /**
+   * Fire and forget, but one retry after 500 ms for a dropped request or a 5xx (a 4xx will not get better).
+   * With `onFail` (buttons): if the retry fails too, report it once and keep trying every 2 s, up to 5 more times.
+   */
+  const post = (path: string, body: unknown, onFail?: () => void) => {
+    const once = () => send()(path, body).then((r) => r.ok || r.status < 500, () => false);
     void once().then((ok) => {
-      if (!ok) setTimeout(() => void once(), 500);
+      if (ok) return;
+      setTimeout(() => {
+        if (closed) return;
+        void once().then((ok2) => {
+          if (ok2 || !onFail) return;
+          onFail();
+          let left = 5;
+          const again = () => {
+            if (closed || left-- <= 0) return;
+            setTimeout(() => {
+              if (closed) return;
+              void once().then((good) => {
+                if (!good) again();
+              });
+            }, 2000);
+          };
+          again();
+        });
+      }, 500);
     });
   };
 
@@ -152,6 +176,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   let channel: RTCDataChannel | null = null;
   const release = () => {
     stream?.close();
+    closed = true;
     clearTimeout(downTimer);
     muter.dispose();
     mic.getTracks().forEach((t) => t.stop());
@@ -230,7 +255,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   return {
     played: (confirmationId) => post('played', { confirmationId }),
     clipEnded: (line) => post('clip-ended', { line }),
-    button: (action) => post('button', { action }),
+    button: (action) => post('button', { action }, () => d.onButtonFailed?.(action)),
     muteVoice,
     close: release,
   };

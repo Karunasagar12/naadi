@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
-import { ClipPlayer, canSpeakCount, countVolume, countWordsDue, pickWordToSpeak, speakCountWord, speakText, speechEngineBusy } from '../../lib/coach2-audio';
-import { VoiceMuter } from '../../lib/voice-mute';
+import { cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
+import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
 import { AudioResume } from '../../lib/audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
@@ -82,18 +83,16 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     } catch {
       /* no speech: the visual count still works */
     }
-    const muter = new VoiceMuter(audioEl);
-    muterRef.current = muter;
-    clipRef.current = new ClipPlayer({
+    const { muter, clips } = createClipWiring({
+      audioEl,
+      outbox: outbox.current,
+      onBlocked: () => resume.markBlocked(),
       fetch: (u) => timedFetch(u),
       createAudio: (u) => new Audio(u),
       objectUrl: { create: (b) => URL.createObjectURL(b), revoke: (u) => URL.revokeObjectURL(u) },
-      speak: speakText,
-      muteLive: (m) => muter.setClip(m),
-      onClipEnded: (l) => outbox.current.clipEnded(l),
-      onPlayed: (id) => outbox.current.played(id),
-      onBlocked: () => resume.markBlocked(),
     });
+    muterRef.current = muter;
+    clipRef.current = clips;
     void wake.start();
     void runStart({
       mic,
@@ -111,6 +110,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          onButtonFailed: (a) => setView((v) => (a === 'breathing' || a === 'crew' ? degradedButton(v, a) : v)),
         }),
       isDisposed: () => disposed.current,
       onConnected: (conn, inc) => {
@@ -135,25 +135,19 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       return;
     }
     const t0 = performance.now();
-    let prev = -1;
     let raf = 0;
-    const speak = lang === 'en' || lang === 'hi';
+    const speaker = lang === 'en' || lang === 'hi' ? browserCountSpeaker(lang, () => countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current })) : null;
     const tick = () => {
       const ms = performance.now() - t0;
       const next = countAt(ms);
       setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
-      if (speak && canSpeakCount(lang)) {
-        // Only the newest due beat, only if fresh: a locked screen never queues stale numbers.
-        const w = pickWordToSpeak(countWordsDue(prev, ms, true), ms, speechEngineBusy());
-        if (w) speakCountWord(lang as 'en' | 'hi', w.beat, countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current }));
-      }
-      prev = ms;
+      speaker?.tick(ms); // only the newest fresh word is ever spoken
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+      cancelAllSpeech(); // marks any fallback line being spoken as cut off, then cancels the engine
     };
   }, [view.counting, lang]);
 
