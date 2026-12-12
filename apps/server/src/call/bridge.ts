@@ -47,9 +47,33 @@ export interface CallBridgeDeps {
   onEnded?: (reason: string) => void;
 }
 
+/** At least this share of a line's words, in order, must be in what the Live voice said for it to be that line. */
+export const LINE_MATCH = 0.8;
+
+const wordsOf = (t: string): string[] => t.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+
+/** True when 80% of `line`'s words appear, in order, among the words of `said`. */
+export function saidLine(said: string, line: string): boolean {
+  const want = wordsOf(line);
+  if (want.length === 0) return true;
+  const got = wordsOf(said);
+  let i = 0;
+  let hit = 0;
+  for (const w of got) {
+    if (i < want.length && w === want[i]) {
+      i++;
+      hit++;
+    }
+  }
+  return hit / want.length >= LINE_MATCH;
+}
+
 interface Say {
   resolve: () => void;
-  reject: () => void;
+  reject: (why?: string) => void;
+  /** The line asked for, and how much of the Live voice's transcript existed when it was asked. */
+  text: string;
+  from: number;
   started: boolean;
   /** Requested while another sentence was being spoken: begins only after a quiet gap. */
   needQuiet: boolean;
@@ -69,6 +93,10 @@ export class CallBridge implements AgentTransport {
   private lastLoudAt: number | null = null;
   private quietH: unknown = null;
   private readonly says: Say[] = [];
+  /** Everything the Live voice has said, word by word (its own transcript). */
+  private transcript = '';
+  /** How many characters have been trimmed off the front of `transcript`, so a line's start stays comparable. */
+  private trimmed = 0;
   private closing: { resolve: () => void } | null = null;
 
   constructor(private readonly d: CallBridgeDeps) {
@@ -116,6 +144,7 @@ export class CallBridge implements AgentTransport {
       ]);
       this.format = format;
       sock.onAudio((b) => this.onLiveAudio(sock, b));
+      sock.onEvent((ev) => this.onLiveEvent(sock, ev));
       return { sock, id };
     } catch {
       try {
@@ -179,6 +208,16 @@ export class CallBridge implements AgentTransport {
     }
   }
 
+  /** The Live voice's own transcript: what it actually said, which is what decides whether a line was heard. */
+  private onLiveEvent(from: LiveCallSocket, ev: any): void {
+    if (from !== this.sock || !ev || ev.type !== 'session.output_transcript.delta' || typeof ev.delta !== 'string') return;
+    this.transcript += ev.delta;
+    if (this.transcript.length > 20_000) {
+      this.trimmed += this.transcript.length - 10_000;
+      this.transcript = this.transcript.slice(-10_000);
+    }
+  }
+
   private heardLoud(): void {
     const t = this.d.now();
     this.lastLoudAt = t;
@@ -197,8 +236,11 @@ export class CallBridge implements AgentTransport {
   private quiet(): void {
     this.quietH = null;
     for (const s of this.says.splice(0)) {
-      if (s.started) s.resolve();
-      else {
+      if (s.started) {
+        // Loud audio is not enough: it must have been that line, in full.
+        if (saidLine(this.transcript.slice(Math.max(0, s.from - this.trimmed)), s.text)) s.resolve();
+        else s.reject('not_the_line');
+      } else {
         s.needQuiet = false;
         this.says.push(s);
       }
@@ -207,12 +249,14 @@ export class CallBridge implements AgentTransport {
 
   // ---------- AgentTransport ----------
 
-  sayFixed(_line: LineId, _lang: Lang, _text: string): Promise<void> {
+  sayFixed(_line: LineId, _lang: Lang, text: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const t = this.d.now();
       const say: Say = {
         resolve,
-        reject: () => reject(new Error('not heard')),
+        reject: (why = 'not_heard') => reject(new Error(why)),
+        text,
+        from: this.trimmed + this.transcript.length,
         started: false,
         needQuiet: this.lastLoudAt !== null && t - this.lastLoudAt < QUIET_MS,
         startH: null,
@@ -233,7 +277,7 @@ export class CallBridge implements AgentTransport {
     // What was being said is cut off: it was not heard to the end.
     for (const s of this.says.splice(0)) {
       if (s.startH != null) this.d.timers.clear(s.startH);
-      s.reject();
+      s.reject('muted');
     }
     if (this.quietH != null) this.d.timers.clear(this.quietH);
     this.quietH = null;

@@ -172,21 +172,28 @@ describe('mute', () => {
 
   it('a muted line that was being spoken is not heard to the end', async () => {
     await up();
-    const p = bridge.sayFixed('CONFIRM_BREATHING', 'en', 'x');
-    const out = p.then(() => 'ok', () => 'rejected');
+    const out = bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => 'ok', (e: Error) => e.message);
     speak(300);
     bridge.mute(2500);
     await flush();
-    expect(await out).toBe('rejected');
+    expect(await out).toBe('muted');
   });
 });
 
-describe('sayFixed: heard to the end', () => {
-  it('resolves 600 ms after the audio goes quiet', async () => {
+const Q = 'Say breathing normally, if they are breathing normally now.';
+/** The Live voice's own transcript of what it says: one delta per word. */
+function transcript(text: string) {
+  for (const w of text.split(' ')) live().emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `o${Math.random()}` });
+}
+const outcome = (p: Promise<void>) => p.then(() => 'heard', () => 'not heard');
+
+describe('sayFixed: heard to the end, and it was that line', () => {
+  it('resolves 600 ms after the audio goes quiet when the transcript is the line, in full', async () => {
     await up();
     let done = false;
-    void bridge.sayFixed('START', 'en', 'x').then(() => (done = true));
+    void bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => (done = true));
     speak(1000);
+    transcript(Q);
     silence(500);
     await flush();
     expect(done).toBe(false);
@@ -195,9 +202,73 @@ describe('sayFixed: heard to the end', () => {
     expect(done).toBe(true);
   });
 
+  it('case, punctuation and a few extra or missing words do not matter (80% of the words, in order)', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(800);
+    transcript('okay SAY breathing normally if they are breathing normally');
+    silence(700);
+    expect(await out).toBe('heard');
+  });
+
+  it('other speech instead of the question is not the question: rejected, not played', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(1500);
+    transcript('Keep pushing hard and fast, you are doing well.');
+    silence(700);
+    expect(await out).toBe('not heard');
+  });
+
+  it('the question cut off halfway is rejected', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(500);
+    transcript('Say breathing normally, if they');
+    silence(700);
+    expect(await out).toBe('not heard');
+  });
+
+  it('loud audio with no transcript at all is not the line', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(1000);
+    silence(700);
+    expect(await out).toBe('not heard');
+  });
+
+  it('words the voice said before the line was requested do not count', async () => {
+    await up();
+    transcript(Q);
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(1000);
+    transcript('Keep pushing.');
+    silence(700);
+    expect(await out).toBe('not heard');
+  });
+
+  it('the words in the right order, not the same words scrambled', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(800);
+    transcript('now they are breathing normally if say normally breathing');
+    silence(700);
+    expect(await out).toBe('not heard');
+  });
+
+  it('works in Hindi too', async () => {
+    await up();
+    const line = 'क्या वे सामान्य रूप से सांस ले रहे हैं? बोलिए, सामान्य सांस।';
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'hi', line));
+    speak(800);
+    transcript('क्या वे सामान्य रूप से सांस ले रहे हैं बोलिए सामान्य सांस');
+    silence(700);
+    expect(await out).toBe('heard');
+  });
+
   it('rejects if no audio starts within 4 seconds', async () => {
     await up();
-    const out = bridge.sayFixed('START', 'en', 'x').then(() => 'ok', () => 'rejected');
+    const out = outcome(bridge.sayFixed('START', 'en', 'x'));
     silence(3900);
     await flush();
     let settled = false;
@@ -205,26 +276,27 @@ describe('sayFixed: heard to the end', () => {
     await flush();
     expect(settled).toBe(false);
     silence(200);
-    expect(await out).toBe('rejected');
+    expect(await out).toBe('not heard');
   });
 
   it('digital silence from Live does not count as the line starting', async () => {
     await up();
-    const out = bridge.sayFixed('START', 'en', 'x').then(() => 'ok', () => 'rejected');
+    const out = outcome(bridge.sayFixed('START', 'en', 'x'));
     silence(4100);
-    expect(await out).toBe('rejected');
+    expect(await out).toBe('not heard');
   });
 
-  it('a line requested while another sentence is still being spoken is not credited with that sentence\'s audio', async () => {
+  it('a line requested while another sentence is still being spoken is not credited with that sentence', async () => {
     await up();
     speak(500);
     let done = false;
-    void bridge.sayFixed('CONFIRM_BREATHING', 'en', 'q').then(() => (done = true));
-    speak(500); // the earlier sentence goes on
-    silence(700); // ...and ends: quiet, but the question has not begun
+    void bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => (done = true));
+    speak(500);
+    silence(700);
     await flush();
     expect(done).toBe(false);
-    speak(800); // now the question itself
+    speak(800);
+    transcript(Q);
     silence(700);
     await flush();
     expect(done).toBe(true);

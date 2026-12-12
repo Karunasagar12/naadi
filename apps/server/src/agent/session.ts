@@ -607,8 +607,11 @@ export class AgentSession {
     }
   }
 
-  /** The call's transport says a fixed line was heard to the end (or was not). */
-  private callSays(t: AgentTransport, id: LineId, lang: Lang, text: string, confirmationId?: number): void {
+  /**
+   * The call's transport says a fixed line was heard to the end, and was that line (or was not). A confirming question
+   * that was not heard stays unplayed, so a stop on it is refused; it is asked once more, after a cut-off mute has ended.
+   */
+  private callSays(t: AgentTransport, id: LineId, lang: Lang, text: string, confirmationId?: number, retry = true): void {
     const gen = this.gen;
     let p: Promise<void>;
     try {
@@ -621,9 +624,20 @@ export class AgentSession {
         // A question is played only if this attachment is still the one speaking and the call was heard.
         if (confirmationId !== undefined && !this.closed && this.gen === gen) this.notePlayedNow(confirmationId);
       }),
-      () => {
-        /* not heard: the question never counts as played, so a stop on it is refused */
-      },
+      (why: unknown) => this.guarded(() => {
+        const c = this.agent.confirmation;
+        if (!retry || confirmationId === undefined || this.closed || this.gen !== gen || this.transport !== t) return;
+        if (!c || c.id !== confirmationId || c.playedAt !== null) return;
+        const wait = why instanceof Error && why.message === 'muted' ? GUARD_MUTE_MS + 200 : 500;
+        this.setT(() => {
+          const now = this.agent.confirmation;
+          if (this.closed || this.gen !== gen || this.transport !== t || !now || now.id !== confirmationId || now.playedAt !== null) return;
+          this.exactTexts.push({ text, at: this.d.now() });
+          if (this.exactTexts.length > 8) this.exactTexts.shift();
+          this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
+          this.callSays(t, id, lang, text, confirmationId, false);
+        }, wait);
+      }),
     );
   }
 

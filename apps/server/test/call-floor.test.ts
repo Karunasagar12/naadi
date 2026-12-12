@@ -45,10 +45,10 @@ function transport() {
     muted: [] as number[],
     closed: [] as string[],
     resolveSay: null as null | (() => void),
-    rejectSay: null as null | (() => void),
+    rejectSay: null as null | ((why?: string) => void),
     sayFixed(l: string, _lang: string, text: string) {
       t.said.push({ line: l, text });
-      return new Promise<void>((res, rej) => ((t.resolveSay = res), (t.rejectSay = rej)));
+      return new Promise<void>((res, rej) => ((t.resolveSay = res), (t.rejectSay = (why = 'not_heard') => rej(new Error(why)))));
     },
     mute: (ms: number) => void t.muted.push(ms),
     close: (r: string) => void t.closed.push(r),
@@ -146,17 +146,64 @@ describe('a call as the incident transport', () => {
     expect(s.agentState.confirmation?.playedAt).not.toBeNull();
   });
 
-  it('a question that was not heard (rejected) is never noted as played, so a stop on it is refused', async () => {
+  const asks = (sock: ReturnType<typeof liveSocket>) => sock.sent.filter((m) => m.type === 'session.instructions.append' && String(m.content).includes(line('en', 'CONFIRM_BREATHING')));
+
+  it('a question that was not heard is asked once more; if that one is heard it counts as played', async () => {
+    const { sock, tr } = await callToCpr();
+    await callerSays(sock, 'he is breathing now', 'dB');
+    await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
+    expect(asks(sock)).toHaveLength(1);
+    tr.rejectSay!();
+    await flush();
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+    clock.advance(600);
+    expect(asks(sock)).toHaveLength(2);
+    expect(tr.said.filter((x) => x.line === 'CONFIRM_BREATHING')).toHaveLength(2);
+    tr.resolveSay!();
+    await flush();
+    expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+  });
+
+  it('asked only once more: a second miss leaves it unplayed, and a stop on it is refused', async () => {
     const { sock, tr } = await callToCpr();
     await callerSays(sock, 'he is breathing now', 'dB');
     await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
     tr.rejectSay!();
     await flush();
+    clock.advance(600);
+    tr.rejectSay!();
+    await flush();
+    clock.advance(10_000);
+    expect(asks(sock)).toHaveLength(2);
     expect(s.agentState.confirmation?.playedAt).toBeNull();
     await callerSays(sock, 'he is breathing normally', 'dC');
     await toolOn(sock, 'stop_cpr', 'dC', { kind: 'breathing' });
     expect(outputsOf(sock).at(-1)).toMatchObject({ ok: false });
     expect(s.agentState.coach.beatOn).toBe(true);
+  });
+
+  it('a question cut off by the guard\'s mute is asked again only after the mute', async () => {
+    const { sock, tr } = await callToCpr();
+    await callerSays(sock, 'he is breathing now', 'dB');
+    await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
+    tr.rejectSay!('muted');
+    await flush();
+    clock.advance(1000);
+    expect(asks(sock)).toHaveLength(1);
+    clock.advance(2000);
+    expect(asks(sock)).toHaveLength(2);
+  });
+
+  it('no second ask when the confirming question is no longer open', async () => {
+    const { sock, tr } = await callToCpr();
+    await callerSays(sock, 'he is breathing now', 'dB');
+    await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
+    s.onButton('not_breathing');
+    expect(s.agentState.confirmation).toBeNull();
+    tr.rejectSay!();
+    await flush();
+    clock.advance(5000);
+    expect(asks(sock)).toHaveLength(1);
   });
 
   it('the guard mutes the call transport and has KEEP_GOING read after the mute, never as a clip', async () => {
