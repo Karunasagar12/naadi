@@ -4,6 +4,8 @@ import {
   LINE_IDS,
   matchIntent,
   buildHandover,
+  decideNoMatch,
+  NO_MATCH_MEMORY_START,
   initialState,
   step,
   ui,
@@ -18,6 +20,7 @@ import {
   type Mode,
   type TimerId,
   type NetworkState,
+  type NoMatchMemory,
 } from '@naadi/core';
 import type { AudioEngine } from './audio';
 import { IncidentSync, fetchHandoverAudio, serverConfig, type IncidentHandle } from './api';
@@ -38,6 +41,8 @@ export interface View {
   partial: string | null;
   langGrid: boolean;
   stt: SttStatus;
+  /** Listening has failed (denied, unavailable or given up) and has not come back; stays true through retries. */
+  listeningOff: boolean;
   voiceOk: boolean;
   online: boolean;
   alertAt: number | null;
@@ -50,6 +55,9 @@ export interface View {
 
 /** How many times speech can push a question's no-answer wait back by 6 s. */
 const MAX_NOISE_EXTENSIONS = 2;
+
+/** Speech that begins, or is final, within this long of Naadi's own voice ending is treated as its echo. */
+const ECHO_WINDOW_MS = 700;
 
 const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   YES: 'yes',
@@ -84,6 +92,20 @@ export class CoachRuntime {
   private scriptTimers: number[] = [];
   private started = false;
   private connected = false;
+  /** Bumps on every phase change, so the no-match reply is once per question. */
+  private episode = 0;
+  /** Bumps whenever CPR starts afresh, so the no-match allowance resets after a recovery. */
+  private stretch = 0;
+  private noMatch: NoMatchMemory = NO_MATCH_MEMORY_START;
+  /** NO_VOICE is spoken once per session, however often listening drops. */
+  private toldNoVoice = false;
+  private noVoicePending = false;
+  private noVoiceQueued = false;
+  private noVoiceCutOffs = 0;
+  /** When Naadi last stopped speaking, and whether the current utterance began under its voice: both mean an echo, not a rescuer. */
+  private spokeEndAt = 0;
+  private echoSuspect = false;
+  private offSpeaking: (() => void) | null = null;
 
   constructor(
     readonly mode: Mode,
@@ -102,6 +124,7 @@ export class CoachRuntime {
       partial: null,
       langGrid: false,
       stt: 'off',
+      listeningOff: false,
       voiceOk: true,
       online: true,
       alertAt: null,
@@ -117,6 +140,9 @@ export class CoachRuntime {
       if (this.sync.online) this.stt?.reconnect();
     });
     if (lang) audio.preload(lang, LINE_IDS);
+    this.offSpeaking = audio.onSpeaking((speaking) => {
+      if (!speaking) this.spokeEndAt = Date.now();
+    });
   }
 
   // ---------- subscription for React ----------
@@ -167,15 +193,50 @@ export class CoachRuntime {
     }
     if (handle && cfg.stt && typeof navigator.mediaDevices?.getUserMedia === 'function' && 'audioWorklet' in this.audio.ctx) {
       this.stt = new SttClient(this.audio, handle, this.s.langLocked ? this.s.lang : null, {
-        onStatus: (stt) => this.patch({ stt }),
+        onStatus: (stt) => this.onSttStatus(stt),
         onFinal: (h) => this.onHeard(h),
         onPartial: (text) => this.patch({ partial: text }),
         onSpeech: (talking) => this.onTalking(talking),
       });
       void this.stt.start();
     } else {
-      this.patch({ stt: cfg.stt ? 'error' : 'unavailable' });
+      this.onSttStatus(cfg.stt ? 'error' : 'unavailable');
     }
+  }
+
+  /** Listening went away for good (not a reconnect): say so once, by voice, besides the chip. Never touches the machine. */
+  private onSttStatus(stt: SttStatus) {
+    if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.patch({ stt, listeningOff: true });
+    else if (stt === 'listening') {
+      this.patch({ stt, listeningOff: false });
+      this.noVoicePending = false; // recognition is back: no need to say it is gone
+    }
+    else this.patch({ stt });
+    if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.noVoicePending = true;
+    this.sayNoVoice();
+  }
+
+  /**
+   * Waits until the first question is up (a phase change drops queued speech, and the language
+   * is not known before that), then speaks NO_VOICE once.
+   */
+  private sayNoVoice() {
+    if (!this.noVoicePending || this.toldNoVoice || this.noVoiceQueued || this.disposed) return;
+    if (this.s.phase === 'IDLE' || this.s.phase === 'LISTEN') return;
+    this.noVoiceQueued = true;
+    // Told only when it plays to the end. A phase change (cancelSpeech) can drop it before it starts, or cut it off
+    // mid-line; then it is queued again (a line cut off after starting is re-queued once, then left).
+    const gen = this.speechGen;
+    let started = false;
+    void this.speak(this.s.lang, 'NO_VOICE', () => (started = true)).then(() => {
+      this.noVoiceQueued = false;
+      const completed = started && gen === this.speechGen;
+      if (completed || (started && this.noVoiceCutOffs++ >= 1)) {
+        this.toldNoVoice = true;
+        this.noVoicePending = false;
+      }
+      this.sayNoVoice();
+    });
   }
 
   dispose() {
@@ -185,6 +246,7 @@ export class CoachRuntime {
     for (const t of this.scriptTimers) clearTimeout(t);
     this.audio.stopBeat();
     this.audio.cancelSpeech();
+    this.offSpeaking?.();
     this.stt?.stop();
     this.net?.stop();
     void this.wakeLock?.release().catch(() => undefined);
@@ -251,10 +313,23 @@ export class CoachRuntime {
         this.s = { ...this.s, lang: h.lang, langLocked: true };
       } else {
         this.dispatch({ type: 'LANG', lang: h.lang, now });
+        this.echoSuspect = false; // that utterance is done
         return;
       }
     }
     if (h.intent) this.dispatch({ type: 'INTENT', intent: h.intent, source: 'voice', now });
+    else this.replyNoMatch(now);
+    this.echoSuspect = false; // that utterance is done
+  }
+
+  /** Nothing matched: one short "say it again, or tap a button", rate-limited. Speech only; no event reaches the machine. */
+  private replyNoMatch(now: number) {
+    if (this.scripted) return; // the demo's rescuer is a script, not a person who needs prompting
+    // A final just after (or begun during) Naadi's own voice is its echo, not the rescuer.
+    if (this.echoSuspect || now - this.spokeEndAt < ECHO_WINDOW_MS) return;
+    const d = decideNoMatch({ phase: this.s.phase, episode: this.episode, stretch: this.stretch, now, speaking: this.audio.speaking, questionSpoken: this.timers.has('answer') }, this.noMatch);
+    this.noMatch = d.memory;
+    if (d.reply) void this.speak(this.s.lang, 'NO_MATCH');
   }
 
   // ---------- scripted demo ----------
@@ -299,6 +374,7 @@ export class CoachRuntime {
    * MAX_NOISE_EXTENSIONS per question so a noisy room can't hold the question open forever.
    */
   private onTalking(talking: boolean) {
+    if (talking) this.echoSuspect = this.audio.speaking || Date.now() - this.spokeEndAt < ECHO_WINDOW_MS;
     if (talking && this.timers.has('answer') && this.noiseExtensions < MAX_NOISE_EXTENSIONS) {
       this.noiseExtensions++;
       this.clearTimer('answer');
@@ -314,6 +390,8 @@ export class CoachRuntime {
     const { state, effects } = step(before, e);
     this.s = state;
     if (state.phase !== before.phase) {
+      this.episode++;
+      if (state.phase === 'CPR' && before.phase !== 'CONFIRM_BREATHING' && before.phase !== 'CONFIRM_AMBULANCE') this.stretch++;
       // New state, new words: drop anything still queued from the last one.
       this.speechGen++;
       this.audio.cancelSpeech();
@@ -322,6 +400,7 @@ export class CoachRuntime {
     }
     this.patch({ state });
     for (const fx of effects) this.run(fx);
+    this.sayNoVoice(); // queued behind this state's own lines
   }
 
   private run(fx: Effect) {
@@ -371,8 +450,9 @@ export class CoachRuntime {
     }
   }
 
-  private speak(lang: Lang, line: LineId) {
+  private speak(lang: Lang, line: LineId, onStart?: () => void) {
     return this.audio.say(lang, line, (durationMs) => {
+      onStart?.();
       this.patch({ caption: { lang, line, startedAt: performance.now(), durationMs }, voiceOk: this.audio.voiceOk });
     });
   }

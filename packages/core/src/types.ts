@@ -86,6 +86,8 @@ export type LineId =
   | 'RESTART'
   | 'HANDOVER'
   | 'NO_VOICE'
+  /** Nothing matched what was heard: say it again or tap a button. */
+  | 'NO_MATCH'
   | 'RESPONDER_COMING'
   | 'RESPONDER_HERE'
   | 'AMBULANCE_COMING'
@@ -113,6 +115,7 @@ export const LINE_IDS: LineId[] = [
   'RESTART',
   'HANDOVER',
   'NO_VOICE',
+  'NO_MATCH',
   'RESPONDER_COMING',
   'RESPONDER_HERE',
   'AMBULANCE_COMING',

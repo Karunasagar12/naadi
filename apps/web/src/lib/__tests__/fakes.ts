@@ -197,6 +197,9 @@ export class FakeAudio {
   voiceOk = true;
   beating = false;
   holdSpeech = false;
+  /** Model a queue: lines wait (and can be cancelled) until `startQueued()`. */
+  holdStart = false;
+  private queued: { lang: string; line: string; onStart?: (ms: number) => void; resolve: () => void }[] = [];
   said: { lang: string; line: string }[] = [];
   private speakers = new Set<(s: boolean) => void>();
   private pending: (() => void)[] = [];
@@ -226,7 +229,10 @@ export class FakeAudio {
   preload = vi.fn();
   startBeat = vi.fn(() => void (this.beating = true));
   stopBeat = vi.fn(() => void (this.beating = false));
-  cancelSpeech = vi.fn();
+  cancelSpeech = vi.fn(() => {
+    for (const q of this.queued.splice(0)) q.resolve(); // dropped without ever starting
+    for (const r of this.pending.splice(0)) r(); // a line playing is cut off
+  });
   sayText = vi.fn(() => Promise.resolve());
   beatPhase = () => 0;
   get running() {
@@ -236,6 +242,7 @@ export class FakeAudio {
   unlock = vi.fn(() => (this.running ? Promise.resolve() : this.ctx.resume()));
 
   say = vi.fn((lang: string, line: string, onStart?: (ms: number) => void) => {
+    if (this.holdStart) return new Promise<void>((resolve) => this.queued.push({ lang, line, onStart, resolve }));
     this.said.push({ lang, line });
     onStart?.(1000);
     if (!this.holdSpeech) return Promise.resolve();
@@ -253,6 +260,13 @@ export class FakeAudio {
   setSpeaking(v: boolean) {
     this.speaking = v;
     for (const f of this.speakers) f(v);
+  }
+  startQueued() {
+    for (const q of this.queued.splice(0)) {
+      this.said.push({ lang: q.lang, line: q.line });
+      q.onStart?.(1000);
+      q.resolve();
+    }
   }
   finishSpeech() {
     for (const r of this.pending.splice(0)) r();

@@ -187,6 +187,7 @@ function CoachView({ view, runtime, beatPhase, resume }: { view: View; runtime: 
               {t('tapToResumeSound')}
             </button>
           )}
+          {view.listeningOff && <span className="chip dot warn" role="status">{t('listeningOff')}</span>}
           <NetChips net={view.net} />
         </div>
         {runtime.mode === 'live' ? (
