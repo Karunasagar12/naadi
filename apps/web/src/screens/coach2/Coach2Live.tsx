@@ -8,7 +8,7 @@ import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
 import { AudioResume } from '../../lib/audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
-import { CountClipScheduler, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
+import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
 import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
@@ -56,6 +56,18 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     document.title = 'Naadi';
     return resume.subscribe(setBlocked);
   }, [resume]);
+  // Back from a screen lock or a call banner: ask the count's audio context to run again.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'hidden') void resume.resumeContexts();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('pageshow', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('pageshow', back);
+    };
+  }, [resume]);
   useEffect(() => {
     disposed.current = false;
     return () => {
@@ -99,6 +111,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       try {
         const ctx = new AudioContext();
         void ctx.resume().catch(() => undefined);
+        resume.watch(ctx);
         countAudio.current = { ctx, clips: loadCountClips(ctx as unknown as CountCtx, (u) => timedFetch(u), lang) };
       } catch {
         /* no Web Audio: the spoken count falls back to the phone's voice */
@@ -159,21 +172,32 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     let raf = 0;
     const volume = () => countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current });
     const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume) : null;
+    let driver: CountDriver | null = null;
     let scheduler: CountClipScheduler | null = null;
     let clipsState: 'wait' | 'ready' | 'none' = countAudio.current ? 'wait' : 'none';
+    let disposedLoop = false;
     void countAudio.current?.clips.then((c) => {
       if (disposedLoop) return;
-      if (c && countAudio.current) {
-        scheduler = new CountClipScheduler(countAudio.current.ctx as unknown as CountCtx, c, volume, () => aloudRef.current);
+      const a = countAudio.current;
+      if (c && a) {
+        const ctx = a.ctx as unknown as CountCtx;
+        scheduler = new CountClipScheduler(ctx, c, volume, () => aloudRef.current);
+        driver = new CountDriver({
+          ctx,
+          scheduler,
+          speak: (ms) => speaker?.tick(ms), // the phone's voice counts while the context cannot run
+          enabled: () => aloudRef.current,
+          onStuck: () => resume.markBlocked(),
+          wallNow: () => performance.now(),
+        });
         clipsState = 'ready';
       } else clipsState = 'none'; // decode failed: the phone's own voice speaks the count
     });
-    let disposedLoop = false;
     const tick = () => {
       const ms = performance.now() - t0;
       const next = countAt(ms);
       setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
-      if (clipsState === 'ready') scheduler?.tick(ms);
+      if (clipsState === 'ready') driver?.tick(ms);
       else if (clipsState === 'none' && aloudRef.current) speaker?.tick(ms); // only the newest fresh word is ever spoken
       raf = requestAnimationFrame(tick);
     };
@@ -184,7 +208,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       scheduler?.silence();
       cancelAllSpeech(); // marks any fallback line being spoken as cut off, then cancels the engine
     };
-  }, [view.counting, lang]);
+  }, [view.counting, lang, resume]);
 
   // The handover screen shows the real summary from the report data, once the step is handover.
   useEffect(() => {
@@ -193,7 +217,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       return;
     }
     let alive = true;
-    void loadHandoverSummary((u) => timedFetch(u), leashToken).then((r) => alive && setSummary(r));
+    void loadHandoverSummary((u) => timedFetch(u), leashToken, 5, undefined, () => !alive).then((r) => alive && setSummary(r));
     return () => {
       alive = false;
     };

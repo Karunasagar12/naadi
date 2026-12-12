@@ -47,6 +47,9 @@ interface SourceLike {
 /** The slice of AudioContext used here, so tests run without a browser. */
 export interface CountCtx {
   readonly currentTime: number;
+  /** 'running', or 'suspended' / 'interrupted' after a screen lock or a call banner. Absent counts as running. */
+  readonly state?: string;
+  resume?(): Promise<void>;
   readonly destination: unknown;
   decodeAudioData(data: ArrayBuffer): Promise<AudioBufferLike>;
   createGain(): GainLike;
@@ -88,8 +91,10 @@ export function onsetSec(b: AudioBufferLike): number {
 export class CountClipScheduler {
   private prev = -1;
   private anchor: number | null = null; // audio time at counting time 0
-  private readonly live = new Set<SourceLike>();
+  private readonly live = new Map<SourceLike, number>(); // source -> its start time on the audio clock
   private readonly onsets: number[];
+  private readonly master: GainLike;
+  private level = 1;
 
   constructor(
     private readonly ctx: CountCtx,
@@ -99,17 +104,32 @@ export class CountClipScheduler {
     private readonly bpm = DEFAULT_BPM,
   ) {
     this.onsets = clips.map(onsetSec);
+    this.master = ctx.createGain();
+    this.master.connect(ctx.destination);
+  }
+
+  running(): boolean {
+    return this.ctx.state === undefined || this.ctx.state === 'running';
   }
 
   tick(ms: number): void {
     const until = ms + LOOKAHEAD_MS;
-    if (!this.enabled()) {
+    if (!this.enabled() || !this.running()) {
+      // Off, or the audio clock is frozen (screen lock, call): schedule nothing, drop what was queued, and do not
+      // replay the beats that pass meanwhile.
       this.silence();
-      this.prev = until; // switching back on does not replay what passed while off
+      this.anchor = null;
+      this.prev = until;
       return;
     }
     const now = this.ctx.currentTime;
-    if (this.anchor === null || Math.abs(this.anchor + ms / 1000 - now) * 1000 > REANCHOR_MS) this.anchor = now - ms / 1000;
+    if (this.anchor === null) this.anchor = now - ms / 1000;
+    else if (Math.abs(this.anchor + ms / 1000 - now) * 1000 > REANCHOR_MS) {
+      // The audio clock stood still or jumped relative to ours: whatever is queued is on a stale timeline.
+      this.silence();
+      this.anchor = now - ms / 1000;
+    }
+    this.syncVolume(now);
     const due = countWordsDue(this.prev, until, true, this.bpm);
     this.prev = Math.max(this.prev, until);
     for (const d of due) {
@@ -120,25 +140,35 @@ export class CountClipScheduler {
     }
   }
 
+  /** The volume follows `volume()` live: a fixed line starting ducks words already queued, at once. */
+  private syncVolume(now: number): void {
+    const v = this.volume();
+    if (v === this.level) return;
+    this.level = v;
+    this.master.gain.setValueAtTime(v, now);
+    for (const when of this.live.values()) if (when > now) this.master.gain.setValueAtTime(v, when);
+  }
+
   private play(beat: 1 | 2 | 3 | 4, when: number): void {
     const src = this.ctx.createBufferSource();
     const gain = this.ctx.createGain();
     src.buffer = this.clips[beat - 1]!;
     const end = when + CLIP_AUDIBLE_MS / 1000;
-    gain.gain.setValueAtTime(this.volume(), when);
-    gain.gain.setValueAtTime(this.volume(), end - FADE_MS / 1000);
+    this.level = this.volume();
+    this.master.gain.setValueAtTime(this.level, when);
+    gain.gain.setValueAtTime(1, end - FADE_MS / 1000);
     gain.gain.linearRampToValueAtTime(0, end);
     src.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     src.onended = () => this.live.delete(src);
-    this.live.add(src);
+    this.live.set(src, when);
     src.start(when, this.onsets[beat - 1]);
     src.stop(end + 0.01);
   }
 
   /** Stop everything queued or sounding. */
   silence(): void {
-    for (const s of this.live) {
+    for (const s of this.live.keys()) {
       try {
         s.stop(0);
       } catch {
@@ -146,5 +176,49 @@ export class CountClipScheduler {
       }
     }
     this.live.clear();
+  }
+}
+
+export interface CountDriverDeps {
+  ctx: CountCtx;
+  scheduler: CountClipScheduler;
+  /** The speech-synthesis count, for when the audio context will not run. */
+  speak: (ms: number) => void;
+  enabled: () => boolean;
+  /** Asks the page to show the tap-for-sound prompt. */
+  onStuck?: () => void;
+  wallNow: () => number;
+}
+
+const RESUME_EVERY_MS = 500;
+const STUCK_AFTER_MS = 1000;
+
+/**
+ * One call per frame. While the context runs, the clips count. When it stops, it is asked to resume (every
+ * half second); if it is still not running a second later the phone's voice counts instead, and the clips take
+ * over again as soon as the context runs.
+ */
+export class CountDriver {
+  private stuckSince: number | null = null;
+  private lastResume = -Infinity;
+  constructor(private readonly d: CountDriverDeps) {}
+
+  tick(ms: number): void {
+    const wall = this.d.wallNow();
+    this.d.scheduler.tick(ms); // does nothing but advance when the context is not running
+    if (this.d.scheduler.running()) {
+      this.stuckSince = null;
+      this.lastResume = -Infinity;
+      return;
+    }
+    this.stuckSince ??= wall;
+    if (wall - this.lastResume >= RESUME_EVERY_MS) {
+      this.lastResume = wall;
+      void this.d.ctx.resume?.().catch(() => undefined);
+    }
+    if (wall - this.stuckSince >= STUCK_AFTER_MS) {
+      this.d.onStuck?.();
+      if (this.d.enabled()) this.d.speak(ms);
+    }
   }
 }

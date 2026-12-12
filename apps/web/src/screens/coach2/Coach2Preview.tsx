@@ -20,7 +20,6 @@ const SAMPLE_SUMMARY: SummaryResult = {
   summary: {
     crew: ['10:42 IST: Naadi started (practice).', '10:42: Not responding. Not breathing normally.', '10:43: CPR guidance started by the family, 110 per minute.', 'CPR guidance ran 6:20.', '10:49: Ambulance crew arrived.'],
     family: null,
-    cprMs: 380_000,
   },
 };
 const STATES = ['listening', 'cantHear', 'soundOff'] as const;

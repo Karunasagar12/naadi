@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { periodMs, DEFAULT_BPM } from '@naadi/core';
-import { CLIP_AUDIBLE_MS, CountClipScheduler, countClipUrl, loadCountClips, onsetSec, type CountCtx, type CountClips } from '../coach2-count-clips';
+import { CLIP_AUDIBLE_MS, CountClipScheduler, CountDriver, countClipUrl, loadCountClips, onsetSec, type CountCtx, type CountClips } from '../coach2-count-clips';
 
 const P = periodMs(DEFAULT_BPM); // 545 ms
 
@@ -14,39 +14,49 @@ interface Started {
   buffer: unknown;
   when: number;
   offset: number;
-  gain: number;
   stoppedAt: number | null;
+  gain: Gain; // the per-word fade node
+}
+interface Gain {
+  sets: [number, number][];
+  ramps: [number, number][];
 }
 
-function fakeCtx(opts: { currentTime?: number; failDecode?: boolean } = {}) {
-  const ctx = { currentTime: opts.currentTime ?? 10 };
+function fakeCtx(opts: { currentTime?: number; failDecode?: boolean; state?: string } = {}) {
+  const ctx = { currentTime: opts.currentTime ?? 10, state: opts.state ?? 'running', resumes: 0 };
   const started: Started[] = [];
+  const gains: Gain[] = []; // gains[0] is the master (volume) node
   let decoded = 0;
-  const c: CountCtx = {
+  const c: CountCtx & { state: string } = {
     get currentTime() {
       return ctx.currentTime;
     },
+    get state() {
+      return ctx.state;
+    },
     destination: {},
+    resume: async () => void ctx.resumes++,
     decodeAudioData: async () => {
       if (opts.failDecode) throw new Error('bad mp3');
       return buf(441, ++decoded);
     },
     createGain: () => {
-      const g = { value: 0 };
+      const g: Gain = { sets: [], ramps: [] };
+      gains.push(g);
       return {
-        gain: { setValueAtTime: (v: number) => void (g.value = v), linearRampToValueAtTime: () => undefined },
+        gain: { setValueAtTime: (v: number, t: number) => void g.sets.push([v, t]), linearRampToValueAtTime: (v: number, t: number) => void g.ramps.push([v, t]) },
         connect: () => undefined,
         _g: g,
       } as never;
     },
     createBufferSource: () => {
-      const rec: Started = { buffer: null, when: -1, offset: 0, gain: 1, stoppedAt: null };
+      const rec: Started = { buffer: null, when: -1, offset: 0, stoppedAt: null, gain: { sets: [], ramps: [] } };
       started.push(rec);
       const src = {
         set buffer(b: unknown) {
           rec.buffer = b;
         },
-        connect: (g: { _g: { value: number } }) => void (rec.gain = g._g.value),
+        connect: (g: { _g: Gain }) => void (rec.gain = g._g),
         start: (when: number, offset: number) => {
           rec.when = when;
           rec.offset = offset;
@@ -57,7 +67,7 @@ function fakeCtx(opts: { currentTime?: number; failDecode?: boolean } = {}) {
       return src as never;
     },
   };
-  return { c, ctx, started };
+  return { c, ctx, started, gains };
 }
 
 function clips(): CountClips {
@@ -181,13 +191,41 @@ describe('CountClipScheduler', () => {
     expect(started[0]!.stoppedAt).toBe(0);
   });
 
-  it('is lowered to 40% while a clip or the Live voice is audible', () => {
+  it('a word is scheduled at the volume of the moment', () => {
     let v = 1;
-    const { s, started } = make(undefined, () => v);
+    const { s, started, gains } = make(undefined, () => v);
     s.tick(500);
     v = 0.4;
     s.tick(1050);
-    expect(started.map((r) => r.gain)).toEqual([1, 0.4]);
+    const master = gains[0]!;
+    expect(master.sets.some(([val, t]) => val === 1 && Math.abs(t - started[0]!.when) < 1e-6)).toBe(true);
+    expect(master.sets.some(([val, t]) => val === 0.4 && Math.abs(t - started[1]!.when) < 1e-6)).toBe(true);
+  });
+
+  it('ducks a word that is already scheduled when a fixed line starts, and restores it when the line ends', () => {
+    let v = 1;
+    const { s, started, gains, ctx } = make(undefined, () => v);
+    s.tick(500); // word at 545 ms queued with volume 1
+    const w = started[0]!.when;
+    v = 0.4; // a fixed-line clip starts
+    s.tick(510);
+    const master = gains[0]!;
+    const last = (t: number) => master.sets.filter(([, at]) => Math.abs(at - t) < 1e-6).pop()!;
+    expect(last(ctx.currentTime)[0]).toBe(0.4); // sounding now
+    expect(last(w)[0]).toBe(0.4); // and at the queued word's own start
+    v = 1;
+    s.tick(520);
+    expect(last(w)[0]).toBe(1);
+  });
+
+  it('fades each word out over 40 ms and ends it at 440 ms after its start', () => {
+    const { s, started } = make();
+    s.tick(500);
+    const r = started[0]!;
+    expect(r.gain.ramps).toHaveLength(1);
+    expect(r.gain.ramps[0]![0]).toBe(0);
+    expect(r.gain.ramps[0]![1]).toBeCloseTo(r.when + 0.44, 6);
+    expect(r.gain.sets.map(([, t]) => t).pop()).toBeCloseTo(r.when + 0.4, 6);
   });
 
   it('silence() stops everything queued', () => {
@@ -195,5 +233,96 @@ describe('CountClipScheduler', () => {
     s.tick(500);
     s.silence();
     expect(started[0]!.stoppedAt).toBe(0);
+  });
+});
+
+describe('a suspended or interrupted context (screen lock, call banner)', () => {
+  it('schedules nothing while the context is not running, and does not queue a burst when it runs again', () => {
+    const f = fakeCtx({ state: 'suspended' });
+    const s = new CountClipScheduler(f.c, clips(), () => 1, () => true);
+    for (let ms = 1; ms < 3000; ms += 16) s.tick(ms);
+    expect(f.started).toHaveLength(0);
+    f.ctx.state = 'running';
+    s.tick(3000);
+    expect(f.started.length).toBeLessThanOrEqual(1);
+    for (const r of f.started) expect(r.when).toBeGreaterThan(f.ctx.currentTime);
+  });
+
+  it('words queued just before the context froze are dropped, not played later in a burst', () => {
+    const f = fakeCtx();
+    const s = new CountClipScheduler(f.c, clips(), () => 1, () => true);
+    s.tick(500);
+    expect(f.started).toHaveLength(1);
+    f.ctx.state = 'interrupted';
+    s.tick(520);
+    expect(f.started[0]!.stoppedAt).toBe(0);
+  });
+
+  it('after a resume with a frozen audio clock, queued words are dropped before new ones are scheduled', () => {
+    const f = fakeCtx();
+    const s = new CountClipScheduler(f.c, clips(), () => 1, () => true);
+    s.tick(500);
+    // the context froze and came back between two frames: its clock did not move while ours did
+    s.tick(2000);
+    expect(f.started[0]!.stoppedAt).toBe(0);
+  });
+});
+
+describe('CountDriver: resume, and the speech fallback while the context cannot run', () => {
+  function build(state = 'suspended') {
+    const f = fakeCtx({ state });
+    const scheduler = new CountClipScheduler(f.c, clips(), () => 1, () => true);
+    let wall = 0;
+    const speak = vi.fn();
+    const onStuck = vi.fn();
+    let enabled = true;
+    const d = new CountDriver({ ctx: f.c, scheduler, speak, enabled: () => enabled, onStuck, wallNow: () => wall });
+    return { f, d, speak, onStuck, at: (w: number) => void (wall = w), off: () => void (enabled = false) };
+  }
+
+  it('asks the context to resume while it is not running, and uses no clips', () => {
+    const { f, d, at } = build();
+    at(0);
+    d.tick(100);
+    expect(f.ctx.resumes).toBe(1);
+    expect(f.started).toHaveLength(0);
+  });
+
+  it('switches to the speech count when the context is still not running 1 s later, and tells the prompt', () => {
+    const { d, speak, onStuck, at } = build();
+    at(0);
+    d.tick(100);
+    at(900);
+    d.tick(1000);
+    expect(speak).not.toHaveBeenCalled();
+    at(1100);
+    d.tick(1200);
+    expect(speak).toHaveBeenCalledWith(1200);
+    expect(onStuck).toHaveBeenCalled();
+  });
+
+  it('the speech count respects the switch', () => {
+    const { d, speak, at, off } = build();
+    off();
+    at(0);
+    d.tick(100);
+    at(2000);
+    d.tick(2100);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('goes back to clips, and stops the speech count, when the context runs again', () => {
+    const { f, d, speak, at } = build();
+    at(0);
+    d.tick(100);
+    at(1500);
+    d.tick(1600);
+    expect(speak).toHaveBeenCalledTimes(1);
+    f.ctx.state = 'running';
+    at(1600);
+    d.tick(2000); // beat at 2180 inside the lookahead
+    d.tick(2100);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(f.started.length).toBeGreaterThan(0);
   });
 });

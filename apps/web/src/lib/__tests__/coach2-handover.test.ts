@@ -13,13 +13,13 @@ describe('summaryFromReport', () => {
       ev({ kind: 'record', record: 'ambulance_arrived' }, 61_000),
       ev({ kind: 'handover', lines: ['10:00 IST: started', 'CPR ran 1:00'], family: { lang: 'hi', lines: ['हिंदी'] } }, 61_500),
     ]);
-    expect(summaryFromReport(d, 70_000)).toEqual({ crew: ['10:00 IST: started', 'CPR ran 1:00'], family: { lang: 'hi', lines: ['हिंदी'] }, cprMs: 60_000 });
+    expect(summaryFromReport(d)).toEqual({ crew: ['10:00 IST: started', 'CPR ran 1:00'], family: { lang: 'hi', lines: ['हिंदी'] } });
   });
   it('has no family block when the log has none', () => {
-    expect(summaryFromReport(detail([ev({ kind: 'handover', lines: ['a'] }, 5)]), 10)?.family).toBeNull();
+    expect(summaryFromReport(detail([ev({ kind: 'handover', lines: ['a'] }, 5)]))?.family).toBeNull();
   });
   it('is null while no handover event exists yet', () => {
-    expect(summaryFromReport(detail([ev({ kind: 'record', record: 'started' }, 1)]), 10)).toBeNull();
+    expect(summaryFromReport(detail([ev({ kind: 'record', record: 'started' }, 1)]))).toBeNull();
   });
 });
 
@@ -38,6 +38,20 @@ describe('loadHandoverSummary', () => {
     const f = vi.fn(async (_u: string) => ({ ok: true, status: 200, json: async () => detail(++n < 3 ? [] : [ev({ kind: 'handover', lines: ['x'] }, 1)]) }) as Response);
     expect((await loadHandoverSummary(f, 't', 5, wait)).state).toBe('ready');
     expect(f).toHaveBeenCalledTimes(3);
+  });
+  it('keeps trying every 3 s, five times in all, then gives up', async () => {
+    const waits: number[] = [];
+    const f = vi.fn(async (_u: string) => ({ ok: true, status: 200, json: async () => detail([]) }) as Response);
+    const r = await loadHandoverSummary(f, 't', undefined, async (ms) => void waits.push(ms));
+    expect(r.state).toBe('failed');
+    expect(f).toHaveBeenCalledTimes(5);
+    expect(waits).toEqual([3000, 3000, 3000, 3000]);
+  });
+  it('stops as soon as the screen is gone', async () => {
+    let gone = false;
+    const f = vi.fn(async (_u: string) => ({ ok: true, status: 200, json: async () => detail([]) }) as Response);
+    await loadHandoverSummary(f, 't', 5, async () => void (gone = true), () => gone);
+    expect(f).toHaveBeenCalledTimes(1);
   });
   it('fails (so the screen shows the CPR time and the report-link line) on a refused fetch, an exception, or never getting lines', async () => {
     expect((await loadHandoverSummary(async () => ({ ok: false, status: 500 }) as Response, 't', 5, wait)).state).toBe('failed');
