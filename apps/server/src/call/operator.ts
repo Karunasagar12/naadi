@@ -1,5 +1,6 @@
 import type { Lang } from '@naadi/core';
-import type { OperatorHooks } from '../agent/transport.js';
+import type { OperatorHooks, SendResult } from '../agent/transport.js';
+import { indianMobile } from './numbers.js';
 import { operatorLines } from './operator-lines.js';
 import type { SmsClient } from './twilio.js';
 
@@ -28,23 +29,24 @@ export class Operator implements OperatorHooks {
   link(lang: Lang): string {
     const base = this.d.publicUrl.replace(/\/+$/, '');
     const q = new URLSearchParams({ i: this.d.incidentId, t: this.d.incidentToken, lang: lang === 'hi' ? 'hi' : 'en' });
-    return `${base}/coach2?${q.toString()}`;
+    // In the fragment, not the query: it never reaches a server log or a referrer. The page removes it after reading.
+    return `${base}/coach2#${q.toString()}`;
   }
 
   /** One send and one resend per call. A failed send counts, so a broken route cannot be hammered. */
-  async sendLink(lang: Lang): Promise<'sent' | 'failed' | 'limit'> {
+  async sendLink(lang: Lang): Promise<SendResult> {
     return this.send(lang, operatorLines(lang).sms);
   }
 
   /** The call dropped with compressions running: the resend that is left (or the first, if none was sent), at once. */
-  async sendDropped(lang: Lang): Promise<'sent' | 'failed' | 'limit'> {
+  async sendDropped(lang: Lang): Promise<SendResult> {
     return this.send(lang, operatorLines(lang).dropped);
   }
 
-  private async send(lang: Lang, lead: string): Promise<'sent' | 'failed' | 'limit'> {
+  private async send(lang: Lang, lead: string): Promise<SendResult> {
     if (this.sends >= 2) return 'limit';
-    const to = this.d.phone();
-    if (!to) return 'failed';
+    const to = indianMobile(this.d.phone());
+    if (!to) return 'no_number';
     this.sends++;
     try {
       const r = await this.d.sms.send(to, `${lead} ${this.link(lang)}`);
@@ -57,6 +59,14 @@ export class Operator implements OperatorHooks {
   closingLine(reason: 'not_emergency' | 'other_emergency', lang: Lang): string {
     const l = operatorLines(lang);
     return reason === 'not_emergency' ? l.endNotEmergency : l.endOtherEmergency;
+  }
+
+  shortAddress(): string {
+    try {
+      return new URL(this.d.publicUrl).host;
+    } catch {
+      return this.d.publicUrl;
+    }
   }
 
   reminder(): string {

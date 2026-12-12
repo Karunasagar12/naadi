@@ -614,6 +614,7 @@ export class AgentSession {
           if (this.closed) return;
           const summary = r === 'sent' ? 'text message sent: the call dropped, tap the link to keep going'
             : r === 'limit' ? 'text message not sent: both texts for this call were used'
+            : r === 'no_number' ? 'text message not sent: no Indian mobile number'
             : 'text message failed: the call dropped';
           this.pushLedger({
             at: this.d.now(), version: this.agent.version, tool: 'send_link', accepted: r === 'sent',
@@ -864,7 +865,8 @@ export class AgentSession {
   /** The confirming question with this id finished playing in the browser. */
   onPlayed(confirmationId: number): void {
     this.guarded(() => {
-      if (this.closed || !this.started) return;
+      // While a call holds the floor, only the call's own audio can say a question was heard.
+      if (this.closed || !this.started || this.floorOf === 'call') return;
       this.notePlayedNow(confirmationId);
     });
   }
@@ -878,7 +880,7 @@ export class AgentSession {
 
   onClipEnded(line: LineId): void {
     this.guarded(() => {
-      if (this.closed || !this.started) return;
+      if (this.closed || !this.started || this.floorOf === 'call') return;
       if (this.clipPlaying?.line !== line) return;
       this.finishClip(true);
     });
@@ -1166,15 +1168,17 @@ export class AgentSession {
   }
 
   private async onToolCall(callId: string, name: string, rawArgs: string, delegationId: string): Promise<void> {
+    // The attachment this call came from: if the floor has moved when its result is ready, the result is dropped.
+    const gen = this.gen;
     // The version this call was generated for: that of its own delegation, not whatever is current now.
     const d = this.delegations.get(delegationId);
     // An unknown or forgotten delegation cannot be checked: refused as stale (fail closed).
     if (!d || d.tainted) {
-      this.refuseHere(callId, name, 'stale', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the situation had moved on`);
+      this.refuseHere(callId, name, 'stale', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the situation had moved on`, gen);
       return;
     }
     if (this.fallbackSeqs.has(d.seq)) {
-      this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the keyword fallback already handled what the caller said`);
+      this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the keyword fallback already handled what the caller said`, gen);
       return;
     }
     let version = d.version;
@@ -1187,7 +1191,7 @@ export class AgentSession {
     }
     // The operator's own tools are not the gate's: they send a text or end the call, and never touch the machine.
     if (name === 'send_link' || name === 'end_call') {
-      await this.operatorTool(callId, name, args);
+      await this.operatorTool(callId, name, args, gen);
       return;
     }
     // Only the declared fields are passed on, so nothing else the model wrote reaches the gate.
@@ -1195,12 +1199,19 @@ export class AgentSession {
     switch (name) {
       case 'record':
         if (this.agent.facts.length >= MAX_FACTS) {
-          this.refuseHere(callId, name, 'bad_arguments', 'note refused: the case file is full');
+          this.refuseHere(callId, name, 'bad_arguments', 'note refused: the case file is full', gen);
           return;
         }
         call = { tool: name, fact: args.fact };
         break;
-      case 'set_language': call = { tool: name, lang: args.lang }; break;
+      case 'set_language':
+        // Only the two languages the session speaks: the machine, the lines and the voice guard stay in step.
+        if (args.lang !== 'en' && args.lang !== 'hi') {
+          this.refuseHere(callId, name, 'bad_arguments', 'language change refused: only English and Hindi', gen);
+          return;
+        }
+        call = { tool: name, lang: args.lang };
+        break;
       case 'report_responsive': call = { tool: name, answer: args.answer }; break;
       case 'report_breathing': call = { tool: name, answer: args.answer }; break;
       case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
@@ -1209,7 +1220,7 @@ export class AgentSession {
         const stop = await this.stopCall(args.kind, d);
         // A stop may only rest on a COMPLETED reply that is still the latest thing the caller said.
         if (stop === null) {
-          this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking');
+          this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking', gen);
           return;
         }
         call = stop.call;
@@ -1228,17 +1239,17 @@ export class AgentSession {
     this.afterChange();
     const out: Record<string, unknown> = r.outcome.accepted ? { ok: true } : { ok: false, reason: r.outcome.reason };
     if (r.outcome.pointToButtons) out.use_buttons = true;
-    this.replyToModel(callId, out);
+    this.replyToModel(callId, out, gen);
     // The model has now been told an accepted outcome, so this delegation's next call is computed against this state.
     if (r.outcome.accepted) d.version = this.agent.version;
   }
 
   /** `send_link` and `end_call`: only a call has them. */
-  private async operatorTool(callId: string, name: 'send_link' | 'end_call', args: Record<string, unknown>): Promise<void> {
+  private async operatorTool(callId: string, name: 'send_link' | 'end_call', args: Record<string, unknown>, gen: number): Promise<void> {
     const op = this.operator;
     const tr = this.transport;
     if (!op || !tr || this.floorOf !== 'call') {
-      this.refuseHere(callId, name, 'origin_not_allowed', `${TOOL_LABEL[name]} refused: only the phone call can do that`);
+      this.refuseHere(callId, name, 'origin_not_allowed', `${TOOL_LABEL[name]} refused: only the phone call can do that`, gen);
       return;
     }
     const entry = (accepted: boolean, summary: string, reason?: AnyRefusal) =>
@@ -1249,14 +1260,24 @@ export class AgentSession {
     if (name === 'send_link') {
       const r = await op.sendLink(this.lang);
       if (this.closed) return;
+      if (gen !== this.gen) {
+        // The floor moved while the text was being sent: the result belongs to a connection that is no longer heard.
+        this.noteNotFloor({ type: 'response.event' }, gen);
+        return;
+      }
       if (r === 'limit') {
         entry(false, 'text message refused: already sent and sent again', 'link_limit');
-        this.replyToModel(callId, { ok: false, reason: 'link_limit' });
+        this.replyToModel(callId, { ok: false, reason: 'link_limit' }, gen);
+        return;
+      }
+      if (r === 'no_number') {
+        entry(false, 'text message not sent: no Indian mobile number, read out the address', 'send_failed');
+        this.replyToModel(callId, { ok: false, reason: 'no_sms_number', read_out_address: op.shortAddress(), keep_coaching_by_voice: true }, gen);
         return;
       }
       if (r === 'failed') {
         entry(false, 'text message failed: keep coaching by voice', 'send_failed');
-        this.replyToModel(callId, { ok: false, reason: 'send_failed', keep_coaching_by_voice: true });
+        this.replyToModel(callId, { ok: false, reason: 'send_failed', keep_coaching_by_voice: true }, gen);
         return;
       }
       entry(true, 'text message with the link sent');
@@ -1267,17 +1288,17 @@ export class AgentSession {
           if (!this.closed && this.floorOf === 'call' && this.live) this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: op.reminder() });
         }, op.linkTimeoutMs);
       }
-      this.replyToModel(callId, { ok: true });
+      this.replyToModel(callId, { ok: true }, gen);
       return;
     }
     const reason = args.reason;
     if (reason !== 'not_emergency' && reason !== 'other_emergency') {
-      this.refuseHere(callId, name, 'bad_arguments', 'end call refused: the call was malformed');
+      this.refuseHere(callId, name, 'bad_arguments', 'end call refused: the call was malformed', gen);
       return;
     }
     // Once compressions have started the call is the coach: it is never ended by the model.
     if (this.agent.coach.cprStartedAt != null) {
-      this.refuseHere(callId, name, 'wrong_phase', 'end call refused: compressions have started');
+      this.refuseHere(callId, name, 'wrong_phase', 'end call refused: compressions have started', gen);
       return;
     }
     entry(true, reason === 'not_emergency' ? 'call ended: not an emergency' : 'call ended: another emergency, told to call 108');
@@ -1288,18 +1309,22 @@ export class AgentSession {
     else this.notifyTransport('operator_ended');
   }
 
-  private replyToModel(callId: string, out: Record<string, unknown>): void {
+  private replyToModel(callId: string, out: Record<string, unknown>, gen = this.gen): void {
+    if (gen !== this.gen) {
+      this.noteNotFloor({ type: 'response.event' }, gen);
+      return;
+    }
     this.sendLive({ type: 'response.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(out) } });
     this.sendLive({ type: 'response.create' });
   }
 
   /** A refusal the session itself makes (the gate is not asked): written to the ledger and told to the model. */
-  private refuseHere(callId: string, tool: string, reason: AnyRefusal, summary: string): void {
+  private refuseHere(callId: string, tool: string, reason: AnyRefusal, summary: string, gen = this.gen): void {
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool, accepted: false, reason,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
     });
-    this.replyToModel(callId, { ok: false, reason });
+    this.replyToModel(callId, { ok: false, reason }, gen);
   }
 
   /** True while the caller is mid-utterance, or began a new one after the last completed utterance. */

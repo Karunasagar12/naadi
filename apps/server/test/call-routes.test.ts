@@ -447,7 +447,9 @@ describe('call, then handover to the screen', () => {
   }
   const tokenFromSms = () => {
     const url = new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]);
-    return { id: url.searchParams.get('i')!, token: url.searchParams.get('t')!, lang: url.searchParams.get('lang')! };
+    const h = new URLSearchParams(url.hash.slice(1));
+    expect(url.search).toBe(''); // the token never travels in the query: it would reach server logs and referrers
+    return { id: h.get('i')!, token: h.get('t')!, lang: h.get('lang')! };
   };
   const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
   const hub = () => lookup;
@@ -608,5 +610,187 @@ describe('POST /api/call/hangup', () => {
 
   it('an unknown call is still answered 200 so Vobiz does not retry', async () => {
     expect((await hangupHook('NOPE')).status).toBe(200);
+  });
+});
+
+
+describe('while a call holds the floor the web cannot speak for it (A)', () => {
+  beforeEach(() => boot());
+  const tokenOf = () => new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]).hash.slice(1);
+  const tok = () => new URLSearchParams(tokenOf()).get('t')!;
+  const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
+
+  it('/played and /clip-ended are refused with 409 while the floor is the call; buttons are not', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    say('he is breathing now');
+    await utteranceCloses();
+    await toolCall('ask_stop_confirmation', { kind: 'breathing' }, 'dB');
+    const s = lookup(a.id!)!;
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+    const id = s.agentState.confirmation!.id;
+    expect((await post(`/api/agent/${a.id}/played`, tok(), { confirmationId: id })).status).toBe(409);
+    expect((await post(`/api/agent/${a.id}/clip-ended`, tok(), { line: 'START' })).status).toBe(409);
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+    expect((await post(`/api/agent/${a.id}/button`, tok(), { action: 'breathing' })).status).toBe(204);
+  });
+
+  it('the session itself ignores onPlayed and onClipEnded while the call holds the floor', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    say('he is breathing now');
+    await utteranceCloses();
+    await toolCall('ask_stop_confirmation', { kind: 'breathing' }, 'dB');
+    const s = lookup(a.id!)!;
+    s.onPlayed(s.agentState.confirmation!.id);
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+  });
+});
+
+describe('prepared web sessions count against the caps until discarded (F)', () => {
+  const tk = () => new URLSearchParams(new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]).hash.slice(1));
+  const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
+
+  it('a waiting handover takes a slot of AGENT_MAX_SESSIONS; discarding gives it back', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '3' });
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    const t = tk().get('t')!;
+    expect((await post(`/api/agent/${a.id}/session`, t, { sdp: 'OFFER', lang: 'en' })).status).toBe(201); // call + prepared = 2
+    const other = (await (await fetch(`${base}/api/incidents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'en' }) })).json()) as any;
+    expect((await post(`/api/agent/${other.id}/session`, other.token, { sdp: 'OFFER', lang: 'en' })).status).toBe(201); // 3
+    const third = (await (await fetch(`${base}/api/incidents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'en' }) })).json()) as any;
+    expect((await post(`/api/agent/${third.id}/session`, third.token, { sdp: 'OFFER', lang: 'en' })).status).toBe(503);
+    clock.advance(16_000); // the prepared session is discarded
+    expect((await post(`/api/agent/${third.id}/session`, third.token, { sdp: 'OFFER', lang: 'en' })).status).toBe(201);
+  });
+
+  it('a handover is refused when the server is full', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '1' });
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    expect((await post(`/api/agent/${a.id}/session`, tk().get('t')!, { sdp: 'OFFER', lang: 'en' })).status).toBe(503);
+    expect(fake.created).toHaveLength(0);
+  });
+
+  it('the per-address cap counts a prepared session too', async () => {
+    await boot();
+    const ids: Array<{ id: string; t: string }> = [];
+    for (let i = 1; i <= 4; i++) {
+      const a = await answer({ callId: `PA${i}`, from: `+91980000020${i}` });
+      const st = openStream(a.id!, a.key!);
+      await st.opened;
+      st.send(START_FOR(`PA${i}`));
+      await until(() => fake.liveSockets.length === i);
+      const sock = fake.liveSockets[i - 1]!;
+      sock.emit({ type: 'session.input_transcript.delta', delta: ' collapsed', event_id: `e${i}` });
+      clock.advance(1000);
+      sock.emit({ type: 'session.delegation.created', delegation: { id: `d${i}`, type: 'delegation', target: 'responses' } });
+      sock.emit({ type: 'response.event', delegation_id: `d${i}`, event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `c${i}`, name: 'send_link', arguments: '{}' } } });
+      await settle();
+      ids.push({ id: a.id!, t: tk().get('t')! });
+    }
+    const codes: number[] = [];
+    for (const { id, t } of ids) codes.push((await post(`/api/agent/${id}/session`, t, { sdp: 'OFFER', lang: 'en' })).status);
+    expect(codes).toEqual([201, 201, 201, 503]);
+  });
+});
+
+describe('a Vobiz retry of the same Answer (I)', () => {
+  beforeEach(() => boot());
+  const raw = async (f: Record<string, string>) => {
+    const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
+    return { status: r.status, text: await r.text() };
+  };
+  const f = { Event: 'StartApp', CallUUID: 'RT-1', From: PHONE, To: '+918064272304' };
+
+  it('within 30 s and before the stream connects returns the very same XML again, with no second incident', async () => {
+    const one = await raw(f);
+    clock.advance(10_000);
+    const two = await raw(f);
+    expect(two.status).toBe(200);
+    expect(two.text).toBe(one.text);
+    expect(store.list()).toHaveLength(1);
+  });
+  it('after 30 s it is a replay: refused', async () => {
+    await raw(f);
+    clock.advance(31_000);
+    expect((await raw(f)).status).toBe(403);
+  });
+  it('once the stream has connected, a second Answer for the call is refused', async () => {
+    const one = await raw(f);
+    const m = /c=([^&]+)&amp;k=([^<]+)</.exec(one.text)!;
+    const st = openStream(m[1]!, m[2]!);
+    await st.opened;
+    st.send(START_FOR('RT-1'));
+    await until(() => fake.liveSockets.length === 1);
+    expect((await raw(f)).status).toBe(403);
+  });
+  it('a different CallUUID from a number with a call up is refused', async () => {
+    await raw(f);
+    expect((await raw({ ...f, CallUUID: 'RT-2' })).text).toContain('<Hangup');
+  });
+});
+
+
+describe('call incidents are not on the public-PIN console (J)', () => {
+  const login = async (pin: string) => {
+    const r = await fetch(`${base}/api/console/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) });
+    return (r.headers.get('set-cookie') ?? '').split(';')[0]!;
+  };
+  it('the public demo PIN neither lists nor opens a call\'s incident; a private PIN does', async () => {
+    await boot();
+    const a = await answer();
+    const web = (await (await fetch(`${base}/api/incidents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'en' }) })).json()) as any;
+    const cookie = await login('108108');
+    const list = (await (await fetch(`${base}/api/console/incidents`, { headers: { cookie } })).json()) as any;
+    expect(list.incidents.map((i: any) => i.id)).toEqual([web.id]);
+    expect((await fetch(`${base}/api/console/incidents/${a.id}`, { headers: { cookie } })).status).toBe(404);
+    await app.close();
+    await boot({ CONSOLE_PIN: '424242' });
+    const a2 = await answer();
+    const c2 = await login('424242');
+    const list2 = (await (await fetch(`${base}/api/console/incidents`, { headers: { cookie: c2 } })).json()) as any;
+    expect(list2.incidents.map((i: any) => i.id)).toContain(a2.id);
+  });
+});
+
+describe('SMS_MAX_PER_HOUR (D)', () => {
+  it('a global ceiling on texts an hour, across calls', async () => {
+    await boot({ SMS_MAX_PER_HOUR: '2' });
+    for (let i = 1; i <= 3; i++) {
+      const a = await answer({ callId: `SM${i}`, from: `+91980000030${i}` });
+      const st = openStream(a.id!, a.key!);
+      await st.opened;
+      st.send(START_FOR(`SM${i}`));
+      await until(() => fake.liveSockets.length === i);
+      const sock = fake.liveSockets[i - 1]!;
+      sock.emit({ type: 'session.input_transcript.delta', delta: ' collapsed', event_id: `e${i}` });
+      clock.advance(1000);
+      sock.emit({ type: 'session.delegation.created', delegation: { id: `d${i}`, type: 'delegation', target: 'responses' } });
+      sock.emit({ type: 'response.event', delegation_id: `d${i}`, event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `c${i}`, name: 'send_link', arguments: '{}' } } });
+      await settle();
+    }
+    expect(sms.sent).toHaveLength(2);
+    clock.advance(3600_000 + 1000);
+  });
+  it('a non-Indian caller is answered and coached, but gets no text', async () => {
+    await boot();
+    const a = await answer({ callId: 'NI1', from: '+14155550123' });
+    const st = openStream(a.id!, a.key!);
+    await st.opened;
+    st.send(START_FOR('NI1'));
+    await until(() => fake.liveSockets.length === 1);
+    say('collapsed');
+    await utteranceCloses();
+    await toolCall('send_link', {}, 'dA');
+    expect(sms.sent).toHaveLength(0);
   });
 });

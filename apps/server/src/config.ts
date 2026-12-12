@@ -49,6 +49,8 @@ export interface Config {
   callMaxMinutes: number;
   /** Calls accepted an hour across all callers (CALL_MAX_PER_HOUR). */
   callMaxPerHour: number;
+  /** Text messages sent an hour across all calls (SMS_MAX_PER_HOUR). */
+  smsMaxPerHour: number;
 }
 
 export interface RateConfig {
@@ -111,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     callLinkTimeoutMs: perMin(env.CALL_LINK_TIMEOUT_MS, 40_000),
     callMaxMinutes: perMin(env.CALL_MAX_MINUTES, 20),
     callMaxPerHour: perMin(env.CALL_MAX_PER_HOUR, 30),
+    smsMaxPerHour: perMin(env.SMS_MAX_PER_HOUR, 30),
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),

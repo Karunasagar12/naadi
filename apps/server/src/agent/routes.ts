@@ -64,6 +64,8 @@ interface Hub {
   /** A web session is being prepared, or waits to take the floor from a call: the timer that cancels it. */
   preparing: boolean;
   pending: unknown;
+  /** The address that asked for the prepared session: it counts against the per-address cap while it waits. */
+  pendingAddr: string;
   handover: (() => Promise<void>) | null;
   subs: Set<(ev: AgentStreamEvent) => void>;
 }
@@ -103,7 +105,10 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   const startedPer = new Map<string, number>();
   const liveFor = (addr: string) => {
     let n = 0;
-    for (const h of hubs.values()) if ((h.session?.live || h.reviving) && h.addr === addr) n++;
+    for (const h of hubs.values()) {
+      if ((h.session?.live || h.reviving) && h.addr === addr) n++;
+      else if ((h.preparing || h.pending != null) && h.pendingAddr === addr) n++;
+    }
     return n;
   };
   // A call counts from the moment it is answered, through OpenAI starting, until its bridge has closed: the phone
@@ -111,7 +116,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   let externalLoad = () => 0;
   const liveCount = () => {
     let n = externalLoad();
-    for (const h of hubs.values()) if ((h.session?.live && h.session.floor !== 'call') || h.reviving) n++;
+    // A prepared web session (waiting for a handover) is a paid Live session: it counts until it is discarded.
+    for (const h of hubs.values()) if ((h.session?.live && h.session.floor !== 'call') || h.reviving || h.preparing || h.pending != null) n++;
     return n;
   };
 
@@ -127,7 +133,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
           }
         }
       }
-      h = { session: null, addr: '', reviving: false, preparing: false, pending: null, handover: null, subs: new Set() };
+      h = { session: null, addr: '', reviving: false, preparing: false, pending: null, pendingAddr: '', handover: null, subs: new Set() };
       hubs.set(id, h);
     }
     return h;
@@ -164,9 +170,13 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     const call = hub.session;
     if (call && call.floor === 'call' && call.live && !hub.reviving) {
       if (hub.preparing || hub.pending != null) return reply.code(409).send({ error: 'handover_pending' });
-      if ((startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) return reply.code(503).send({ reason: 'agent_unavailable' });
+      const waddr = ctx.address(req);
+      if ((startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident || liveCount() >= ctx.config.agentMaxSessions || liveFor(waddr) >= MAX_LIVE_PER_ADDRESS) {
+        return reply.code(503).send({ reason: 'agent_unavailable' });
+      }
       startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
       hub.preparing = true;
+      hub.pendingAddr = waddr;
       try {
         const answer = await call.prepareWeb(body.data.sdp);
         hub.pending = timers.set(() => {
@@ -288,7 +298,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   });
 
   /** The small POSTs from the browser: same checks, `204` on success. */
-  function action<S extends z.ZodType>(name: string, schema: S, run: (session: AgentSession, body: z.infer<S>) => void, needsLive: boolean) {
+  function action<S extends z.ZodType>(name: string, schema: S, run: (session: AgentSession, body: z.infer<S>) => void, needsLive: boolean, blockedOnCall = false) {
     app.post<{ Params: { id: string } }>(`/api/agent/:id/${name}`, async (req, reply) => {
       if (ctx.limitedEvents(req, reply)) return;
       const inc = ctx.incidentFor(req);
@@ -299,12 +309,14 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       if (!session) return reply.code(404).send({ error: 'no_session' });
       // A question being played is reported to a Live session. Clips and buttons carry on in buttons-only mode.
       if (needsLive && !session.live) return reply.code(410).send({ error: 'no_live_session' });
+      // While a call holds the floor only the call's own audio can say a line was heard: never the web.
+      if (blockedOnCall && session.floor === 'call') return reply.code(409).send({ error: 'call_holds_floor' });
       run(session, body.data);
       return reply.code(204).send();
     });
   }
-  action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true);
-  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false);
+  action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true, true);
+  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false, true);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
 
   // The screen reports it can speak and hear. If a call holds the floor, the floor passes to the screen now.

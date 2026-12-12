@@ -323,7 +323,7 @@ describe('the call dropping with compressions running and no screen', () => {
     bridge.onVobizClosed();
     await flush();
     expect(sms.sent).toHaveLength(1);
-    expect(sms.sent[0]!.body).toMatch(/^The call dropped\. Tap to keep going: https:\/\/naadi\.example\/coach2\?i=/);
+    expect(sms.sent[0]!.body).toMatch(/^The call dropped\. Tap to keep going: https:\/\/naadi\.example\/coach2#i=/);
     expect(agent.agentState.coach.beatOn).toBe(true);
     expect(agent.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
   });

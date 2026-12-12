@@ -7,6 +7,7 @@ import { fakeOpenAI, type FakeOpenAI, type LiveSideband } from '../src/agent/ope
 import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
 import type { AgentTransport } from '../src/agent/transport.js';
 import { Operator } from '../src/call/operator.js';
+import { indianMobile } from '../src/call/numbers.js';
 import { OPERATOR_LINES } from '../src/call/operator-lines.js';
 import { fakeSms, type FakeSms } from '../src/call/twilio.js';
 import { Store } from '../src/store.js';
@@ -65,9 +66,9 @@ describe('the text message', () => {
     const sms = fakeSms();
     const op = new Operator({ publicUrl: 'https://naadi.example/', sms, phone: () => PHONE, incidentId: 'inc1', incidentToken: 'tok_X-1', linkTimeoutMs: 40_000 });
     expect(await op.sendLink('en')).toBe('sent');
-    expect(sms.sent[0]!.body).toBe('Naadi CPR coach: tap, then press Start. https://naadi.example/coach2?i=inc1&t=tok_X-1&lang=en');
+    expect(sms.sent[0]!.body).toBe('Naadi CPR coach: tap, then press Start. https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=en');
     expect(await op.sendLink('hi')).toBe('sent');
-    expect(sms.sent[1]!.body).toBe('Naadi CPR सहायक: लिंक खोलें, फिर Start दबाएँ। https://naadi.example/coach2?i=inc1&t=tok_X-1&lang=hi');
+    expect(sms.sent[1]!.body).toBe('Naadi CPR सहायक: लिंक खोलें, फिर Start दबाएँ। https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=hi');
     expect(sms.sent[0]!.body).not.toContain('\n');
     expect(sms.sent[0]!.to).toBe(PHONE);
   });
@@ -84,7 +85,7 @@ describe('the text message', () => {
   it('with no number known nothing is sent', async () => {
     const sms = fakeSms();
     const op = new Operator({ publicUrl: 'https://x', sms, phone: () => null, incidentId: 'i', incidentToken: 't', linkTimeoutMs: 1 });
-    expect(await op.sendLink('en')).toBe('failed');
+    expect(await op.sendLink('en')).toBe('no_number');
     expect(sms.sent).toHaveLength(0);
   });
 });
@@ -160,12 +161,45 @@ const outputs = () => sock.sent.filter((m) => m.type === 'response.item.create')
 const thinking = () => sock.sent.filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
 const reminders = () => thinking().filter((t) => /text message with the link is waiting/.test(t));
 
+describe('only Indian mobile numbers are texted (D)', () => {
+  it('normalises a number to +91 and ten digits starting 6 to 9', () => {
+    for (const raw of ['+919876501234', '919876501234', '09876501234', '9876501234', '+91 98765-01234', ' 91 9876501234 ']) expect(indianMobile(raw)).toBe('+919876501234');
+    for (const raw of ['+14155550123', '+915876501234', '5876501234', '+9198765012', '+9198765012345', 'anonymous', 'Restricted', '', '+91987650123x', '0091 9876501234']) expect(indianMobile(raw), raw).toBeNull();
+  });
+  it('any other number gets no text; the model is told to read out the short address and keep coaching', async () => {
+    for (const phone of ['+14155550123', 'anonymous', null]) {
+      const sms2 = fakeSms();
+      const op = new Operator({ publicUrl: 'https://naadi.example/', sms: sms2, phone: () => phone, incidentId: 'i', incidentToken: 't', linkTimeoutMs: 1 });
+      expect(await op.sendLink('en')).toBe('no_number');
+      expect(sms2.sent).toHaveLength(0);
+      expect(op.shortAddress()).toBe('naadi.example');
+    }
+  });
+  it('through the session: refused in the ledger, and the model is told what to do instead', async () => {
+    const sms2 = fakeSms();
+    const sock2 = liveSocket();
+    const s2 = new AgentSession({ incidentId: store.create('practice', 'en').id, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip' });
+    const op = new Operator({ publicUrl: 'https://naadi.example', sms: sms2, phone: () => '+14155550123', incidentId: 'i', incidentToken: 't', linkTimeoutMs: 1 });
+    s2.startCall(sock2.sb, { kind: 'call', sayFixed: () => new Promise(() => {}), mute() {}, close() {} }, { sessionId: 'x', operator: op });
+    for (const w of ['my', 'father']) sock2.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `q${w}` });
+    clock.advance(800);
+    sock2.emit({ type: 'session.delegation.created', delegation: { id: 'dq', type: 'delegation', target: 'responses' } });
+    sock2.emit({ type: 'response.event', delegation_id: 'dq', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'cq', name: 'send_link', arguments: '{}' } } });
+    await flush();
+    expect(sms2.sent).toHaveLength(0);
+    const out = sock2.sent.filter((m) => m.type === 'response.item.create').map((m) => JSON.parse(m.item.output)).at(-1);
+    expect(out).toEqual({ ok: false, reason: 'no_sms_number', read_out_address: 'naadi.example', keep_coaching_by_voice: true });
+    expect(s2.ledgerLog.at(-1)).toMatchObject({ tool: 'send_link', accepted: false });
+    s2.close();
+  });
+});
+
 describe('send_link', () => {
   it('sends the text once, tells the model, and writes the outcome to the ledger', async () => {
     await caller('my father collapsed', 'd1');
     await tool('send_link', 'd1');
     expect(sms.sent).toHaveLength(1);
-    expect(sms.sent[0]!.body).toContain(`/coach2?i=${incidentId}&t=`);
+    expect(sms.sent[0]!.body).toContain(`/coach2#i=${incidentId}&t=`);
     expect(outputs().at(-1)).toEqual({ ok: true });
     expect(s.ledgerLog.at(-1)).toMatchObject({ tool: 'send_link', accepted: true });
   });
@@ -281,7 +315,7 @@ describe('a call that drops while compressions are running', () => {
     await flush();
     expect(sms.sent).toHaveLength(2);
     expect(dropped()).toHaveLength(1);
-    expect(dropped()[0]!.body).toBe(`The call dropped. Tap to keep going: https://naadi.example/coach2?i=${incidentId}&t=${store.get(incidentId)!.token}&lang=en`);
+    expect(dropped()[0]!.body).toBe(`The call dropped. Tap to keep going: https://naadi.example/coach2#i=${incidentId}&t=${store.get(incidentId)!.token}&lang=en`);
     expect(dropped()[0]!.to).toBe(PHONE);
     expect(s.agentState.coach.beatOn).toBe(true);
     expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
@@ -302,7 +336,7 @@ describe('a call that drops while compressions are running', () => {
     await tool('start_compressions', 'd1');
     s.callDropped();
     await flush();
-    expect(sms.sent.at(-1)!.body).toMatch(/^कॉल कट गई। जारी रखने के लिए टैप करें: https:\/\/naadi\.example\/coach2\?i=/);
+    expect(sms.sent.at(-1)!.body).toMatch(/^कॉल कट गई। जारी रखने के लिए टैप करें: https:\/\/naadi\.example\/coach2#i=/);
     expect(sms.sent.at(-1)!.body).toContain('lang=hi');
   });
 
@@ -364,5 +398,51 @@ describe('the caller\'s phone number goes nowhere but the text message', () => {
     const everything = JSON.stringify([s.ledgerLog, events, store.get(incidentId), sock.sent, fake.sideband.sent, logged]);
     expect(everything).not.toContain(PHONE);
     expect(everything).not.toContain('9876501234');
+  });
+});
+
+describe('set_language accepts only en and hi, and keeps the session in step (K)', () => {
+  it('another language is refused bad_arguments and nothing changes', async () => {
+    await caller('namaste', 'd1');
+    await tool('set_language', 'd1', { lang: 'ta' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'bad_arguments' });
+    expect(s.language).toBe('en');
+    expect(s.agentState.coach.lang).toBe('en');
+    await tool('set_language', 'd1', { lang: 'xx' });
+    await tool('set_language', 'd1', {});
+    expect(s.language).toBe('en');
+    expect(s.agentState.coach.lang).toBe('en');
+  });
+  it('hi is accepted: the session, the machine and the lines it speaks are Hindi together', async () => {
+    await caller('namaste', 'd1');
+    await tool('set_language', 'd1', { lang: 'hi' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+    expect(s.language).toBe('hi');
+    expect(s.agentState.coach.lang).toBe('hi');
+  });
+});
+
+describe('a tool result that finishes after the floor moved is dropped (H)', () => {
+  it('send_link completing after the screen took the floor is not sent to the new Live socket, and is ledgered', async () => {
+    let finish!: (v: { ok: boolean }) => void;
+    const slow = { send: () => new Promise<{ ok: boolean }>((r) => (finish = r)) };
+    const sock2 = liveSocket();
+    const s2 = new AgentSession({ incidentId: store.create('practice', 'en').id, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip' });
+    const op = new Operator({ publicUrl: 'https://naadi.example', sms: slow, phone: () => PHONE, incidentId: 'i', incidentToken: 't', linkTimeoutMs: 40_000 });
+    s2.startCall(sock2.sb, { kind: 'call', sayFixed: () => new Promise(() => {}), mute() {}, close() {} }, { sessionId: 'x', operator: op });
+    sock2.emit({ type: 'session.input_transcript.delta', delta: ' collapsed', event_id: 'e1' });
+    clock.advance(800);
+    sock2.emit({ type: 'session.delegation.created', delegation: { id: 'dh', type: 'delegation', target: 'responses' } });
+    sock2.emit({ type: 'response.event', delegation_id: 'dh', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'ch', name: 'send_link', arguments: '{}' } } });
+    await flush();
+    await s2.prepareWeb('OFFER');
+    await s2.takeFloorForWeb();
+    const before = fake.sideband.sent.length;
+    finish({ ok: true });
+    await flush();
+    expect(fake.sideband.sent.slice(before).some((m: any) => m.type === 'response.item.create' || m.type === 'response.create')).toBe(false);
+    expect(sock2.sent.some((m) => m.type === 'response.item.create')).toBe(false);
+    expect(s2.ledgerLog.some((e) => (e.reason as string) === 'not_floor_holder')).toBe(true);
+    s2.close();
   });
 });

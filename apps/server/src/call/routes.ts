@@ -10,6 +10,7 @@ import type { Store } from '../store.js';
 import { CallBridge } from './bridge.js';
 import { Operator } from './operator.js';
 import { OPERATOR_LINES, operatorLines } from './operator-lines.js';
+import { indianMobile } from './numbers.js';
 import { realSms, type SmsClient } from './twilio.js';
 import { realVobiz, type VobizClient } from './vobiz.js';
 
@@ -46,6 +47,8 @@ export const STREAM_KEY_MS = 60_000;
 export const MAX_CALLS_PER_NUMBER_PER_HOUR = 5;
 /** A CallUUID is accepted at /answer once, for this long. */
 export const CALL_ID_MEMORY_MS = 24 * 3600_000;
+/** Vobiz may retry an Answer: within this long, before the stream connects, it gets the same XML again. */
+export const ANSWER_RETRY_MS = 30_000;
 /** A number we can text: digits, an optional leading +. Anything else (withheld, "anonymous") shares one bucket. */
 const USABLE_NUMBER = /^\+?[0-9]{6,15}$/;
 /** The closing line of a handover is cut at this long if it never finishes. */
@@ -62,6 +65,8 @@ interface CallRec {
   ended: boolean;
   expireH: unknown;
   bridge: CallBridge | null;
+  answeredAt: number;
+  xml: string;
 }
 
 const NO_SMS: SmsClient = { send: async () => ({ ok: false }) };
@@ -76,11 +81,22 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   const { app, config, store, agent, now, timers } = ctx;
   const vobiz: VobizClient | null =
     ctx.deps.vobiz !== undefined ? ctx.deps.vobiz : config.vobizAuthId && config.vobizAuthToken ? realVobiz({ authId: config.vobizAuthId, authToken: config.vobizAuthToken }) : null;
-  const sms: SmsClient =
+  const baseSms: SmsClient =
     ctx.deps.sms ??
     (config.twilioAccountSid && config.twilioApiKeySid && config.twilioApiKeySecret && config.twilioFrom
       ? realSms({ accountSid: config.twilioAccountSid, apiKeySid: config.twilioApiKeySid, apiKeySecret: config.twilioApiKeySecret, from: config.twilioFrom })
       : NO_SMS);
+  // At most SMS_MAX_PER_HOUR texts an hour across all calls: a loop of calls cannot run up a bill.
+  const smsTimes: number[] = [];
+  const sms: SmsClient = {
+    async send(to, body) {
+      const t = now();
+      while (smsTimes.length && t - smsTimes[0]! >= 3600_000) smsTimes.shift();
+      if (smsTimes.length >= config.smsMaxPerHour) return { ok: false };
+      smsTimes.push(t);
+      return baseSms.send(to, body);
+    },
+  };
   const publicUrl = config.publicUrl ? config.publicUrl.replace(/\/+$/, '') : null;
 
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => {
@@ -131,23 +147,26 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     const raw = (form.From ?? '').trim();
     const callId = form.CallUUID;
     if (!agent.openai || !callId || raw.length > 40 || callId.length > 100) return refuse();
-    // Each CallUUID is accepted once for 24 hours: a replayed request cannot buy a second stream key.
     const t = now();
+    // A retry of the same Answer (Vobiz does that when it does not hear back) gets the same XML: same incident, same key.
+    const dup = byCallId.get(callId);
+    if (dup && !dup.used && !dup.ended && t - dup.answeredAt <= ANSWER_RETRY_MS) return reply.type('text/xml; charset=utf-8').send(dup.xml);
+    // Each CallUUID is accepted once for 24 hours: a replayed request cannot buy a second stream key.
     for (const [k, until] of seenCalls) if (until <= t) seenCalls.delete(k);
     if (seenCalls.has(callId)) return reply.code(403).send({ error: 'replayed' });
     if (seenCalls.size >= maxSeen) return refuse(); // full of unexpired ones: nothing is forgotten early
     seenCalls.set(callId, t + CALL_ID_MEMORY_MS);
     const from = USABLE_NUMBER.test(raw) ? raw : '';
-    const nk = from ? numberKey(from) : 'withheld';
+    const nk = from ? numberKey(indianMobile(from) ?? from) : 'withheld';
     const hourAll = recentAll.filter((x) => t - x < 3600_000);
     recentAll.splice(0, recentAll.length, ...hourAll);
     // Every call counts against the cap from the moment it is answered until its bridge has closed.
     if (active.has(nk) || hourCount(nk) >= MAX_CALLS_PER_NUMBER_PER_HOUR || hourAll.length >= config.callMaxPerHour || agent.liveCount() >= config.agentMaxSessions) return refuse();
     recentAll.push(t);
 
-    const inc = store.create('practice', 'en');
+    const inc = store.create('practice', 'en', 'call');
     const key = randomBytes(24).toString('base64url');
-    const c: CallRec = { incidentId: inc.id, callId, numberKey: nk, phone: from || null, key, used: false, ended: false, expireH: null, bridge: null };
+    const c: CallRec = { incidentId: inc.id, callId, numberKey: nk, phone: from || null, key, used: false, ended: false, expireH: null, bridge: null, answeredAt: t, xml: '' };
     byIncident.set(inc.id, c);
     byCallId.set(callId, c);
     active.add(nk);
@@ -157,7 +176,8 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       if (!c.used) finish(c);
     }, STREAM_KEY_MS);
     const streamUrl = `${publicUrl.replace(/^http/, 'ws')}/api/call/stream?c=${encodeURIComponent(inc.id)}&k=${encodeURIComponent(key)}`;
-    return reply.type('text/xml; charset=utf-8').send(vobiz.answerXml(streamUrl));
+    c.xml = vobiz.answerXml(streamUrl);
+    return reply.type('text/xml; charset=utf-8').send(c.xml);
   });
 
   app.get<{ Querystring: { c?: string; k?: string } }>('/api/call/stream', { websocket: true }, (socket: WebSocket, req) => {

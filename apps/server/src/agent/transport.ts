@@ -1,9 +1,10 @@
 import type { Lang, LineId } from '@naadi/core';
 
 /**
- * How a phone call is wired into an `AgentSession`. The web coach needs none: its fixed lines are clips the
- * browser plays, announced on the session's stream. A call has no clips, so each fixed line is read by the Live
- * voice and the transport reports when it was heard.
+ * How a phone call is wired into an `AgentSession`. The web is the other holder of the floor, but it needs no transport
+ * object: its fixed lines are clips the browser plays, announced on the session's stream and reported back with
+ * `/played` and `/clip-ended`, which are refused while a call holds the floor. A call has no clips, so each fixed line
+ * is read by the Live voice and the transport reports when it was heard.
  */
 export interface AgentTransport {
   kind: 'call';
@@ -20,13 +21,18 @@ export interface AgentTransport {
   closeWithLine?(text: string, maxMs: number, reason?: string): Promise<void>;
 }
 
+/** `no_number`: the caller has no Indian mobile number to text (withheld, foreign, anonymous). */
+export type SendResult = 'sent' | 'failed' | 'limit' | 'no_number';
+
 /** The operator's own tools. Only a call has them: the web coach cannot send texts or end a call. */
 export interface OperatorHooks {
   /** How long after a sent link, with no web join, the operator is reminded once. */
   readonly linkTimeoutMs: number;
-  sendLink(lang: Lang): Promise<'sent' | 'failed' | 'limit'>;
+  sendLink(lang: Lang): Promise<SendResult>;
   /** The call dropped while compressions were running: text the link again at once. */
-  sendDropped(lang: Lang): Promise<'sent' | 'failed' | 'limit'>;
+  sendDropped(lang: Lang): Promise<SendResult>;
+  /** The site's short address (host only, never a token), for the operator to read out when no text can be sent. */
+  shortAddress(): string;
   closingLine(reason: 'not_emergency' | 'other_emergency', lang: Lang): string;
   reminder(): string;
 }

@@ -135,7 +135,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
    * A private CONSOLE_PIN on the server lets it see live sessions too.
    */
   const publicPin = config.consolePin === '108108';
-  const consoleCanSee = (inc: Incident) => !publicPin || inc.mode === 'practice';
+  const consoleCanSee = (inc: Incident) => !publicPin || (inc.mode === 'practice' && inc.origin !== 'call');
 
   const baseUrl = (req: FastifyRequest) => {
     if (config.publicUrl) return config.publicUrl.replace(/\/$/, '');
