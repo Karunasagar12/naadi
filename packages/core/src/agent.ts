@@ -1,4 +1,4 @@
-import { step } from './machine.js';
+import { step, TIMINGS } from './machine.js';
 import type { CoachEvent, CoachState, Effect, Phase } from './machine.js';
 import { LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
@@ -10,7 +10,12 @@ import { matchIntent } from './intents.js';
  * forbid, and records every attempt in a ledger. It is pure: time and evidence are passed in.
  *
  * Safety: once compressions start, only a confirmed "breathing" or "ambulance crew is here" stops them.
- * The gate never emits an event with source 'button'; buttons go straight to `step()`.
+ * The gate never emits an event with source 'button'.
+ *
+ * Callers must never call `step()` on `AgentState.coach` directly. Tools go through `applyTool`; every
+ * other event (buttons, timers, network, news) goes through `applyCoachEvent`, which keeps the
+ * confirmation and episode bookkeeping in step with the machine. Bypassing it can leave an old
+ * confirmation open across a new confirm episode.
  */
 
 export const CONFIRM_TTL_MS = 12000;
@@ -44,7 +49,8 @@ export type RefusalReason =
   | 'unknown_tool' | 'bad_arguments' | 'stale' | 'wrong_phase'
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
-  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it';
+  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it'
+  | 'confirmation_superseded';
 
 export interface ToolOutcome {
   accepted: boolean;
@@ -66,6 +72,8 @@ export interface LedgerEntry {
 export interface Confirmation {
   id: number;
   kind: StopKind;
+  /** The confirm episode (AgentState.episode) this question belongs to. */
+  episode: number;
   askedAt: number;
   /** Set by notePlayed when the question finished playing; null until then. */
   playedAt: number | null;
@@ -78,6 +86,8 @@ export interface AgentState {
   version: number;
   confirmation: Confirmation | null;
   nextConfirmationId: number;
+  /** Increases on every entry into a CONFIRM_* phase, however it was caused. */
+  episode: number;
   facts: string[];
   ledger: LedgerEntry[];
 }
@@ -89,7 +99,7 @@ export interface ToolContext {
 }
 
 export function initialAgentState(coach: CoachState): AgentState {
-  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, facts: [], ledger: [] };
+  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, episode: 0, facts: [], ledger: [] };
 }
 
 /** The caller said something new: bump the version so in-flight tool calls go stale. */
@@ -99,8 +109,9 @@ export function noteCallerSpoke(s: AgentState): AgentState {
 
 /** The confirming question with this id finished playing at `now`. */
 export function notePlayed(s: AgentState, confirmationId: number, now: number): AgentState {
-  if (!s.confirmation || s.confirmation.id !== confirmationId || s.confirmation.playedAt !== null) return s;
-  return { ...s, confirmation: { ...s.confirmation, playedAt: now } };
+  const c = s.confirmation;
+  if (!Number.isFinite(now) || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
+  return { ...s, confirmation: { ...c, playedAt: now } };
 }
 
 type Result = { state: AgentState; effects: Effect[]; outcome: ToolOutcome };
@@ -126,7 +137,8 @@ function validReply(r: unknown): r is ReplyEvidence {
 }
 
 /** Null when the arguments are well formed. */
-function badArguments(c: Record<string, unknown>): boolean {
+function badArguments(c: Record<string, unknown>, now: number): boolean {
+  if (!Number.isFinite(now)) return true;
   switch (c.tool) {
     case 'record':
       return typeof c.fact !== 'string';
@@ -139,7 +151,10 @@ function badArguments(c: Record<string, unknown>): boolean {
     case 'ask_stop_confirmation':
       return c.kind !== 'breathing' && c.kind !== 'crew';
     case 'stop_cpr':
-      return (c.kind !== 'breathing' && c.kind !== 'crew') || !validReply(c.reply);
+      return (
+        (c.kind !== 'breathing' && c.kind !== 'crew') || !validReply(c.reply) ||
+        c.reply.confidence < 0 || c.reply.confidence > 1 || c.reply.at > now
+      );
     default:
       return false;
   }
@@ -175,10 +190,39 @@ function accept(s: AgentState, tool: string, ctx: ToolContext, coach: CoachState
     at: ctx.now, version: s.version, tool, accepted: true,
     phaseBefore: s.coach.phase, phaseAfter: coach.phase,
   };
+  const episode = entersConfirm(s.coach.phase, coach.phase) ? s.episode + 1 : s.episode;
   return {
-    state: { ...s, ...patch, coach, version: s.version + 1, ledger: [...s.ledger, entry] },
+    state: { ...s, episode, ...patch, coach, version: s.version + 1, ledger: [...s.ledger, entry] },
     effects,
     outcome: { accepted: true },
+  };
+}
+
+const isConfirm = (p: Phase): boolean => p === 'CONFIRM_BREATHING' || p === 'CONFIRM_AMBULANCE';
+const entersConfirm = (before: Phase, after: Phase): boolean => isConfirm(after) && before !== after;
+
+/**
+ * Every event that is not an agent tool call (a button, a timer, the network, news) goes through here.
+ * Voice-sourced INTENT events are ignored here: speech only counts through `applyTool`.
+ * It runs the machine, bumps the version, and ends any open confirmation whenever the phase enters or
+ * leaves a CONFIRM_* phase, so a reply that answered an earlier question can never answer a new one.
+ */
+export function applyCoachEvent(s: AgentState, e: CoachEvent): { state: AgentState; effects: Effect[] } {
+  // What the caller says reaches the machine only as a tool call, never as a raw voice event.
+  if (e.type === 'INTENT' && e.source === 'voice') return { state: s, effects: [] };
+  const r = step(s.coach, e);
+  const before = s.coach.phase;
+  const after = r.state.phase;
+  const crossed = before !== after && (isConfirm(before) || isConfirm(after));
+  return {
+    state: {
+      ...s,
+      coach: r.state,
+      version: s.version + 1,
+      episode: entersConfirm(before, after) ? s.episode + 1 : s.episode,
+      confirmation: crossed ? null : s.confirmation,
+    },
+    effects: r.effects,
   };
 }
 
@@ -190,7 +234,7 @@ const phaseForKind = (k: StopKind): Phase => (k === 'breathing' ? 'CONFIRM_BREAT
 export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Result {
   const c: unknown = call;
   if (!isObj(c) || !(KNOWN_TOOLS as readonly unknown[]).includes(c.tool)) return refuse(s, c, ctx, 'unknown_tool');
-  if (badArguments(c)) return refuse(s, c, ctx, 'bad_arguments');
+  if (badArguments(c, ctx.now)) return refuse(s, c, ctx, 'bad_arguments');
   if (ctx.version !== s.version) return refuse(s, c, ctx, 'stale');
 
   const now = ctx.now;
@@ -248,8 +292,10 @@ export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Resu
 
     case 'ask_stop_confirmation': {
       const conf = s.confirmation;
-      const retry = CONFIRM_PHASES.includes(phase) && conf !== null && conf.refusals === 1;
+      const inConfirm = isConfirm(phase);
+      const retry = inConfirm && conf !== null && conf.refusals === 1;
       if (phase !== 'CPR' && !retry) return refuse(s, c, ctx, 'wrong_phase');
+      if (retry && conf!.kind !== t.kind) return refuse(s, c, ctx, 'confirmation_kind_mismatch');
       let coach = s.coach;
       let effects: Effect[];
       if (phase === 'CPR') {
@@ -257,10 +303,16 @@ export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Resu
         coach = r.coach;
         effects = r.effects;
       } else {
-        effects = [{ type: 'say', line: phase as 'CONFIRM_BREATHING' | 'CONFIRM_AMBULANCE', lang: coach.lang }];
+        // Same as the machine's own nudge: speak again and restart the confirm window.
+        effects = [
+          { type: 'clearTimer', id: 'confirm' },
+          { type: 'say', line: phase as 'CONFIRM_BREATHING' | 'CONFIRM_AMBULANCE', lang: coach.lang },
+          { type: 'timer', id: 'confirm', ms: TIMINGS.confirmMs, afterSpeech: true },
+        ];
       }
       const confirmation: Confirmation = {
         id: s.nextConfirmationId, kind: t.kind, askedAt: now, playedAt: null,
+        episode: retry ? s.episode : s.episode + 1,
         refusals: retry ? conf!.refusals : 0,
       };
       return accept(s, t.tool, ctx, coach, effects, { confirmation, nextConfirmationId: s.nextConfirmationId + 1 });
@@ -271,20 +323,42 @@ export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Resu
   }
 }
 
+/** Words that show the reply is about breathing (session language or English). */
+const BREATH_WORDS = [
+  'breath', 'brething', 'breething', 'brithing', 'saans', 'sans', 'sanse', 'साँस', 'सांस', 'मूच', 'மூச்சு', 'moochu', 'mooch',
+  'ఊపిరి', 'శ్వాస', 'oopiri', 'upiri', 'ಉಸಿರು', 'usiru', 'ശ്വാസം', 'shwasam', 'শ্বাস', 'shash', 'श्वास', 'shwas',
+  'ब्रीदिंग', 'ब्रीथिंग', 'ब्रिदिंग', 'ब्रीदींग', 'ரீத்திங்', 'ரீதிங்', 'ரீத்தின்', 'బ్రీతింగ్', 'బ్రీథింగ్', 'బ్రీదింగ్',
+];
+/** Words that show the reply is about the ambulance or crew. */
+const CREW_WORDS = [
+  'ambul', 'embul', 'ambal', 'ambil', 'paramedic', 'crew', '108',
+  'बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस', 'ம்புலன்', 'ம்புலென்', 'ம்புலேன்', 'బులెన్స', 'బులేన్స', 'బులన్స',
+  'एम्बुलेंस', 'एंबुलेंस',
+];
+
+function namesTheThing(text: string, kind: StopKind): boolean {
+  const t = text.normalize('NFC').toLowerCase();
+  return (kind === 'breathing' ? BREATH_WORDS : CREW_WORDS).some((w) => t.includes(w));
+}
+
+/** Refusals about what the reply said count towards the one retry; procedural ones do not. */
+const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_does_not_say_it'];
+
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
   const conf = s.confirmation;
   const { reply } = t;
   const fail = (reason: RefusalReason): Result => {
-    // Every refusal counts against the open confirmation; the second one points to the buttons.
-    const refusals = conf ? conf.refusals + 1 : 0;
-    const confirmation = conf ? { ...conf, refusals } : null;
-    return refuse(s, t, ctx, reason, refusals >= 2 ? { pointToButtons: true } : {}, confirmation);
+    if (!conf || !CONTENT_REASONS.includes(reason)) return refuse(s, t, ctx, reason);
+    const refusals = conf.refusals + 1;
+    return refuse(s, t, ctx, reason, refusals >= 2 ? { pointToButtons: true } : {}, { ...conf, refusals });
   };
 
-  if (!CONFIRM_PHASES.includes(s.coach.phase)) return refuse(s, t, ctx, 'wrong_phase');
+  if (!isConfirm(s.coach.phase)) return refuse(s, t, ctx, 'wrong_phase');
   if (!conf) return refuse(s, t, ctx, 'no_confirmation_asked');
   if (conf.kind !== t.kind || phaseForKind(conf.kind) !== s.coach.phase) return fail('confirmation_kind_mismatch');
+  if (conf.episode !== s.episode) return fail('confirmation_superseded');
   if (conf.playedAt === null) return fail('question_not_finished');
+  if (!(ctx.now >= conf.playedAt && conf.playedAt >= conf.askedAt)) return fail('bad_arguments');
   if (ctx.now - conf.playedAt > CONFIRM_TTL_MS) return fail('confirmation_expired');
   if (reply.fromCaller !== true) return fail('reply_not_from_caller');
   if (reply.at < conf.playedAt) return fail('reply_before_question');
@@ -295,7 +369,9 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   // The machine only accepts BREATHING for the breathing question and AMBULANCE for the crew
   // question; a bare "they're here" (ARRIVED) confirms nothing there, so it is not enough here either.
   const wanted: Intent = t.kind === 'breathing' ? 'BREATHING' : 'AMBULANCE';
-  if (matched !== wanted) return fail('reply_does_not_say_it');
+  // matchIntent alone is not enough: "yes he opened his eyes" reads as BREATHING. The reply must also
+  // name the thing it confirms.
+  if (matched !== wanted || !namesTheThing(reply.text, t.kind)) return fail('reply_does_not_say_it');
 
   const r = run(s.coach, [intentEv(wanted, ctx.now)]);
   return accept(s, t.tool, ctx, r.coach, r.effects, { confirmation: null });

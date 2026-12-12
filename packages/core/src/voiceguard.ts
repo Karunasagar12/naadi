@@ -10,28 +10,37 @@ export interface SpeechVerdict {
 const COMPRESSION_PHASES: Phase[] = ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'];
 
 const EN_FLAG = [
-  'stop', 'you can stop', 'stop pushing', 'stop now', 'take a break', 'rest', 'pause', 'let go', 'hands off',
-  'turn (?:him|her|them) on (?:his|her|their) side', 'recovery position', 'roll (?:him|her|them)',
+  'stop', 'you can stop', 'stop pushing', 'stop now', 'cease', "that(?:'s| is) enough", 'take a break',
+  // "rest your arms", but not "rest assured" or "the rest of"
+  '(?<!the )rest(?! assured| of)',
+  'pause', 'let go', 'hands off',
+  'turn (?:the patient|him|her|them) on(?:to)? (?:his|her|their|the) side', 'recovery position',
+  'roll (?:the patient|him|her|them)',
 ];
-const EN_NEGATION = ["don't", 'don’t', 'dont', 'do not', 'never', 'without', 'not'];
+const HI_FLAG_ROMAN = ['ruk jao', 'ruk jaiye', 'rukiye', 'ruko', 'band karo', 'band kijiye', 'dabana band', 'aaram karo', 'bas karo', 'chhod do', 'chod do'];
+const HI_FLAG_NATIVE = ['करवट', 'रुक जाइए', 'रुकिए', 'रुको', 'बंद कीजिए', 'दबाना बंद', 'आराम', 'बस करो', 'छोड़ दो'];
 
-const HI_FLAG_ROMAN = ['ruk jao', 'ruk jaiye', 'rukiye', 'band karo', 'band kijiye', 'dabana band', 'aaram karo'];
-const HI_FLAG_NATIVE = ['करवट', 'रुक जाइए', 'रुकिए', 'बंद कीजिए', 'दबाना बंद', 'आराम'];
-const HI_NEGATION_ROMAN = ['mat'];
-const HI_NEGATION_NATIVE = ['मत'];
+/** Negation words. One only suppresses a hit when it sits right next to the stop word. */
+const NEGATIONS = new Set(["don't", 'dont', 'not', 'never', 'without', 'mat', 'मत']);
 
-/** Latin phrases need word edges; Devanagari has no \b, so match it as plain text. */
+/** Latin phrases need word edges; Devanagari has no \b, so match it as plain text (NFC, like the input). */
 const latin = (alts: string[]): RegExp => new RegExp(`(?<![a-z])(?:${alts.join('|')})(?![a-z])`, 'i');
-const native = (alts: string[]): RegExp => new RegExp(alts.join('|'));
+const native = (alts: string[]): RegExp => new RegExp(alts.map((a) => a.normalize('NFC')).join('|'));
 
-const EN = { flag: [latin(EN_FLAG)], neg: [latin(EN_NEGATION)] };
-const HI = {
-  flag: [latin(HI_FLAG_ROMAN), native(HI_FLAG_NATIVE)],
-  neg: [latin(HI_NEGATION_ROMAN), native(HI_NEGATION_NATIVE)],
-};
+const EN = [latin(EN_FLAG)];
+const HI = [latin(HI_FLAG_ROMAN), native(HI_FLAG_NATIVE)];
 
 function clauses(text: string): string[] {
-  return text.normalize('NFC').split(/[.,;!?।]+/).map((c) => c.trim()).filter(Boolean);
+  return text.normalize('NFC').replace(/[‘’]/g, "'").split(/[.,;!?।]+/).map((c) => c.trim()).filter(Boolean);
+}
+
+const words = (s: string): string[] => s.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** A negation directly governs the hit when it is within two words before it, or (Hindi "ruko mat") two after. */
+function negated(clause: string, at: number, len: number): boolean {
+  const before = words(clause.slice(0, at)).slice(-2);
+  const after = words(clause.slice(at + len)).slice(0, 2);
+  return before.some((w) => NEGATIONS.has(w)) || after.some((w) => w === 'mat' || w === 'मत');
 }
 
 /**
@@ -46,13 +55,13 @@ function clauses(text: string): string[] {
 export function guardSpeech(text: string, lang: Lang, phase: Phase): SpeechVerdict {
   if (!COMPRESSION_PHASES.includes(phase)) return { ok: true };
   // Hindi callers mix in English ("stop"), so Hindi checks both lists.
-  const lists = lang === 'en' ? [EN] : lang === 'hi' ? [HI, EN] : [];
+  const res = lang === 'en' ? EN : lang === 'hi' ? [...HI, ...EN] : [];
   for (const clause of clauses(text)) {
-    for (const list of lists) {
-      const hit = list.flag.map((re) => re.exec(clause)).find((m) => m);
-      if (!hit) continue;
-      const negated = lists.some((l) => l.neg.some((re) => re.test(clause)));
-      if (!negated) return { ok: false, hit: hit[0] };
+    for (const re of res) {
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+      for (const m of clause.matchAll(g)) {
+        if (!negated(clause, m.index!, m[0].length)) return { ok: false, hit: m[0] };
+      }
     }
   }
   return { ok: true };

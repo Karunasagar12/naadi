@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyEvidence } from '../src/index.js';
-import { applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
+import { applyCoachEvent, applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
 
 const started = () => {
   const s = step(initialState('en'), { type: 'START', mode: 'practice', lang: 'en', now: 0 }).state;
@@ -139,5 +139,174 @@ describe('agent gate: locked stop', () => {
     const a = notePlayed(q.state, q.state.confirmation!.id, 5000);
     const r = applyTool(a, { tool: 'stop_cpr', kind: 'crew', reply: { ...good(6000), text: 'the ambulance is here' } }, { now: 7000, version: a.version });
     expect(r.state.coach.phase).toBe('HANDOVER');
+  });
+});
+
+describe('agent gate: review fixes', () => {
+  const inCpr = () => {
+    const a = started();
+    return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const ask = (a: ReturnType<typeof started>, kind: 'breathing' | 'crew', now: number, playedAt: number) => {
+    const r = applyTool(a, { tool: 'ask_stop_confirmation', kind }, { now, version: a.version });
+    return notePlayed(r.state, r.state.confirmation!.id, playedAt);
+  };
+  const reply = (text: string, at: number): ReplyEvidence => ({ text, at, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
+  const stopCrew = (a: ReturnType<typeof started>, r: ReplyEvidence, now: number) =>
+    applyTool(a, { tool: 'stop_cpr', kind: 'crew', reply: r }, { now, version: a.version });
+
+  it('a confirmation does not outlive the machine confirm episode', () => {
+    let a = ask(inCpr(), 'crew', 500, 1000);
+    expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
+    a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 8000 }).state; // machine gives up, back to CPR
+    expect(a.coach.phase).toBe('CPR');
+    expect(a.confirmation).toBeNull();
+    a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 9000 }).state;
+    expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
+    const r = stopCrew(a, reply('the ambulance is here', 2000), 9500);
+    expect(r.outcome).toMatchObject({ accepted: false });
+    expect(r.state.coach.beatOn).toBe(true);
+  });
+
+  it('applyCoachEvent bumps the version and counts confirm episodes', () => {
+    const a = inCpr();
+    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'network', now: 3000 });
+    // the network cannot raise a breathing question: the machine ignores it, nothing is entered
+    expect(r.state.episode).toBe(a.episode);
+    const b = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 3000 });
+    expect(b.state.episode).toBe(a.episode + 1);
+    expect(b.state.version).toBe(a.version + 1);
+  });
+
+  it('applyCoachEvent ignores a raw voice intent, so speech cannot skip the gate', () => {
+    const a = inCpr();
+    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 3000 });
+    expect(r.state).toBe(a);
+    expect(r.effects).toEqual([]);
+  });
+
+  it('refuses a confirmation from an earlier episode', () => {
+    const a = ask(inCpr(), 'crew', 500, 1000);
+    const stale = { ...a, episode: a.episode + 1 };
+    const r = stopCrew(stale, reply('the ambulance is here', 2000), 3000);
+    expect(r.outcome.reason).toBe('confirmation_superseded');
+    expect(r.state.coach.beatOn).toBe(true);
+  });
+
+  describe('numbers', () => {
+    const base = () => ask(inCpr(), 'breathing', 2000, 5000);
+    const good = () => reply('he is breathing normally', 6000);
+    const go = (a: ReturnType<typeof base>, r: ReplyEvidence, now = 7000) =>
+      applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: r }, { now, version: a.version });
+
+    it.each([NaN, Infinity, -Infinity])('refuses ctx.now = %s', (n) => {
+      expect(go(base(), good(), n).outcome.reason).toBe('bad_arguments');
+    });
+    it.each([['at', NaN], ['at', Infinity], ['confidence', NaN], ['confidence', Infinity], ['confidence', 2], ['confidence', -0.1]] as const)('refuses reply.%s = %s', (k, v) => {
+      const r = go(base(), { ...good(), [k]: v });
+      expect(r.outcome.reason).toBe('bad_arguments');
+      expect(r.state.coach.beatOn).toBe(true);
+    });
+    it('refuses a reply from the future', () => {
+      expect(go(base(), reply('he is breathing normally', 9000), 7000).outcome.reason).toBe('bad_arguments');
+    });
+    it('refuses a clock that goes backwards', () => {
+      expect(go(base(), reply('he is breathing normally', 4000), 4500).outcome.reason).toBe('bad_arguments');
+    });
+    it('refuses when the question is recorded as played before it was asked', () => {
+      const a = base();
+      const bent = { ...a, confirmation: { ...a.confirmation!, playedAt: 1 } };
+      expect(go(bent, good()).outcome.reason).toBe('bad_arguments');
+    });
+    it('notePlayed ignores non-finite, backwards, wrong-id and repeat notices', () => {
+      const a = ask(inCpr(), 'breathing', 2000, 0 + 2000);
+      const fresh = applyTool(inCpr(), { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: inCpr().version }).state;
+      const id = fresh.confirmation!.id;
+      expect(notePlayed(fresh, id, NaN)).toBe(fresh);
+      expect(notePlayed(fresh, id, Infinity)).toBe(fresh);
+      expect(notePlayed(fresh, id, 1999)).toBe(fresh);
+      expect(notePlayed(fresh, id + 1, 3000)).toBe(fresh);
+      expect(notePlayed(a, a.confirmation!.id, 9000)).toBe(a);
+    });
+  });
+
+  describe('the reply must name the thing', () => {
+    it('"yes he opened his eyes" does not stop after a breathing question', () => {
+      const a = ask(inCpr(), 'breathing', 2000, 5000);
+      const r = applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: reply('yes he opened his eyes', 6000) }, { now: 7000, version: a.version });
+      expect(r.outcome.reason).toBe('reply_does_not_say_it');
+      expect(r.state.coach.beatOn).toBe(true);
+    });
+    it('a crew reply without an ambulance or crew word does not stop', () => {
+      const a = ask(inCpr(), 'crew', 2000, 5000);
+      const r = stopCrew(a, reply('they are here', 6000), 7000);
+      expect(r.outcome.reason).toBe('reply_does_not_say_it');
+    });
+    it('a breathing reply in Hindi with a breath word still stops', () => {
+      let c = step(initialState('hi'), { type: 'START', mode: 'practice', lang: 'hi', now: 0 }).state;
+      let a = initialAgentState(c);
+      a = applyTool(a, { tool: 'start_compressions' }, { now: 1, version: a.version }).state;
+      a = ask(a, 'breathing', 2000, 5000);
+      const r = applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: reply('haan saans le rahe hain', 6000) }, { now: 7000, version: a.version });
+      expect(r.outcome).toEqual({ accepted: true });
+      expect(r.state.coach.phase).toBe('RECOVERY');
+    });
+  });
+
+  describe('retry', () => {
+    const askedAndRefused = (kind: 'breathing' | 'crew') => {
+      const a = ask(inCpr(), kind, 2000, 5000);
+      return applyTool(a, { tool: 'stop_cpr', kind, reply: { ...reply('x', 6000), verdict: 'unclear' } }, { now: 7000, version: a.version }).state;
+    };
+    it('must be the same kind as the open confirmation', () => {
+      const a = askedAndRefused('breathing');
+      const r = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'crew' }, { now: 8000, version: a.version });
+      expect(r.outcome).toEqual({ accepted: false, reason: 'confirmation_kind_mismatch' });
+    });
+    it('restarts the machine confirm window', () => {
+      const a = askedAndRefused('breathing');
+      const r = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 8000, version: a.version });
+      expect(r.effects).toEqual([
+        { type: 'clearTimer', id: 'confirm' },
+        { type: 'say', line: 'CONFIRM_BREATHING', lang: 'en' },
+        { type: 'timer', id: 'confirm', ms: 7000, afterSpeech: true },
+      ]);
+    });
+  });
+
+  describe('refusal counting', () => {
+    const open = () => ask(inCpr(), 'breathing', 2000, 5000);
+    const go = (a: ReturnType<typeof open>, r: ReplyEvidence, now = 7000) =>
+      applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: r }, { now, version: a.version });
+    it.each([
+      ['echo', { ...reply('he is breathing normally', 6000), fromCaller: false }, 7000],
+      ['before question', reply('he is breathing normally', 4000), 7000],
+      ['expired', reply('he is breathing normally', 6000), 5000 + 12001],
+      ['future/bad args', { ...reply('he is breathing normally', 6000), confidence: 5 }, 7000],
+    ] as const)('procedural refusal (%s) does not count', (_n, r, now) => {
+      const a = open();
+      const out = go(a, r as ReplyEvidence, now);
+      expect(out.outcome.accepted).toBe(false);
+      expect(out.state.confirmation!.refusals).toBe(0);
+      expect({ ...out.state, ledger: null, confirmation: null }).toEqual({ ...a, ledger: null, confirmation: null });
+    });
+    it('stale and not-yet-played do not count', () => {
+      const a = open();
+      const stale = applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: reply('he is breathing normally', 6000) }, { now: 7000, version: a.version - 1 });
+      expect(stale.state.confirmation!.refusals).toBe(0);
+      const unplayed = { ...a, confirmation: { ...a.confirmation!, playedAt: null } };
+      expect(go(unplayed, reply('he is breathing normally', 6000)).state.confirmation!.refusals).toBe(0);
+    });
+    it.each([
+      ['verdict', { ...reply('he is breathing normally', 6000), verdict: 'unclear' as const }],
+      ['confidence', { ...reply('he is breathing normally', 6000), confidence: 0.5 }],
+      ['content', reply('yes', 6000)],
+    ])('content refusal (%s) counts, and changes nothing else', (_n, r) => {
+      const a = open();
+      const out = go(a, r);
+      expect(out.state.confirmation!.refusals).toBe(1);
+      expect(out.state.coach).toEqual(a.coach);
+      expect({ ...out.state, ledger: null, confirmation: null }).toEqual({ ...a, ledger: null, confirmation: null });
+    });
   });
 });
