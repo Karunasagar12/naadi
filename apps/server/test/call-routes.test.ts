@@ -234,6 +234,25 @@ describe('the stream socket', () => {
   });
 });
 
+describe('a caller whose number is withheld', () => {
+  it('is still answered (an emergency line does not hang up on hidden caller id); the text message simply cannot be sent', async () => {
+    await boot();
+    const a = await answer({ from: '', callId: 'ANON-1' });
+    expect(a.id).toBeTruthy();
+    const b = await answer({ from: '', callId: 'ANON-2' });
+    expect(b.id).toBeTruthy(); // withheld numbers are not one "number": the per-number limits do not lump them together
+    const st = openStream(a.id!, a.key!);
+    await st.opened;
+    st.send(START);
+    await until(() => fake.liveSockets.length === 1);
+    say('my father collapsed');
+    await utteranceCloses();
+    await toolCall('send_link', {}, 'dA');
+    expect(sms.sent).toHaveLength(0);
+    expect(lookup(a.id!)!.ledgerLog.at(-1)).toMatchObject({ tool: 'send_link', accepted: false });
+  });
+});
+
 describe('limits', () => {
   it('one call per number at a time; another number is fine', async () => {
     await boot();

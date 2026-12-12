@@ -115,16 +115,18 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     const form = formOf(req.body);
     if (!vobiz || !publicUrl || !vobiz.verifyWebhook(req.headers, form, `${publicUrl}/api/call/answer`)) return reply.code(403).send({ error: 'forbidden' });
     const refuse = () => reply.type('text/xml; charset=utf-8').send(vobiz.hangupXml());
-    const from = form.From;
+    // A withheld number is still answered: an emergency line does not hang up on hidden caller id. Such a call has
+    // no number to text and is not lumped with other withheld ones in the per-number limits.
+    const from = (form.From ?? '').trim();
     const callId = form.CallUUID;
-    if (!agent.openai || !from || !callId || from.length > 40 || callId.length > 100) return refuse();
-    const nk = numberKey(from);
+    if (!agent.openai || !callId || from.length > 40 || callId.length > 100) return refuse();
+    const nk = numberKey(from || `withheld:${callId}`);
     const notStarted = [...byIncident.values()].filter((c) => !c.used).length;
     if (active.has(nk) || hourCount(nk) >= MAX_CALLS_PER_NUMBER_PER_HOUR || agent.liveCount() + notStarted >= config.agentMaxSessions) return refuse();
 
     const inc = store.create('practice', 'en');
     const key = randomBytes(24).toString('base64url');
-    const c: CallRec = { incidentId: inc.id, callId, numberKey: nk, phone: from, key, used: false, ended: false, expireH: null, bridge: null };
+    const c: CallRec = { incidentId: inc.id, callId, numberKey: nk, phone: from || null, key, used: false, ended: false, expireH: null, bridge: null };
     byIncident.set(inc.id, c);
     byCallId.set(callId, c);
     active.add(nk);
