@@ -325,8 +325,15 @@ describe('stop_cpr evidence is built by the server', () => {
     expect(lastState().phase).toBe('CONFIRM_BREATHING');
   });
 
-  it('refuses the confirming clip heard back through the microphone', async () => {
-    await toQuestion('breathing');
+  it('refuses the confirming clip heard back through the microphone (speech that began as it ended)', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    await tool('ask_stop_confirmation', { kind: 'breathing' });
+    const p = of('play').at(-1)!.data;
+    clock.advance(6000);
+    s.onClipEnded(p.line);
+    s.onPlayed(p.confirmationId!);
+    clock.advance(700); // the transcript lags: this speech began 200 ms before the clip ended
     fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
     await say('Are they breathing normally now? If they are, say breathing normally.');
     await tool('stop_cpr', { kind: 'breathing' });
@@ -914,22 +921,68 @@ describe('second review', () => {
       expect((s as any).lastUtt.fromCaller).toBe(false);
     });
 
-    it('(b) words all contained in the confirming question just played are echo for 4 s after it ended', async () => {
+    /** Ask the stop question, play it out; returns playedAt. */
+    async function askAndPlay(kind: 'breathing' | 'crew') {
       await toCpr();
-      await say('the ambulance is here');
-      await tool('ask_stop_confirmation', { kind: 'crew' });
+      await say(kind === 'crew' ? 'the ambulance is here' : 'he is breathing now');
+      await tool('ask_stop_confirmation', { kind });
       const p = of('play').at(-1)!.data;
       clock.advance(6000);
       s.onClipEnded(p.line);
       s.onPlayed(p.confirmationId!);
-      clock.advance(1000);
+      return clock.now();
+    }
+
+    it('(b1) the question\'s own words starting 200 ms before playedAt are echo, and a stop on them is refused', async () => {
+      const playedAt = await askAndPlay('breathing');
       fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
-      await say('the ambulance is here'); // the tail of "say the ambulance is here", heard right after
+      clock.advance(700); // the first delta arrives 700 ms after playedAt: speech began 200 ms before it
+      await say('breathing normally');
+      expect((s as any).lastUtt.at).toBe(playedAt - 200);
       expect((s as any).lastUtt.fromCaller).toBe(false);
+      await tool('stop_cpr', { kind: 'breathing' });
+      expect(outputs().at(-1)).toMatchObject({ ok: false });
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('(b2) the same words starting 1.2 s after playedAt are the caller: the stop is accepted', async () => {
+      const playedAt = await askAndPlay('breathing');
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      clock.advance(2100);
+      await say('breathing normally');
+      expect((s as any).lastUtt.at).toBe(playedAt + 1200);
+      expect((s as any).lastUtt.fromCaller).toBe(true);
+      await tool('stop_cpr', { kind: 'breathing' });
+      expect(outputs().at(-1)).toEqual({ ok: true });
+      expect(lastState()).toMatchObject({ phase: 'RECOVERY', counting: false });
+    });
+
+    it('(b3) "the ambulance is here" 2 s after the crew question is accepted', async () => {
+      const playedAt = await askAndPlay('crew');
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      clock.advance(2900);
+      await say('the ambulance is here');
+      expect((s as any).lastUtt.at).toBe(playedAt + 2000);
       await tool('stop_cpr', { kind: 'crew' });
-      expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'reply_not_from_caller' });
-      clock.advance(5000);
-      await say('the ambulance is here'); // later: a real reply
+      expect(outputs().at(-1)).toEqual({ ok: true });
+      expect(lastState().phase).toBe('HANDOVER');
+    });
+
+    it('(c) text contained in a coach line counts as echo only if the utterance began before the line ended + 300 ms', async () => {
+      await begin();
+      await say('he is not breathing');
+      await tool('start_compressions');
+      clock.advance(1000);
+      s.onClipEnded('ALERT_PRACTICE');
+      s.onClipEnded('POSITION');
+      expect(s.playingClip).toBe('START');
+      clock.advance(2000);
+      s.onClipEnded('START'); // ended now
+      const endedAt = clock.now();
+      const line = 'Push down hard and fast with the beat. Let the chest come back up each time.';
+      clock.advance(2200); // speech began 1.3 s after the line ended
+      await say(line);
+      expect((s as any).lastUtt.at).toBeGreaterThan(endedAt + 300);
       expect((s as any).lastUtt.fromCaller).toBe(true);
     });
 

@@ -45,8 +45,8 @@ import type { IncidentEventBody } from '../store.js';
 
 export const AGENT_TIMEOUT_MS = 2500;
 export const GUARD_MUTE_MS = 2500;
-/** After a confirming question finished playing, its own words heard back are not a reply for this long. */
-export const CONFIRM_TAIL_MS = 4000;
+/** Speech that began later than a coach line's end plus this is the caller, whatever its words. */
+export const ECHO_END_SLACK_MS = 300;
 /** Mute the Live voice for this long when its sideband is lost: nothing is checking what it says. */
 export const LOST_MUTE_MS = 600_000;
 /** Without a spoken-line-finished event, a live-mode question counts as played this long after its last word. */
@@ -236,7 +236,8 @@ export class AgentSession {
   /** The pending "no answer in time" timer of each caller utterance, by its sequence. */
   private readonly respTimers = new Map<number, unknown>();
 
-  private readonly coachRecent: Array<{ text: string; at: number }> = [];
+  /** Coach speech heard recently. `end` is when it finished (null while it still plays). */
+  private readonly coachRecent: Array<{ text: string; at: number; end: number | null }> = [];
   private outBuf = '';
   private outPhase: Phase = 'IDLE';
   private outH: unknown = null;
@@ -248,7 +249,7 @@ export class AgentSession {
   private readonly timerH = new Map<TimerId, unknown>();
   private readonly waiting = new Map<TimerId, number>();
   private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
-  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number } } | null = null;
+  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null } } | null = null;
 
   private lastKey = '';
   private lastPhase: Phase = 'IDLE';
@@ -531,7 +532,7 @@ export class AgentSession {
   }
 
   private recentCoach(at: number): string[] {
-    const out = this.coachRecent.filter((c) => c.at >= at - ECHO_WINDOW_MS).map((c) => c.text);
+    const out = this.coachRecent.filter((c) => c.at >= at - ECHO_WINDOW_MS && (c.end === null || at < c.end + ECHO_END_SLACK_MS)).map((c) => c.text);
     if (this.clipPlaying) out.push(this.clipPlaying.text); // still playing: audible however long it waited
     if (this.outBuf) out.push(this.outBuf);
     return out;
@@ -547,10 +548,11 @@ export class AgentSession {
   private onUtteranceDone(u: Utterance): void {
     const cur = this.curUtt;
     if (!u.text || !cur || cur.at !== u.at) return;
-    // The tail of the confirming question ("say breathing normally") can be heard as the caller: for 4 s after
-    // it finished playing, words that are all in that question are treated as the question, not a reply.
+    // The tail of the confirming question ("say breathing normally") can be heard as the caller. Words that are
+    // all in that question are the question only if the speech began while it was still playing, or in its last
+    // instant. Speech that began later is the caller, whatever its words.
     const lc = this.lastConfirm;
-    const tail = lc !== null && u.at <= lc.at + CONFIRM_TAIL_MS && wordsWithin(u.text, lc.text);
+    const tail = lc !== null && u.at < lc.at + ECHO_END_SLACK_MS && wordsWithin(u.text, lc.text);
     const echo = tail || isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now());
@@ -639,7 +641,7 @@ export class AgentSession {
   private checkSentence(sentence: string, phase: Phase): void {
     const text = sentence.trim();
     if (!text) return;
-    this.coachRecent.push({ text, at: this.d.now() });
+    this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() });
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     this.guard(text, phase);
   }
@@ -847,7 +849,8 @@ export class AgentSession {
     }
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     if (this.d.fixedLines !== 'clip' || !FIXED_LINES.includes(id)) {
-      this.coachRecent.push({ text, at: this.d.now() });
+      // Spoken by the voice: roughly how long it takes is a guess.
+      this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
       if (this.coachRecent.length > 20) this.coachRecent.shift();
     }
     if (!FIXED_LINES.includes(id)) {
@@ -878,7 +881,7 @@ export class AgentSession {
       return;
     }
     const text = lineText(c.lang, c.line);
-    const entry = { text, at: this.d.now() };
+    const entry: { text: string; at: number; end: number | null } = { text, at: this.d.now(), end: null };
     this.coachRecent.push(entry);
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
@@ -890,6 +893,7 @@ export class AgentSession {
     if (this.clipPlaying) {
       this.d.timers.clear(this.clipPlaying.h);
       // The 8 seconds of possible echo run from when the clip ended.
+      this.clipPlaying.entry.end = this.d.now();
       if (ended) this.clipPlaying.entry.at = this.d.now();
     }
     this.clipPlaying = null;
