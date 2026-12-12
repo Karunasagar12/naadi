@@ -770,22 +770,64 @@ function negationWordsIn(words: string[]): number[] {
 const CONTRAST = new Set(['aana', 'aanaal', 'kani', 'kaani', 'lekin', 'par', 'magar', 'parantu', 'but', 'however', 'though', 'ஆனா', 'ஆனால்', 'కానీ', 'लेकिन', 'पर', 'मगर']);
 /** "koi problem nahi": the negation is about a worry, not about breathing. */
 const WORRY_WORDS = new Set(['problem', 'dikkat', 'pareshani', 'takleef', 'fikr', 'chinta', 'worry', 'दिक्कत', 'परेशानी', 'तकलीफ', 'फिक्र', 'चिंता']);
+/** Words that talk about a call, not about breathing. */
+const CALL_WORDS = new Set([
+  'call', 'phone', 'fone', 'message', 'msg', 'sms', 'whatsapp', 'bulao', 'bulane', 'bulaane', 'bula', 'bulaya', 'pannunga', 'cheyandi',
+  'कॉल', 'फोन', 'मैसेज', 'बुलाओ', 'बुलाने', 'கால்', 'போன்', 'மெசேஜ்', 'కాల్', 'ఫోన్', 'మెసేజ్', 'పిలవండి',
+]);
+/** Crew, call and worry words: a negation that sits behind one of these belongs to it, not to the breath. */
+function isOtherTopic(w: string): boolean {
+  return CALL_WORDS.has(w) || WORRY_WORDS.has(w) || CREW.some((c) => (LATIN.test(c) ? w === normalize(c) : w.includes(normalize(c))));
+}
+/** Particles that may stand around a bare negation: "aana ippo illa", "lekin ab nahi". */
+const NEG_PARTICLES = new Set([...ARRIVAL_GAP, 'now', 'still', 'bilkul', 'ippo', 'ippudu', 'ippodhu', 'ab', 'abhi', 'phir', 'again']);
+
+/**
+ * A negation belongs to the breath word when no crew, call or worry word sits between them. The
+ * clause is read by position, not vetoed: speech recognition drops commas, so
+ * "saans ab nahi chal rahi doctor ko bulao" is "not breathing" (the doctor comes after), while
+ * "saans le rahe hain ambulance nahi aayi" is about the ambulance (it sits between).
+ */
+function negationBelongsToBreath(words: string[]): boolean {
+  const neg = negationWordsIn(words);
+  const nouns = words.map((w, i) => (isBreathNoun(w) ? i : -1)).filter((i) => i >= 0);
+  return neg.some((n) =>
+    nouns.some((b) => {
+      const [lo, hi] = b < n ? [b, n] : [n, b];
+      return !words.slice(lo + 1, hi).some(isOtherTopic);
+    }),
+  );
+}
+
 /**
  * Within the breathing clause a negation at any distance is "not breathing" ("saans abhi bhi bilkul
- * nahi chal rahi", "breathing ho rahi hai nahi"), and so is a negation after "but" in the next
- * clause ("breathing irukku, aana ippo illa"). A negation in a clause about something else
- * (the ambulance, a call, a worry, "mujhe ... nahi") is ignored. In RECOVERY and while asking,
- * a mistake here lands on CPR, the safe side.
+ * nahi chal rahi", "breathing ho rahi hai nahi"). After "but" (aana, kani, lekin, par) a negation
+ * counts when that part has a breath word of its own or says nothing but the negation
+ * ("breathing irukku, aana ippo illa"); "ఊపిరి తీసుకుంటున్నారు కానీ మాట్లాడటం లేదు" (breathing, but not
+ * talking) is about talking. In RECOVERY and while asking, a mistake here lands on CPR, the safe side.
  */
 function breathNegatedInClause(text: string): boolean {
   const clauses = clausesOf(text);
-  const aboutSomethingElse = (words: string[]) => words.some((w) => CREW.some((c) => w === normalize(c) || (!LATIN.test(c) && w.includes(normalize(c)))) || NOT_AN_ARRIVAL.has(w) || WORRY_WORDS.has(w));
-  return clauses.some((words, k) => {
-    const neg = negationWordsIn(words);
-    if (!neg.length) return false;
-    if (words.some(isBreathNoun)) return !aboutSomethingElse(words);
-    return k > 0 && CONTRAST.has(words[0]!) && clauses[k - 1]!.some(isBreathNoun) && !aboutSomethingElse(words);
-  });
+  let seenNoun = false;
+  for (const words of clauses) {
+    // Split the clause at "but" words; the first part is normal, later parts follow a contrast.
+    const parts: Array<{ words: string[]; afterBut: boolean }> = [{ words: [], afterBut: false }];
+    for (const w of words) {
+      if (CONTRAST.has(w)) parts.push({ words: [], afterBut: true });
+      else parts[parts.length - 1]!.words.push(w);
+    }
+    for (const part of parts) {
+      const hasNoun = part.words.some(isBreathNoun);
+      const hasNeg = negationWordsIn(part.words).length > 0;
+      if (hasNeg && hasNoun && negationBelongsToBreath(part.words)) return true;
+      if (hasNeg && !hasNoun && part.afterBut && seenNoun) {
+        const rest = part.words.filter((w, i) => !negationWordsIn(part.words).includes(i) && !NEG_PARTICLES.has(w));
+        if (rest.length === 0) return true;
+      }
+      if (hasNoun) seenNoun = true;
+    }
+  }
+  return false;
 }
 
 /**

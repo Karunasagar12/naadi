@@ -675,3 +675,38 @@ describe('R15. "ke" belongs to the ambulance only, never to a doctor', () => {
     expect(say(recovery('en'), 'he just stopped crying', 'en', 70000).phase).toBe('RECOVERY');
   });
 });
+
+/** Round 4 review: commas are dropped by speech recognition, so a crew/call/worry word after the negation must not hide it. */
+describe('R16. a negation next to the breath word restarts CPR even when a crew, call or worry word follows', () => {
+  const restarts: Array<[Lang, string]> = [
+    ['hi', 'saans ab nahi chal rahi doctor ko bulao'],
+    ['hi', 'saans ab nahi chal rahi ambulance ko phone karo'],
+    ['ta', 'moochu ippo illa doctor ku phone pannunga'],
+    ['ta', 'moochu ippo illa romba problem'],
+    ['ta', 'மூச்சு வரல ஆம்புலன்ஸ் எங்க'],
+    ['ta', 'மூச்சு வரல ஆம்புலன்ஸ் இன்னும் வரல'],
+    ['te', 'ఊపిరి ఆడట్లేదు డాక్టర్ ని పిలవండి'],
+    ['te', 'ఊపిరి రావట్లేదు అంబులెన్స్ ఎక్కడ'],
+    ['te', 'ఊపిరి ఆడట్లేదు అంబులెన్స్ రాలేదు'],
+    ['te', 'oopiri ippudu ledu ambulance ki call cheyandi'],
+  ];
+  it.each(restarts)('%s: "%s" restarts CPR from RECOVERY', (lang, text) => {
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('POSITION');
+  });
+  it('a negation that belongs to the other word still does not', () => {
+    for (const [lang, text] of [
+      ['hi', 'saans le rahe hain ambulance nahi aayi'],
+      ['hi', 'saans le rahe hain koi dikkat nahi'],
+      ['hi', 'saans le rahe hain, ambulance nahi aayi'],
+    ] as Array<[Lang, string]>) {
+      expect(say(recovery(lang), text, lang, 70000).phase, text).toBe('RECOVERY');
+    }
+  });
+  it('after "but", a negation counts only with a breath word or when it is all the clause says', () => {
+    expect(say(recovery('te'), 'ఊపిరి తీసుకుంటున్నారు కానీ మాట్లాడటం లేదు', 'te', 70000).phase).toBe('RECOVERY');
+    expect(say(recovery('hi'), 'saans le rahe hain lekin bol nahi rahe', 'hi', 70000).phase).toBe('RECOVERY');
+    for (const [lang, text] of [['ta', 'breathing irukku aana ippo illa'], ['te', 'breathing undi, kani ippudu ledu'], ['hi', 'saans le rahe the lekin ab saans nahi']] as Array<[Lang, string]>) {
+      expect(say(recovery(lang), text, lang, 70000).phase, text).toBe('POSITION');
+    }
+  });
+});
