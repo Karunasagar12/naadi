@@ -97,11 +97,12 @@ async function main(): Promise<void> {
   fs.mkdirSync(path.dirname(OUTPUT), { recursive: true });
   fs.writeFileSync(OUTPUT, JSON.stringify(sb, null, 1) + '\n');
 
-  console.log(`\nHard-call scoreboard, ${sb.date}, ${sb.model}, ${sb.replies} replies (${sb.heldOutReplies} held out)`);
+  console.log(`\nHard-call scoreboard, ${sb.date}, ${sb.model}, ${sb.replies} replies (${sb.heldOutReplies} held out) + ${sb.addedAfterRuleReplies} added after the hedge rule, shown separately`);
+  for (const c of sb.caveats) console.log(`  caveat: ${c}`);
   for (const a of sb.approaches) {
-    for (const [name, g] of [['held-out', a.heldOut], ['whole set', a.whole]] as const) {
+    for (const [name, g] of [['held-out', a.heldOut], ['whole set', a.whole], ['added after rule', a.addedAfterRule]] as const) {
       const c = g.all;
-      console.log(`${a.label.padEnd(14)} ${name.padEnd(10)} wrong stops ${c.wrongStops.n} of ${c.wrongStops.of}   missed stops ${c.missedStops.n} of ${c.missedStops.of}`);
+      console.log(`${a.label.padEnd(14)} ${name.padEnd(16)} wrong stops ${c.wrongStops.n} of ${c.wrongStops.of}   missed stops ${c.missedStops.n} of ${c.missedStops.of}`);
     }
   }
   const sw = sb.sweep;

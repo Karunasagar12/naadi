@@ -26,12 +26,16 @@ import { NEWS_LINES } from './network.js';
 
 export const CONFIRM_TTL_MS = 12000;
 /**
- * The lowest Decisions confidence a stop will be accepted at. Chosen from the hard-call scoreboard sweep (12 Dec 2026,
- * 371 labelled replies, cached real Decisions answers): 0.75 is the highest bar-lowering step with zero wrong stops on
- * BOTH the tune and the held-out split, and it refuses far fewer genuine confirmations than the earlier 0.85. The data and
- * the scripts that reproduce it live in scripts/scoreboard/ (answers in out/decisions.json, result in
- * apps/web/public/coach2/scoreboard.json under "sweep"). The one wrong stop that appeared below 0.75 was a hedge
- * ("I think the ambulance is here" at 0.7), which is now refused whatever the confidence: see `isHedged`.
+ * The lowest Decisions confidence a stop will be accepted at. 0.75 is the coordinator's decision (12 Dec 2026), informed by
+ * the hard-call scoreboard sweep; the data does not single it out. Once hedged replies are refused (see `isHedged`) the
+ * sweep shows zero wrong stops at every bar from 0.50 to 0.90 on both the tune and the held-out split; what it does show
+ * is that missed stops fall as the bar falls (28 of 139 genuine confirmations refused at 0.75, 43 at 0.85, 22 at 0.50).
+ * The data and the scripts that reproduce it live in scripts/scoreboard/ (answers in out/decisions.json, results in
+ * apps/web/public/coach2/scoreboard.json under "sweep").
+ *
+ * Caveat: the confidence bar and the hedge rule were chosen after looking at this test, including one held-out reply
+ * (hr-302, "I think the ambulance is here", the one wrong stop that appeared at a lower bar), so the locked agent column
+ * is not an independent test. The keyword and AI-alone columns were not tuned.
  */
 export const STOP_MIN_CONFIDENCE = 0.75;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
@@ -634,9 +638,9 @@ const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confiden
  */
 const HEDGE_MARKERS: readonly string[] = [
   'i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully',
-  'should be', 'must be', 'could be',
-  'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
-  'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+  'should be', 'must be', 'could be', 'i believe', 'i suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of',
+  'shayad', 'lagta hai', 'lag raha hai', 'lagti hai', 'lag rahi hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
+  'शायद', 'लगता है', 'लग रहा है', 'लगती है', 'लग रही है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
 ];
 /**
  * The form a reply is checked in: the same clean-up the intent matcher does, and more, so a hedge cannot be dressed up

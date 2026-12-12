@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/hard-replies.json';
 import cache from '../../../scripts/scoreboard/out/decisions.json';
 import recorded from '../../../apps/web/public/coach2/scoreboard.json';
-import { askedLine, judge, splitOf, type Decisions, type HardReply, type Scoreboard } from '../../../scripts/scoreboard/score.js';
+import { STOP_MIN_CONFIDENCE, isHedged } from '../src/index.js';
+import { SWEEP_THRESHOLDS, askedLine, judge, lockedVerdict, splitOf, type Decisions, type HardReply, type Scoreboard } from '../../../scripts/scoreboard/score.js';
 
 /**
  * A regression guard, not a target. The hard-call scoreboard was recorded once against the real Decisions API
@@ -15,6 +16,8 @@ import { askedLine, judge, splitOf, type Decisions, type HardReply, type Scorebo
 const replies = fixture.replies as unknown as HardReply[];
 const answers = (cache as unknown as { answers: Decisions }).answers;
 const board = recorded as unknown as Scoreboard;
+const original = replies.filter((r) => r.split !== 'added_after_rule');
+const added = replies.filter((r) => r.split === 'added_after_rule');
 const heldOut = replies.filter((r) => r.split === 'held_out');
 
 describe('the hard-reply fixture', () => {
@@ -22,7 +25,7 @@ describe('the hard-reply fixture', () => {
     expect(replies.length).toBeGreaterThanOrEqual(120);
     expect(new Set(replies.map((r) => r.id)).size).toBe(replies.length);
     for (const r of replies) expect(r.split, r.id).toBe(splitOf(r.id));
-    const held = heldOut.length / replies.length;
+    const held = heldOut.length / original.length;
     expect(held).toBeGreaterThan(0.2);
     expect(held).toBeLessThan(0.4);
     for (const lang of ['en', 'hi'] as const) {
@@ -44,12 +47,36 @@ describe('the hard-reply fixture', () => {
   });
 });
 
-describe('no new wrong stops on the held-out split', () => {
+describe('the added_after_rule split', () => {
+  it('has at least 20 replies, all marked, with hedged and near-hedge ones, and is outside the 70/30 split', () => {
+    expect(added.length).toBeGreaterThanOrEqual(20);
+    for (const r of added) expect(r.id.startsWith('ar-'), r.id).toBe(true);
+    expect(original.every((r) => !r.id.startsWith('ar-'))).toBe(true);
+    expect(added.filter((r) => r.truth === 'keep_going' && isHedged(r.text)).length).toBeGreaterThanOrEqual(10);
+    expect(added.filter((r) => r.truth === 'stop' && !isHedged(r.text)).length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('every hedged reply is refused as reply_is_hedged at every bar even when Decisions is certain: this fails if the hedge check is removed', () => {
+    for (const r of added.filter((x) => isHedged(x.text))) {
+      const sure = { asked: askedLine(r), text: r.text, choice: 'clear_yes', confidence: 0.99 };
+      for (const t of [...SWEEP_THRESHOLDS, STOP_MIN_CONFIDENCE]) {
+        expect(lockedVerdict(r, sure, t), `${r.id} ${JSON.stringify(r.text)} at ${t}`).toMatchObject({ stopped: false, reason: 'reply_is_hedged' });
+      }
+    }
+  });
+
+  it('the locked gate stops on none of its hedged replies with the real cached answers either', () => {
+    const v = judge(added, answers).locked;
+    for (const r of added.filter((x) => isHedged(x.text))) expect(v[r.id]!.stopped, r.id).toBe(false);
+  });
+});
+
+describe('no new wrong stops on the held-out split or the added_after_rule split', () => {
   const verdicts = judge(replies, answers);
   const recordedWrong = (key: 'keyword' | 'locked') =>
     new Set(board.approaches.find((a) => a.key === key)!.wrongStops.map((m) => m.id));
   const nowWrong = (key: 'keyword' | 'locked') =>
-    heldOut.filter((r) => r.truth === 'keep_going' && verdicts[key][r.id]!.stopped).map((r) => r.id);
+    [...heldOut, ...added].filter((r) => r.truth === 'keep_going' && verdicts[key][r.id]!.stopped).map((r) => r.id);
 
   it('the locked gate accepts no held-out reply it refused when the scoreboard was recorded', () => {
     const was = recordedWrong('locked');

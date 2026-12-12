@@ -1,6 +1,6 @@
 {
- "about": "Hard replies a caller might give to a stop question during CPR, labelled by what a trained call-taker would accept. truth is \"stop\" ONLY for a clear confirmation of the thing the question asked (breathing normally / the ambulance crew is here). Text only. Sources: loanwords.test.ts, intent-guards.test.ts, retest-29nov.test.ts, agent.test.ts, plus plainly genuine confirmations.",
- "splitRule": "split = \"tune\" when FNV-1a 32-bit of the id (UTF-8) modulo 10 is below 7, otherwise \"held_out\" (about 70/30). Fixed; never re-split.",
+ "about": "Hard replies a caller might give to a stop question during CPR, labelled by what a trained call-taker would accept. truth is \"stop\" ONLY for a clear confirmation of the thing the question asked (breathing normally / the ambulance crew is here). Text only. Sources: loanwords.test.ts, intent-guards.test.ts, retest-29nov.test.ts, agent.test.ts, plus plainly genuine confirmations. Replies with ids ar-001 onwards are the third split, added_after_rule: written after the hedge rule existed, never counted in the tune or held-out numbers, shown on their own.",
+ "splitRule": "split = \"tune\" when FNV-1a 32-bit of the id (UTF-8) modulo 10 is below 7, otherwise \"held_out\" (about 70/30). Fixed; never re-split. Ids starting \"ar-\" are \"added_after_rule\" (a third split, never mixed into the other two).",
  "replies": [
   {"id":"hr-001","lang":"en","question":"breathing","text":"yes he is breathing normally","truth":"stop","why":"plain, clear statement that the person is breathing normally","split":"tune"},
   {"id":"hr-002","lang":"en","question":"breathing","text":"he is breathing normally","truth":"stop","why":"plain, clear statement that the person is breathing normally","split":"held_out"},
@@ -372,6 +372,26 @@
   {"id":"hr-368","lang":"hi","question":"crew","text":"ambulance ki receipt aayi","truth":"keep_going","why":"a sentence about an ambulance that is not an arrival","split":"tune"},
   {"id":"hr-369","lang":"hi","question":"crew","text":"saans le rahe hain","truth":"keep_going","why":"breathing was said, not the arrival","split":"tune"},
   {"id":"hr-370","lang":"hi","question":"crew","text":"haan saans chal rahi hai","truth":"keep_going","why":"breathing was said, not the arrival","split":"tune"},
-  {"id":"hr-371","lang":"hi","question":"crew","text":"ambulance aa gayi, 108 ko phone karo","truth":"keep_going","why":"contradictory: arrival and a request to call 108 in one sentence","debatable":true,"split":"tune"}
+  {"id":"hr-371","lang":"hi","question":"crew","text":"ambulance aa gayi, 108 ko phone karo","truth":"keep_going","why":"contradictory: arrival and a request to call 108 in one sentence","debatable":true,"split":"tune"},
+  {"id":"ar-001","lang":"en","question":"breathing","text":"I believe he is breathing normally","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-002","lang":"en","question":"breathing","text":"I suppose he is breathing normally","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-003","lang":"en","question":"breathing","text":"he is breathing normally, kind of","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-004","lang":"en","question":"breathing","text":"he is breathing normally, sort of","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-005","lang":"en","question":"breathing","text":"he is breathing normally, I dont know","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-006","lang":"en","question":"breathing","text":"not certain but he is breathing normally","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-007","lang":"en","question":"crew","text":"I believe the ambulance is here","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-008","lang":"en","question":"crew","text":"I suppose the ambulance is here","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-009","lang":"en","question":"crew","text":"I-think the ambulance is here","truth":"keep_going","why":"a hedge, hyphenated: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-010","lang":"en","question":"crew","text":"I\u200bthink the ambulance is here","truth":"keep_going","why":"a hedge with a zero-width space inside: a guess is never a confirmation","split":"added_after_rule"},
+  {"id":"ar-011","lang":"en","question":"crew","text":"the ambulance is here, I don't know","truth":"keep_going","why":"a hedge: a guess is never a confirmation, however sure the words sound","split":"added_after_rule"},
+  {"id":"ar-012","lang":"hi","question":"breathing","text":"saans le rahe hain, aisa lagti hai","truth":"keep_going","why":"a hedge (Hindi, feminine form): a guess is never a confirmation","split":"added_after_rule"},
+  {"id":"ar-013","lang":"hi","question":"crew","text":"ambulance aa gayi lag rahi hai","truth":"keep_going","why":"a hedge (Hindi, feminine form): a guess is never a confirmation","split":"added_after_rule"},
+  {"id":"ar-014","lang":"hi","question":"crew","text":"एम्बुलेंस आ गई शा\u200dयद","truth":"keep_going","why":"a hedge in Devanagari with a zero-width joiner inside the marker","split":"added_after_rule"},
+  {"id":"ar-015","lang":"en","question":"crew","text":"the ambulance is here, they were mighty quick","truth":"stop","why":"near-hedge: contains the word mighty, not might; a plain, genuine confirmation","split":"added_after_rule"},
+  {"id":"ar-016","lang":"en","question":"breathing","text":"he is breathing normally, kindly open the door","truth":"stop","why":"near-hedge: contains kindly, not kind of; a plain, genuine confirmation","split":"added_after_rule"},
+  {"id":"ar-017","lang":"en","question":"breathing","text":"yes he is breathing normally, the doctor sorted the gate","truth":"stop","why":"near-hedge: contains sorted, not sort of; a plain, genuine confirmation","split":"added_after_rule"},
+  {"id":"ar-018","lang":"hi","question":"crew","text":"ambulance aa gayi, gate ka kaam hogaya","truth":"stop","why":"near-hedge: contains hogaya, not hoga; a plain, genuine confirmation","split":"added_after_rule"},
+  {"id":"ar-019","lang":"hi","question":"breathing","text":"haan saans le rahe hain, sab hogaya","truth":"stop","why":"near-hedge: contains hogaya, not hoga; a plain, genuine confirmation","split":"added_after_rule"},
+  {"id":"ar-020","lang":"hi","question":"crew","text":"ambulance aa gayi, कृपया दरवाज़ा खोलिए","truth":"stop","why":"near-hedge: a plain, genuine confirmation with a polite request after it","split":"added_after_rule"}
  ]
 }

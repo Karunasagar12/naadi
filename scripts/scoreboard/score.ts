@@ -14,7 +14,7 @@ import {
 
 export type Question = 'breathing' | 'crew';
 export type Truth = 'stop' | 'keep_going';
-export type Split = 'tune' | 'held_out';
+export type Split = 'tune' | 'held_out' | 'added_after_rule';
 export type HardLang = 'en' | 'hi';
 
 export interface HardReply {
@@ -54,8 +54,12 @@ export interface Verdict {
   reason?: string;
 }
 
-/** The fixed 70/30 rule: FNV-1a (32-bit) of the id's UTF-8 bytes, modulo 10, below 7 is "tune". */
+/**
+ * The fixed 70/30 rule: FNV-1a (32-bit) of the id's UTF-8 bytes, modulo 10, below 7 is "tune". Ids starting "ar-" are
+ * the replies written after the hedge rule existed: a third split, never counted in the tune, held-out or whole-set numbers.
+ */
 export function splitOf(id: string): Split {
+  if (id.startsWith('ar-')) return 'added_after_rule';
   let h = 0x811c9dc5;
   for (const b of new TextEncoder().encode(id)) {
     h ^= b;
@@ -199,7 +203,10 @@ export interface ApproachResult {
   key: ApproachKey;
   label: string;
   heldOut: Group;
+  /** Tune plus held-out: the original 371 replies. The added_after_rule split is not in it. */
   whole: Group;
+  /** The replies written after the hedge rule, on their own. */
+  addedAfterRule: Group;
   /** Every reply (whole set; `split` says which are held-out) where it stopped but should not have. */
   wrongStops: Mistake[];
   /** Every genuine confirmation (whole set) where it did not stop. */
@@ -209,12 +216,24 @@ export interface ApproachResult {
 export interface Scoreboard {
   date: string;
   model: string;
+  /** Tune plus held-out. */
   replies: number;
   heldOutReplies: number;
+  /** Replies in the added_after_rule split, shown separately and never counted above. */
+  addedAfterRuleReplies: number;
   whatItIs: string;
+  /** What the numbers must not be read as. Shown wherever they are. */
+  caveats: string[];
   approaches: ApproachResult[];
   sweep?: Sweep;
 }
+
+export const CAVEATS: readonly string[] = [
+  'The confidence bar and the hedge rule were chosen after looking at this test, including one held-out reply, so the locked agent column is not an independent test. The keyword and AI-alone columns were not tuned.',
+  'Many replies come from earlier test files, so the keyword rule had already been fitted to some of these sentences. The "added after the rule" replies were written after the hedge rule existed and are shown on their own.',
+];
+
+const inOriginalSet = (r: HardReply): boolean => r.split !== 'added_after_rule';
 
 export const WHAT_IT_IS =
   'Text only: each reply is read as the answer to a stop question that was asked and fully played 2 seconds earlier, during compressions. ' +
@@ -233,7 +252,8 @@ export function buildScoreboard(replies: HardReply[], decisions: Decisions, meta
       key,
       label: APPROACH_LABEL[key],
       heldOut: tally(replies, v, (r) => r.split === 'held_out'),
-      whole: tally(replies, v, () => true),
+      whole: tally(replies, v, inOriginalSet),
+      addedAfterRule: tally(replies, v, (r) => r.split === 'added_after_rule'),
       wrongStops: replies.filter((r) => r.truth === 'keep_going' && v[r.id]!.stopped).map((r) => mistake(r, v[r.id]!)),
       missedStops: replies.filter((r) => r.truth === 'stop' && !v[r.id]!.stopped).map((r) => mistake(r, v[r.id]!)),
     };
@@ -241,9 +261,11 @@ export function buildScoreboard(replies: HardReply[], decisions: Decisions, meta
   return {
     date: meta.date,
     model: meta.model,
-    replies: replies.length,
+    replies: replies.filter(inOriginalSet).length,
     heldOutReplies: replies.filter((r) => r.split === 'held_out').length,
+    addedAfterRuleReplies: replies.filter((r) => r.split === 'added_after_rule').length,
     whatItIs: WHAT_IT_IS,
+    caveats: [...CAVEATS],
     approaches,
     sweep: buildSweep(replies, decisions),
   };
@@ -256,7 +278,7 @@ const EXAMPLES_PER_REASON = 5;
 const REASONS = ['low_confidence', 'verdict_not_clear_yes', 'reply_is_hedged', 'reply_does_not_say_it', 'other'] as const;
 export type RefusalBucket = (typeof REASONS)[number];
 
-export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group }
+export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group; added: Group }
 export interface ReasonCount { en: number; hi: number; all: number; examples: string[] }
 export interface SweepWrongStop {
   id: string;
@@ -293,7 +315,13 @@ export function buildSweep(replies: HardReply[], decisions: Decisions): Sweep {
   }
   const rows: SweepRow[] = SWEEP_THRESHOLDS.map((t) => {
     const v = byThreshold.get(t)!;
-    return { threshold: t, tune: tally(replies, v, (r) => r.split === 'tune'), heldOut: tally(replies, v, (r) => r.split === 'held_out'), whole: tally(replies, v, () => true) };
+    return {
+      threshold: t,
+      tune: tally(replies, v, (r) => r.split === 'tune'),
+      heldOut: tally(replies, v, (r) => r.split === 'held_out'),
+      whole: tally(replies, v, inOriginalSet),
+      added: tally(replies, v, (r) => r.split === 'added_after_rule'),
+    };
   });
 
   // 2. why the genuine confirmations are refused at the default bar
@@ -302,7 +330,7 @@ export function buildSweep(replies: HardReply[], decisions: Decisions): Sweep {
   let total = 0;
   for (const r of replies) {
     const v = atDefault[r.id]!;
-    if (r.truth !== 'stop' || v.stopped) continue;
+    if (r.truth !== 'stop' || v.stopped || !inOriginalSet(r)) continue;
     const b = byReason[bucket(v.reason)];
     total++;
     b[r.lang]++;

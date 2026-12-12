@@ -25,6 +25,7 @@ const BAD_BREATHING = ['yes', 'yes he opened his eyes', 'is he breathing?', 'no'
 const BAD_CREW = ['yes', 'they are here', 'they are here, the crew', 'they are here 108', 'they came, ambulance', 'the doctor is on the phone', ''];
 const HEDGES = [
   'i think', 'I guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully', 'should be', 'must be', 'could be',
+  'i believe', 'I suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of', 'lagti hai', 'lag rahi hai', 'लगती है', 'लग रही है',
   'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge', 'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
 ];
 const TIMERS: TimerId[] = ['answer', 'position', 'encourage', 'switch', 'confirm'];

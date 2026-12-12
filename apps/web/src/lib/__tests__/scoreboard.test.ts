@@ -11,22 +11,24 @@ const data: ScoreboardData = {
   model: 'gpt-6-luna',
   replies: 40,
   heldOutReplies: 12,
+  addedAfterRuleReplies: 6,
   whatItIs: 'Text only.',
+  caveats: ['The confidence bar and the hedge rule were chosen after looking at this test.', 'Second caveat.'],
   approaches: [
     {
       key: 'keyword', label: 'Keyword coach',
-      heldOut: group(cell(1, 5, 2, 4), cell(0, 3, 1, 2)), whole: group(cell(2, 15, 3, 10), cell(1, 9, 2, 6)),
+      heldOut: group(cell(1, 5, 2, 4), cell(0, 3, 1, 2)), whole: group(cell(2, 15, 3, 10), cell(1, 9, 2, 6)), addedAfterRule: group(cell(2, 3, 0, 2), cell(1, 1, 0, 0)),
       wrongStops: [{ id: 'x1', lang: 'en', question: 'breathing', text: 'he opened his eyes', why: 'w', split: 'held_out', did: 'stopped compressions' }],
       missedStops: [],
     },
     {
       key: 'unlocked', label: 'AI alone',
-      heldOut: group(cell(3, 5, 0, 4), cell(2, 3, 0, 2)), whole: group(cell(5, 15, 0, 10), cell(4, 9, 0, 6)),
+      heldOut: group(cell(3, 5, 0, 4), cell(2, 3, 0, 2)), whole: group(cell(5, 15, 0, 10), cell(4, 9, 0, 6)), addedAfterRule: group(cell(3, 3, 0, 2), cell(1, 1, 0, 0)),
       wrongStops: [], missedStops: [],
     },
     {
       key: 'locked', label: 'Locked agent',
-      heldOut: group(cell(0, 5, 3, 4), cell(0, 3, 2, 2)), whole: group(cell(0, 15, 6, 10), cell(0, 9, 4, 6)),
+      heldOut: group(cell(0, 5, 3, 4), cell(0, 3, 2, 2)), whole: group(cell(0, 15, 6, 10), cell(0, 9, 4, 6)), addedAfterRule: group(cell(0, 3, 1, 2), cell(0, 1, 0, 0)),
       wrongStops: [],
       missedStops: [{ id: 'm1', lang: 'hi', question: 'crew', text: 'ambulance aa gayi', why: 'w', split: 'tune', did: 'refused: low_confidence' }],
     },
@@ -76,16 +78,29 @@ describe('scoreboardView', () => {
 
   it('carries each approach\'s mistakes for the expandable lists, with a readable question', () => {
     expect(v.columns[0]!.wrongStops).toEqual([
-      { id: 'x1', text: 'he opened his eyes', langLabel: 'English', questionLabel: 'breathing question', heldOut: true, did: 'stopped compressions' },
+      { id: 'x1', text: 'he opened his eyes', langLabel: 'English', questionLabel: 'breathing question', heldOut: true, splitLabel: 'held-out', did: 'stopped compressions' },
     ]);
-    expect(v.columns[2]!.missedStops[0]).toMatchObject({ id: 'm1', langLabel: 'Hindi', questionLabel: 'ambulance question', heldOut: false, did: 'refused: low_confidence' });
+    expect(v.columns[2]!.missedStops[0]).toMatchObject({ id: 'm1', langLabel: 'Hindi', questionLabel: 'ambulance question', heldOut: false, splitLabel: 'tuning set', did: 'refused: low_confidence' });
+  });
+
+  it('carries the caveats to show wherever the numbers are', () => {
+    expect(v.caveats).toEqual(data.caveats);
+  });
+
+  it('shows the replies added after the hedge rule on their own, all languages, never mixed into the main rows', () => {
+    expect(v.columns[0]!.added).toEqual({ wrong: '3 of 4', missed: '0 of 2', wrongBad: true });
+    expect(v.columns[2]!.added).toEqual({ wrong: '0 of 4', missed: '1 of 2', wrongBad: false });
+    expect(v.addedLabel).toBe('Added after the hedge rule (6 replies, not in the numbers above)');
+    expect(v.columns[0]!.rows[0]).toMatchObject({ held: '1 of 5', whole: '2 of 15' });
   });
 
   it('says in one line what the test is and when it was run', () => {
     expect(v.line).toContain('12 Dec 2026');
     expect(v.line).toContain('gpt-6-luna');
     expect(v.line).toContain('40 written replies');
+    expect(v.line).toContain('plus 6 more added after the hedge rule');
     expect(v.line).toContain('12 held out');
+    expect(v.line).not.toContain('NaN');
     expect(v.line.toLowerCase()).toContain('text only');
   });
 });

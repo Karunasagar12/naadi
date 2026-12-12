@@ -24,7 +24,7 @@ function Mistakes({ title, items }: { title: string; items: MistakeView[] }) {
                 “{m.text}”
               </span>
               <small>
-                {m.langLabel}, {m.questionLabel}, {m.heldOut ? 'held-out' : 'tuning set'}: {m.did}
+                {m.langLabel}, {m.questionLabel}, {m.splitLabel}: {m.did}
               </small>
             </li>
           ))}
@@ -34,7 +34,7 @@ function Mistakes({ title, items }: { title: string; items: MistakeView[] }) {
   );
 }
 
-function Column({ c }: { c: ColumnView }) {
+function Column({ c, addedLabel }: { c: ColumnView; addedLabel: string }) {
   return (
     <section className={`sb-col sb-${c.key}`} aria-label={c.label}>
       <h3>{c.label}</h3>
@@ -46,6 +46,13 @@ function Column({ c }: { c: ColumnView }) {
           <div className="sb-whole num">whole set: {r.whole}</div>
         </div>
       ))}
+      <div className={`sb-row sb-added ${c.added.wrongBad ? 'bad' : ''}`}>
+        <div className="sb-lang">{addedLabel}</div>
+        <div className="sb-metric">Wrong stops</div>
+        <div className="sb-held sb-small num">{c.added.wrong}</div>
+        <div className="sb-metric">Missed stops</div>
+        <div className="sb-held sb-small num">{c.added.missed}</div>
+      </div>
       <Mistakes title="Wrong stops" items={c.wrongStops} />
       <Mistakes title="Missed stops" items={c.missedStops} />
     </section>
@@ -150,9 +157,14 @@ export function ScoreboardPanel({ data, showSweep = false }: { data?: Scoreboard
       {view && (
         <>
           <p className="sb-line">{view.line}</p>
+          <ul className="sb-caveats" aria-label="Caveats">
+            {view.caveats.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
           <div className="sb-grid">
             {view.columns.map((c) => (
-              <Column key={c.key} c={c} />
+              <Column key={c.key} c={c} addedLabel={view.addedLabel} />
             ))}
           </div>
           {showSweep && loaded?.sweep && <SweepTable sweep={loaded.sweep} />}

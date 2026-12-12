@@ -12,7 +12,7 @@ export interface Mistake {
   question: 'breathing' | 'crew';
   text: string;
   why: string;
-  split: 'tune' | 'held_out';
+  split: 'tune' | 'held_out' | 'added_after_rule';
   did: string;
   debatable?: true;
 }
@@ -22,10 +22,12 @@ export interface Approach {
   label: string;
   heldOut: Group;
   whole: Group;
+  /** The replies written after the hedge rule, on their own. */
+  addedAfterRule: Group;
   wrongStops: Mistake[];
   missedStops: Mistake[];
 }
-export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group }
+export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group; added?: Group }
 export interface ReasonCount { en: number; hi: number; all: number; examples: string[] }
 export interface SweepWrongStop {
   id: string;
@@ -33,7 +35,7 @@ export interface SweepWrongStop {
   lang: 'en' | 'hi';
   question: 'breathing' | 'crew';
   truth: string;
-  split: 'tune' | 'held_out';
+  split: 'tune' | 'held_out' | 'added_after_rule';
   choice: string;
   confidence: number;
   thresholds: number[];
@@ -50,7 +52,11 @@ export interface ScoreboardData {
   model: string;
   replies: number;
   heldOutReplies: number;
+  /** Replies written after the hedge rule: shown separately, never counted in the numbers above. */
+  addedAfterRuleReplies: number;
   whatItIs: string;
+  /** What the numbers must not be read as. Shown wherever they are. */
+  caveats: string[];
   approaches: Approach[];
   /** How the lock's confidence bar trades wrong stops for missed stops (locked approach only). */
   sweep?: SweepData;
@@ -67,7 +73,8 @@ export function isScoreboard(x: unknown): x is ScoreboardData {
   if (!d || typeof d !== 'object') return false;
   if (typeof d.date !== 'string' || typeof d.model !== 'string' || typeof d.replies !== 'number' || typeof d.heldOutReplies !== 'number') return false;
   if (!Array.isArray(d.approaches) || d.approaches.length !== 3) return false;
-  return d.approaches.every((a) => a && typeof a.label === 'string' && isGroup(a.heldOut) && isGroup(a.whole) && Array.isArray(a.wrongStops) && Array.isArray(a.missedStops));
+  if (!Array.isArray(d.caveats) || typeof d.addedAfterRuleReplies !== 'number') return false;
+  return d.approaches.every((a) => a && typeof a.label === 'string' && isGroup(a.heldOut) && isGroup(a.whole) && isGroup(a.addedAfterRule) && Array.isArray(a.wrongStops) && Array.isArray(a.missedStops));
 }
 
 /** The recorded scoreboard, or null when the file is missing or not a scoreboard (the page then says so). */
@@ -108,17 +115,23 @@ export interface MistakeView {
   langLabel: string;
   questionLabel: string;
   heldOut: boolean;
+  /** Which split the reply is in, in words. */
+  splitLabel: string;
   did: string;
 }
 export interface ColumnView {
   key: ApproachKey;
   label: string;
   rows: RowView[];
+  /** The replies added after the hedge rule, all languages, on their own. */
+  added: SweepNumbers;
   wrongStops: MistakeView[];
   missedStops: MistakeView[];
 }
 export interface ScoreboardView {
   line: string;
+  caveats: string[];
+  addedLabel: string;
   columns: ColumnView[];
 }
 
@@ -130,6 +143,7 @@ const mistakeView = (m: Mistake): MistakeView => ({
   langLabel: m.lang === 'en' ? 'English' : 'Hindi',
   questionLabel: m.question === 'breathing' ? 'breathing question' : 'ambulance question',
   heldOut: m.split === 'held_out',
+  splitLabel: m.split === 'held_out' ? 'held-out' : m.split === 'tune' ? 'tuning set' : 'added after the hedge rule',
   did: m.did,
 });
 
@@ -137,7 +151,10 @@ export function scoreboardView(d: ScoreboardData): ScoreboardView {
   return {
     line:
       `${d.replies} written replies to a stop question during CPR (${d.heldOutReplies} held out and shown first), ` +
+      `plus ${d.addedAfterRuleReplies} more added after the hedge rule and shown separately, ` +
       `run on ${dateText(d.date)} with ${d.model} and the real stop gate. Text only: no audio, no real callers.`,
+    caveats: d.caveats,
+    addedLabel: `Added after the hedge rule (${d.addedAfterRuleReplies} replies, not in the numbers above)`,
     columns: d.approaches.map((a): ColumnView => ({
       key: a.key,
       label: a.label,
@@ -145,6 +162,7 @@ export function scoreboardView(d: ScoreboardData): ScoreboardView {
         { langLabel, metric: 'Wrong stops', held: countText(a.heldOut[lang].wrongStops), whole: countText(a.whole[lang].wrongStops), bad: a.heldOut[lang].wrongStops.n > 0 },
         { langLabel, metric: 'Missed stops', held: countText(a.heldOut[lang].missedStops), whole: countText(a.whole[lang].missedStops), bad: false },
       ]),
+      added: numbers(a.addedAfterRule, 'all'),
       wrongStops: a.wrongStops.map(mistakeView),
       missedStops: a.missedStops.map(mistakeView),
     })),

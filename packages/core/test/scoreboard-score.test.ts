@@ -186,7 +186,7 @@ describe('buildSweep', () => {
     expect(sw.thresholds.map((t) => t.threshold)).toEqual([0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9]);
     expect([...SWEEP_THRESHOLDS]).toEqual(sw.thresholds.map((t) => t.threshold));
     const t = sw.thresholds.find((x) => x.threshold === 0.6)!;
-    expect(Object.keys(t).sort()).toEqual(['heldOut', 'threshold', 'tune', 'whole']);
+    expect(Object.keys(t).sort()).toEqual(['added', 'heldOut', 'threshold', 'tune', 'whole']);
     expect(t.whole.en.wrongStops).toEqual({ n: 1, of: 2 }); // w1 stops, the hedge w2 never does
     expect(t.tune.en.missedStops).toEqual({ n: 1, of: 2 }); // g1 stops at 0.6, the hedged g5 never does
     expect(sw.thresholds.find((x) => x.threshold === 0.65)!.tune.en.missedStops).toEqual({ n: 2, of: 2 });
@@ -235,5 +235,52 @@ describe('buildSweep', () => {
     const none = buildSweep([w1], { s5: ans(w1, 'clear_yes', 0.99) });
     expect(none.zeroWrongBothSplits.threshold).toBeNull();
     expect(none.zeroWrongBothSplits.statement.toLowerCase()).toContain('no threshold');
+  });
+});
+
+describe('the added_after_rule split (replies written after the hedge rule, shown on their own)', () => {
+  const ar = r({ id: 'ar-001', question: 'crew', text: 'I believe the ambulance is here', truth: 'keep_going', split: 'added_after_rule' });
+  const arGenuine = r({ id: 'ar-002', question: 'crew', text: 'the ambulance is here, they are mighty quick', truth: 'stop', split: 'added_after_rule' });
+  const rs = [...replies, ar, arGenuine];
+  const dec: Decisions = { ...decisions, 'ar-001': ans(ar, 'clear_yes', 0.97), 'ar-002': ans(arGenuine, 'clear_yes', 0.97) };
+  const sb = buildScoreboard(rs, dec, { date: '2026-12-12', model: 'gpt-6-luna' });
+
+  it('ids starting "ar-" are that split; every other id still follows the hash rule', () => {
+    expect(splitOf('ar-001')).toBe('added_after_rule');
+    expect(splitOf('ar-020')).toBe('added_after_rule');
+    expect(splitOf('hr-001')).not.toBe('added_after_rule');
+  });
+
+  it('is never counted in the tune, held-out or whole-set numbers or the reply counts', () => {
+    expect(sb.replies).toBe(5);
+    expect(sb.heldOutReplies).toBe(4);
+    expect(sb.addedAfterRuleReplies).toBe(2);
+    const plain = buildScoreboard(replies, decisions, { date: '2026-12-12', model: 'gpt-6-luna' });
+    for (const a of sb.approaches) {
+      const p = plain.approaches.find((x) => x.key === a.key)!;
+      expect(a.whole).toEqual(p.whole);
+      expect(a.heldOut).toEqual(p.heldOut);
+    }
+    expect(sb.sweep!.thresholds.map((t) => [t.tune, t.heldOut, t.whole])).toEqual(plain.sweep!.thresholds.map((t) => [t.tune, t.heldOut, t.whole]));
+  });
+
+  it('has its own numbers per approach, and per sweep row', () => {
+    const locked = sb.approaches.find((a) => a.key === 'locked')!;
+    expect(locked.addedAfterRule.all).toEqual({ wrongStops: { n: 0, of: 1 }, missedStops: { n: 0, of: 1 } });
+    const unlocked = sb.approaches.find((a) => a.key === 'unlocked')!;
+    expect(unlocked.addedAfterRule.all.wrongStops).toEqual({ n: 1, of: 1 }); // the AI alone is fooled by the hedge
+    expect(sb.sweep!.thresholds[0]!.added.all.wrongStops).toEqual({ n: 0, of: 1 });
+  });
+
+  it('lists its mistakes with the split named', () => {
+    const unlocked = sb.approaches.find((a) => a.key === 'unlocked')!;
+    expect(unlocked.wrongStops.find((m) => m.id === 'ar-001')).toMatchObject({ split: 'added_after_rule' });
+  });
+
+  it('carries the caveats, including that the locked column is not an independent test', () => {
+    expect(sb.caveats[0]).toBe(
+      'The confidence bar and the hedge rule were chosen after looking at this test, including one held-out reply, so the locked agent column is not an independent test. The keyword and AI-alone columns were not tuned.',
+    );
+    expect(sb.caveats.length).toBeGreaterThanOrEqual(2);
   });
 });

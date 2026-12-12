@@ -7,10 +7,12 @@ import { STOP_MIN_CONFIDENCE, applyTool, initialAgentState, initialState, isHedg
  * Chosen from the hard-call scoreboard sweep: the one wrong stop at a lower bar was a hedge.
  */
 
-const EN = ['i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully', 'should be', 'must be', 'could be'];
+const EN = ['i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully', 'should be', 'must be', 'could be',
+  'i believe', 'i suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of'];
 const HI = [
   'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
   'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+  'lagti hai', 'lag rahi hai', 'लगती है', 'लग रही है',
 ];
 
 describe('the gate\'s confidence bar', () => {
@@ -85,7 +87,7 @@ describe('isHedged sees through the ways a hedge can be dressed up', () => {
   });
 
   it('plain unhedged sentences, and look-alikes, are still not hedged', () => {
-    for (const t of ['yes he is breathing normally', 'the ambulance is here', 'ambulance-wale aa gaye', 'he is breathing, normally', 'I thin the ambulance', 'may bee', 'ambulance aa gayi hai', 'एम्बुलेंस आ गई']) {
+    for (const t of ['yes he is breathing normally', 'the ambulance is here', 'ambulance-wale aa gaye', 'he is breathing, normally', 'I thin the ambulance', 'may bee', 'ambulance aa gayi hai', 'एम्बुलेंस आ गई', 'he is kindly asking', 'kinder of the two', 'my sorter', 'I believed nothing', 'i supposed', 'not certainly', 'lagtihai', 'लगतीहै']) {
       expect(isHedged(t), t).toBe(false);
     }
   });
