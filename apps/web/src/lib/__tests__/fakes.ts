@@ -212,7 +212,7 @@ export class FakeAudio {
   ctx = {
     state: 'running' as 'running' | 'suspended' | 'interrupted' | 'closed',
     resume: vi.fn((): Promise<void> => {
-      if (!this.resumeBlocked) this.ctx.state = 'running';
+      if (!this.resumeBlocked) this.setCtxState('running'); // like the real context, which fires statechange
       return Promise.resolve();
     }),
     addEventListener: vi.fn((t: string, fn: () => void) => void this.ctxListeners.add(fn)),

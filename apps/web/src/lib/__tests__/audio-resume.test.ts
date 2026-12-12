@@ -157,6 +157,43 @@ describe('AudioResume', () => {
     expect(audio.ctx.resume).toHaveBeenCalled();
   });
 
+  it('stop() removes the pageshow listener', () => {
+    r.stop();
+    audio.ctx.state = 'suspended';
+    b.window.dispatchEvent(new Event('pageshow'));
+    expect(audio.ctx.resume).not.toHaveBeenCalled();
+  });
+
+  it('nothing changes after stop(), even for an attempt already in flight', async () => {
+    audio.resumeBlocked = true;
+    audio.ctx.state = 'suspended';
+    const seen = vi.fn();
+    r.subscribe(seen);
+    b.document.dispatchEvent(new Event('visibilitychange')); // attempt starts...
+    r.stop(); // ...then the coach goes away
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(r.mode).toBe('none');
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it('a resume that succeeds after the 1 s timeout clears the overlay through statechange', async () => {
+    let finish: () => void = () => undefined;
+    audio.ctx.state = 'suspended';
+    audio.ctx.resume.mockImplementation(
+      () =>
+        new Promise<void>((res) => {
+          finish = () => {
+            audio.setCtxState('running');
+            res();
+          };
+        }),
+    );
+    await show();
+    expect(r.mode).toBe('overlay'); // timed out, still off
+    finish(); // iOS finally resumes
+    expect(r.mode).toBe('none');
+  });
+
   it('stop() removes every listener', async () => {
     r.stop();
     audio.ctx.state = 'suspended';

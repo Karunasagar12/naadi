@@ -31,6 +31,12 @@ export function Coach({ params }: { params: URLSearchParams }) {
     return () => runtime.dispose();
   }, [runtime, needsTap]);
 
+  const resume = useMemo(() => new AudioResume(audio), [audio]);
+  useEffect(() => {
+    resume.start();
+    return () => resume.stop();
+  }, [resume]);
+
   const view = useSyncExternalStore(runtime.subscribe, runtime.snapshot);
   const phase = useCallback(() => runtime.beatPhase, [runtime]);
 
@@ -61,29 +67,17 @@ export function Coach({ params }: { params: URLSearchParams }) {
 
   return (
     <>
-      <CoachView view={view} runtime={runtime} beatPhase={phase} />
-      <ResumeSound audio={audio} lang={view.state.lang} />
+      <CoachView view={view} runtime={runtime} beatPhase={phase} resume={resume} />
+      <ResumeSound resume={resume} lang={view.state.lang} />
     </>
   );
 }
 
 /** Full-screen "tap to resume sound" after a screen lock left the audio suspended. A label, not a spoken line. */
-function ResumeSound({ audio, lang }: { audio: ReturnType<typeof audioEngine>; lang: Lang }) {
-  const resume = useMemo(() => new AudioResume(audio), [audio]);
-  useEffect(() => {
-    resume.start();
-    return () => resume.stop();
-  }, [resume]);
+function ResumeSound({ resume, lang }: { resume: AudioResume; lang: Lang }) {
   const mode = useSyncExternalStore(resume.subscribe, () => resume.mode);
+  if (mode !== 'overlay') return null;
   const text = ui(lang, 'tapToResumeSound');
-  if (mode === 'none') return null;
-  if (mode === 'banner')
-    // Small and out of the way: never covers the stop buttons, Call 108 or stop session.
-    return (
-      <button className="resume-chip" lang={lang} onClick={() => void resume.tap()}>
-        <SpeakerIcon size={18} /> {text}
-      </button>
-    );
   return (
     <div className="overlay resume-sound" role="alertdialog" aria-label={text} onClick={() => void resume.tap()}>
       <button className="sound-btn" aria-label={text}>
@@ -96,7 +90,8 @@ function ResumeSound({ audio, lang }: { audio: ReturnType<typeof audioEngine>; l
 
 const SHIFT_MS = 120_000;
 
-function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRuntime; beatPhase: () => number }) {
+function CoachView({ view, runtime, beatPhase, resume }: { view: View; runtime: CoachRuntime; beatPhase: () => number; resume: AudioResume }) {
+  const resumeMode = useSyncExternalStore(resume.subscribe, () => resume.mode);
   const s = view.state;
   const lang = s.lang;
   const t = (k: Parameters<typeof ui>[1]) => ui(lang, k);
@@ -187,6 +182,11 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
         <div className="status-row">
           {!view.online && <span className="chip dot warn">{t('offline')}</span>}
           {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
+          {resumeMode === 'banner' && (
+            <button className="chip dot warn resume-chip" lang={lang} onClick={() => void resume.tap()}>
+              {t('tapToResumeSound')}
+            </button>
+          )}
           <NetChips net={view.net} />
         </div>
         {runtime.mode === 'live' ? (
