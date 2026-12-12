@@ -867,7 +867,7 @@ function askedWithoutMark(text: string): boolean {
 }
 
 /** The clause(s) holding a word that `hit` recognises; every clause if none does. */
-function clausesWith(text: string, hit: (words: string[]) => boolean): { clause: string; near: string } {
+function clausesWith(text: string, hit: (words: string[]) => boolean): { clause: string; near: string; after: string[] } {
   const all = clausesOf(text);
   let idx = all.map((w, i) => (hit(w) ? i : -1)).filter((i) => i >= 0);
   if (!idx.length) idx = all.map((_, i) => i);
@@ -875,7 +875,22 @@ function clausesWith(text: string, hit: (words: string[]) => boolean): { clause:
   const near = new Set(idx);
   for (const i of idx) for (const j of [i - 1, i + 1]) if (all[j] && !CLAUSE_STARTERS.has(all[j]![0]!)) near.add(j);
   const join = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b).map((i) => all[i]!.join(' ')).join(' | ');
-  return { clause: join(idx), near: join(near) };
+  const last = Math.max(...idx);
+  return { clause: join(idx), near: join(near), after: all[last + 1] ?? [] };
+}
+
+/** Words that may pad a bare qualifier: "thoda thoda", "bahut kam", "not really". */
+const QUALIFIER_PADDING = new Set(['bahut', 'bohot', 'bohut', 'ekdum', 'bilkul', 'bas', 'sirf', 'very', 'really', 'so', 'too', 'only', 'just', 'romba', 'chala', 'बहुत', 'बस', 'सिर्फ']);
+/**
+ * A clause after the breathing clause made only of weak or negation words ("thoda thoda", "konjam",
+ * "not really") has no subject or object of its own, so it qualifies the breathing:
+ * "breathing ho rahi hai, thoda thoda" is weak breathing.
+ */
+function onlyQualifies(after: string[], langs: LoanLang[]): boolean {
+  if (!after.length || CLAUSE_STARTERS.has(after[0]!)) return false;
+  const weak = (w: string) => langs.some((l) => LOANWORDS[l].weak.includes(w));
+  const negated = new Set(negationWordsIn(after));
+  return after.some((w, i) => weak(w) || negated.has(i)) && after.every((w, i) => weak(w) || negated.has(i) || QUALIFIER_PADDING.has(w));
 }
 
 /**
@@ -884,11 +899,11 @@ function clausesWith(text: string, hit: (words: string[]) => boolean): { clause:
  * Descriptions of abnormal breathing and guesses count anywhere in the sentence.
  */
 function breathingDoubtIn(text: string, norm: string, langs: LoanLang[], hit: (words: string[]) => boolean): 'NOT_BREATHING' | 'UNSURE' | null {
-  const { clause, near } = clausesWith(text, hit);
+  const { clause, near, after } = clausesWith(text, hit);
   const inClause = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(clause, n)));
   const anywhere = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(norm, n)));
   const nearby = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(near, n)));
-  if (inClause((l) => l.weak) || EN_NEGATION.test(clause) || EN_ABNORMAL.test(clause) || nearby((l) => l.abnormal)) return 'NOT_BREATHING';
+  if (inClause((l) => l.weak) || onlyQualifies(after, langs) || EN_NEGATION.test(clause) || EN_ABNORMAL.test(clause) || nearby((l) => l.abnormal)) return 'NOT_BREATHING';
   if (anywhere((l) => l.doubt) || EN_DOUBT.test(norm)) return 'UNSURE';
   return null;
 }

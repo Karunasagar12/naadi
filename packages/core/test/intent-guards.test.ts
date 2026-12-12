@@ -747,3 +747,37 @@ describe('R17. after a "but" word, "nothing / anymore / gone" negates the breath
     expect(heard('he is breathing normally but nothing else hurts', 'en')).not.toBe('NOT_BREATHING');
   });
 });
+
+describe('R18. a following clause that only weakens ("thoda thoda", "a little", "not really") still qualifies the breathing', () => {
+  const weak: Array<[Lang, string]> = [
+    ['hi', 'breathing ho rahi hai, thoda thoda'],
+    ['hi', 'saans le rahe hain, thoda kam'],
+    ['hi', 'saans chal rahi hai, halki halki'],
+    ['hi', 'saans chal rahi hai, bahut kam'],
+    ['ta', 'moochu vidraanga, konjam konjam'],
+    ['ta', 'breathing irukku, konjam'],
+    ['te', 'breathing undi, koncham koncham'],
+    ['te', 'oopiri teesukuntunnaru, koncham'],
+    ['en', 'he is breathing, a little'],
+    ['en', 'he is breathing, barely'],
+    ['en', 'he is breathing, not really'],
+  ];
+  it.each(weak)('%s: "%s" is NOT_BREATHING', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+  });
+  it.each(weak)('%s: "%s" does not confirm breathing in CONFIRM_BREATHING and restarts CPR in RECOVERY', (lang, text) => {
+    let s = cpr(lang);
+    s = step(s, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 60000 }).state;
+    expect(s.phase).toBe('CONFIRM_BREATHING');
+    for (let i = 0; i < 2; i++) s = say(s, text, lang, 62000 + i * 2000);
+    expect(s.phase).not.toBe('RECOVERY');
+    expect(s.beatOn).toBe(true);
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('POSITION');
+  });
+  it('a following clause with its own subject or object is still plain breathing', () => {
+    expect(heard('saans le rahe hain, mujhe thoda paani chahiye', 'hi')).toBe('BREATHING');
+    expect(heard('saans le rahe hain, thoda paani chahiye', 'hi')).toBe('BREATHING');
+    expect(heard('moochu vidraanga, enakku konjam thanni venum', 'ta')).toBe('BREATHING');
+    expect(heard('oopiri teesukuntunnaru, naaku koncham neellu kavali', 'te')).toBe('BREATHING');
+  });
+});
