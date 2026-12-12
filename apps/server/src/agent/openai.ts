@@ -45,6 +45,8 @@ export interface RealOpenAIOptions {
 }
 
 const DECISIONS_MODEL = 'gpt-6-luna';
+/** Replayed events are recognised for this many recent ids. */
+const MAX_SEEN_IDS = 2000;
 
 export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAIClient {
   const httpBase = (opts.httpBase ?? 'https://api.openai.com').replace(/\/$/, '');
@@ -80,6 +82,7 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
     const pending: string[] = [];
     const seenIds = new Set<string>();
     let closed = false;
+    let closing = false;
     const fireClose = () => {
       if (closed) return;
       closed = true;
@@ -87,6 +90,8 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
     };
     ws.on('open', () => {
       for (const m of pending.splice(0)) ws.send(m);
+      // A close was asked for while still connecting: the queued messages (session.close) have gone out, now let go.
+      if (closing) ws.close();
     });
     ws.on('message', (data) => {
       let ev: any;
@@ -100,6 +105,7 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
       if (id) {
         if (seenIds.has(id)) return;
         seenIds.add(id);
+        if (seenIds.size > MAX_SEEN_IDS) seenIds.delete(seenIds.values().next().value!);
       }
       for (const cb of eventCbs) cb(ev);
     });
@@ -113,7 +119,14 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
         else if (ws.readyState === WebSocket.CONNECTING && pending.length < 50) pending.push(m);
       },
       close() {
-        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.terminate();
+        // Graceful: what was sent (session.close) is flushed first. A socket still connecting is closed once it
+        // opens. Either way it is cut after 3 s so nothing hangs.
+        closing = true;
+        if (ws.readyState === WebSocket.OPEN) ws.close();
+        const cut = setTimeout(() => {
+          if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
+        }, 3000);
+        cut.unref?.();
         fireClose();
       },
       onEvent: (cb) => void eventCbs.push(cb),
@@ -136,8 +149,7 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
       try {
         const sb = attach(sessionId);
         sb.send({ type: 'session.close' });
-        // Give the message time to go out, then let go.
-        setTimeout(() => sb.close(), 3000).unref?.();
+        sb.close(); // goes out once the socket opens, then lets go
       } catch {
         /* nothing more to do: the session ends by itself at its own limit */
       }
@@ -176,6 +188,8 @@ export interface FakeOpenAI extends OpenAIClient {
   failCreate: boolean;
   /** Make attach throw (the session was created but could not be watched). */
   failAttach: boolean;
+  /** When set, createWebrtcSession waits for it (a create request that is still outstanding). */
+  holdCreate: Promise<void> | null;
   /** Session ids closed through `closeSession`. */
   closedSessions: string[];
   /** Close the sideband as if the connection dropped. */
@@ -200,7 +214,9 @@ export function fakeOpenAI(): FakeOpenAI {
     failCreate: false,
     failAttach: false,
     closedSessions: [],
+    holdCreate: null,
     async createWebrtcSession(session, sdp) {
+      if (f.holdCreate) await f.holdCreate;
       if (f.failCreate) throw new OpenAIError('session create', 500);
       f.created.push({ session, sdp });
       n++;

@@ -22,6 +22,8 @@ export interface AgentRouteCtx {
   incidentFor: (req: FastifyRequest<{ Params: { id: string } }>) => Incident | null;
   limitedCreate: (req: FastifyRequest, reply: FastifyReply) => boolean;
   limitedEvents: (req: FastifyRequest, reply: FastifyReply) => boolean;
+  /** The client address, as the rate limiter sees it. */
+  address: (req: FastifyRequest) => string;
 }
 
 const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']) });
@@ -33,11 +35,17 @@ const KEEPALIVE_MS = 15_000;
 const MAX_HUBS = 500;
 /** Streams one incident may hold open, and leash streams one token may; past it the oldest is closed. */
 const MAX_STREAMS = 5;
+/** Live sessions one client address may hold at once, so one person cannot take every slot. */
+const MAX_LIVE_PER_ADDRESS = 3;
 /** A session must end well before its incident is purged. */
 const PURGE_MARGIN_MS = 3600_000;
 
 interface Hub {
   session: AgentSession | null;
+  /** The address that started the current Live session. */
+  addr: string;
+  /** A revive is in flight. */
+  reviving: boolean;
   subs: Set<(ev: AgentStreamEvent) => void>;
 }
 
@@ -71,9 +79,14 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   };
   /** Sessions each incident has started, for its lifetime cap. */
   const startedPer = new Map<string, number>();
+  const liveFor = (addr: string) => {
+    let n = 0;
+    for (const h of hubs.values()) if ((h.session?.live || h.reviving) && h.addr === addr) n++;
+    return n;
+  };
   const liveCount = () => {
     let n = 0;
-    for (const h of hubs.values()) if (h.session?.live) n++;
+    for (const h of hubs.values()) if (h.session?.live || h.reviving) n++;
     return n;
   };
 
@@ -82,13 +95,14 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     if (!h) {
       if (hubs.size >= MAX_HUBS) {
         for (const [k, v] of hubs) {
-          if (v.subs.size === 0 && !v.session?.live) {
+          // A session that is closed for good, or never was, can go. One in buttons-only mode keeps its incident.
+          if (v.subs.size === 0 && (!v.session || v.session.isClosed)) {
             hubs.delete(k);
             break;
           }
         }
       }
-      h = { session: null, subs: new Set() };
+      h = { session: null, addr: '', reviving: false, subs: new Set() };
       hubs.set(id, h);
     }
     return h;
@@ -119,13 +133,38 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     if (!openai) return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = hubFor(inc.id);
-    if (hub.session?.live) return reply.code(409).send({ error: 'session_live' });
+    if (hub.session?.live || hub.reviving) return reply.code(409).send({ error: 'session_live' });
     // Too close to the purge: the incident would vanish under the session.
     if (inc.createdAt + ctx.config.retentionMs - PURGE_MARGIN_MS < now()) return reply.code(503).send({ reason: 'agent_unavailable' });
     // Costs are capped. A live session is never evicted to make room: the newcomer is refused.
-    if (liveCount() >= ctx.config.agentMaxSessions || (startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) {
+    const addr = ctx.address(req);
+    if (
+      liveCount() >= ctx.config.agentMaxSessions ||
+      liveFor(addr) >= MAX_LIVE_PER_ADDRESS ||
+      (startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident
+    ) {
       return reply.code(503).send({ reason: 'agent_unavailable' });
     }
+    startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
+    if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
+    const undo = () => startedPer.set(inc.id, (startedPer.get(inc.id) ?? 1) - 1);
+
+    // The incident's coach outlived its Live session (limit, idle, lost sideband): bring the AI back into the
+    // same session, so the machine, the count and the ledger carry on.
+    const old = hub.session;
+    if (old && !old.isClosed && old.isStarted) {
+      hub.reviving = true;
+      hub.addr = addr;
+      try {
+        return reply.code(201).send({ sdp: await old.revive(body.data.sdp) });
+      } catch {
+        undo();
+        return reply.code(503).send({ reason: 'agent_unavailable' });
+      } finally {
+        hub.reviving = false;
+      }
+    }
+
     const session = new AgentSession({
       incidentId: inc.id,
       lang: body.data.lang,
@@ -141,18 +180,14 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       maxMs: ctx.config.agentMaxMinutes * 60_000,
     });
     // Claim the slot before the first await so a second request gets 409.
-    // A session that lost its sideband is replaced: end it (and its paid OpenAI session) now.
-    hub.session?.close('replaced');
     hub.session = session;
-    startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
-    if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
+    hub.addr = addr;
     try {
-      const sdp = await session.start(body.data.sdp);
-      return reply.code(201).send({ sdp });
+      return reply.code(201).send({ sdp: await session.start(body.data.sdp) });
     } catch {
       session.close('start_failed');
       hub.session = null;
-      startedPer.set(inc.id, (startedPer.get(inc.id) ?? 1) - 1);
+      undo();
       return reply.code(503).send({ reason: 'agent_unavailable' });
     }
   });
@@ -169,6 +204,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     const send = (ev: AgentStreamEvent) => res.write(frame(ev));
     // Every connection starts with where things are now: a phone that locked its screen comes back to the truth.
     if (hub.session) for (const ev of hub.session.snapshot()) send(ev);
+    // `ended` only when the incident itself is finished. A Live session that ended is not the end of the incident.
+    if (inc.ended) send({ event: 'ended', data: { reason: 'incident_ended' } });
     hub.subs.add(send);
     const beat = setInterval(() => res.write(': keepalive\n\n'), KEEPALIVE_MS);
     const forget = track(agentStreams, inc.id, () => res.end());
@@ -204,7 +241,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   });
 
   /** The small POSTs from the browser: same checks, `204` on success. */
-  function action<S extends z.ZodType>(name: string, schema: S, run: (session: AgentSession, body: z.infer<S>) => void) {
+  function action<S extends z.ZodType>(name: string, schema: S, run: (session: AgentSession, body: z.infer<S>) => void, needsLive: boolean) {
     app.post<{ Params: { id: string } }>(`/api/agent/:id/${name}`, async (req, reply) => {
       if (ctx.limitedEvents(req, reply)) return;
       const inc = ctx.incidentFor(req);
@@ -213,13 +250,15 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       if (!body.success) return reply.code(400).send({ error: 'bad_request' });
       const session = hubs.get(inc.id)?.session;
       if (!session) return reply.code(404).send({ error: 'no_session' });
+      // Clip and question reports belong to a Live session. The buttons never stop working while the incident exists.
+      if (needsLive && !session.live) return reply.code(410).send({ error: 'no_live_session' });
       run(session, body.data);
       return reply.code(204).send();
     });
   }
-  action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId));
-  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line));
-  action('button', ButtonZ, (s, b) => s.onButton(b.action));
+  action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true);
+  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), true);
+  action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
 
   return {
     /** Whether a new live session could start right now (what /api/config reports). */

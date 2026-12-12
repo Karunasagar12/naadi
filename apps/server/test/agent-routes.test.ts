@@ -108,6 +108,7 @@ describe('agent routes', () => {
     // the caller speaks on the sideband, then the model calls start_compressions
     for (const w of 'he collapsed and he is not breathing'.split(' ')) fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `e_${w}` });
     await new Promise((r) => setTimeout(r, 50));
+    fake.sideband.emit({ type: 'session.delegation.created', delegation: { id: 'd' } });
     fake.sideband.emit({ type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c1', name: 'start_compressions', arguments: '{}' } } });
     await until(() => stream.frames.some((f) => f.event === 'state' && f.data.step === 'push'));
     const push = stream.frames.filter((f) => f.event === 'state').at(-1)!;
@@ -312,6 +313,70 @@ describe('streams and recovery', () => {
     await app.close();
     expect((fake.sideband.sent as any[]).some((m) => m.type === 'session.close')).toBe(true);
     await boot({}); // so afterEach has something to close
+  });
+});
+
+describe('buttons only after the Live session ends', () => {
+  async function toCprOverHttp() {
+    const inc = await incident();
+    const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' });
+    expect(r.status).toBe(201);
+    for (const w of 'he collapsed and he is not breathing'.split(' ')) fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `e_${w}` });
+    await new Promise((r) => setTimeout(r, 30));
+    fake.sideband.emit({ type: 'session.delegation.created', delegation: { id: 'dR6' } });
+    fake.sideband.emit({ type: 'response.event', delegation_id: 'dR6', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'r6', name: 'start_compressions', arguments: '{}' } } });
+    await new Promise((r) => setTimeout(r, 30));
+    return inc;
+  }
+
+  it('R6: CPR, the time limit fires, the stream reconnects, the button press works', async () => {
+    await boot({});
+    const inc = await toCprOverHttp();
+    manual!.advance(30 * 60_000 + 1);
+    const again = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => again.frames.length >= 2);
+    expect(again.frames[0]).toMatchObject({ event: 'state', data: { phase: 'CPR', counting: true } });
+    expect(again.frames[1]).toEqual({ event: 'listening', data: { status: 'agent_down' } });
+    expect(again.frames.some((f) => f.event === 'ended')).toBe(false);
+    expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'breathing' })).status).toBe(204);
+    await until(() => again.frames.some((f) => f.event === 'state' && f.data.phase === 'CONFIRM_BREATHING' && f.data.counting === true));
+    expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'breathing' })).status).toBe(204);
+    await until(() => again.frames.some((f) => f.event === 'state' && f.data.phase === 'RECOVERY' && f.data.counting === false));
+    await again.stop();
+  });
+
+  it('/played and /clip-ended answer 410 with no live session; /button never does', async () => {
+    await boot({});
+    const inc = await toCprOverHttp();
+    manual!.advance(30 * 60_000 + 1);
+    expect((await post(`/api/agent/${inc.id}/played`, inc.token, { confirmationId: 1 })).status).toBe(410);
+    expect((await post(`/api/agent/${inc.id}/clip-ended`, inc.token, { line: 'START' })).status).toBe(410);
+    expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'ready' })).status).toBe(204);
+  });
+
+  it('a new session on that incident continues it, and the leash replays the whole incident', async () => {
+    await boot({});
+    const inc = await toCprOverHttp();
+    await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'breathing' });
+    manual!.advance(30 * 60_000 + 1);
+    expect((await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+    const leash = sse(`/api/leash/${inc.report}`, null);
+    await until(() => leash.frames.some((f) => f.data.tool === 'button:breathing') && leash.frames.some((f) => f.data.tool === 'start_compressions'));
+    const stream = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => stream.frames.length >= 2);
+    expect(stream.frames[0]).toMatchObject({ data: { phase: 'CONFIRM_BREATHING', counting: true } });
+    expect(stream.frames[1]).toEqual({ event: 'listening', data: { status: 'on' } });
+    await leash.stop();
+    await stream.stop();
+  });
+
+  it('at most 3 live sessions per client address', async () => {
+    await boot({});
+    const incs = [await incident(), await incident(), await incident(), await incident()];
+    for (const i of incs.slice(0, 3)) expect((await post(`/api/agent/${i.id}/session`, i.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+    const r = await post(`/api/agent/${incs[3]!.id}/session`, incs[3]!.token, { sdp: 'x', lang: 'en' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ reason: 'agent_unavailable' });
   });
 });
 

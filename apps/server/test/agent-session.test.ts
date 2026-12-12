@@ -123,6 +123,8 @@ async function tool(name: string, args: object | string = {}, delegation = curre
 async function begin() {
   const answer = await s.start('OFFER_SDP');
   fake.sideband.emit({ type: 'session.started' });
+  currentDelegation = 'item_1';
+  delegationCreated('item_1');
   return answer;
 }
 /** Start, then the model starts compressions. Clips are played out. */
@@ -265,7 +267,7 @@ describe('backend tool calls', () => {
 
   it('the same call_id is executed once', async () => {
     await begin();
-    const ev = { type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'same', name: 'record', arguments: '{"fact":"a"}' } } };
+    const ev = { type: 'response.event', delegation_id: 'item_1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'same', name: 'record', arguments: '{"fact":"a"}' } } };
     fake.sideband.emit(ev);
     fake.sideband.emit(ev);
     await flush();
@@ -687,14 +689,40 @@ describe('review findings', () => {
   });
 
   describe('3. caps', () => {
-    it('closes at the time limit with session.close and ended time_limit, even during compressions', async () => {
+    it('the time limit ends the Live session (session.close) but not the count or the machine', async () => {
       const t0 = clock.now();
       await toCpr();
       clock.advance(t0 + 30 * 60_000 - 1 - clock.now());
-      expect(of('ended')).toHaveLength(0);
+      expect(s.live).toBe(true);
       clock.advance(1);
-      expect(of('ended')).toEqual([{ event: 'ended', data: { reason: 'time_limit' } }]);
+      expect(s.live).toBe(false);
       expect(sentTypes()).toContain('session.close');
+      expect(of('ended')).toHaveLength(0);
+      expect(of('listening').at(-1)!.data.status).toBe('agent_down');
+      expect(lastState().counting).toBe(true);
+      // buttons only: the two presses the machine requires still reach RECOVERY
+      s.onButton('breathing');
+      expect(lastState()).toMatchObject({ phase: 'CONFIRM_BREATHING', counting: true });
+      s.onButton('breathing');
+      expect(lastState()).toMatchObject({ phase: 'RECOVERY', counting: false });
+      expect(s.snapshot()[1]).toEqual({ event: 'listening', data: { status: 'agent_down' } });
+    });
+
+    it('a Live session that ended can be revived on the same incident: same machine, same ledger, no new START', async () => {
+      await toCpr();
+      s.onButton('breathing');
+      const ledgerBefore = s.ledgerLog.length;
+      clock.advance(30 * 60_000);
+      expect(s.live).toBe(false);
+      const phaseBefore = lastState().phase;
+      await s.revive('OFFER2');
+      expect(fake.created).toHaveLength(2);
+      expect(s.live).toBe(true);
+      expect(lastState().phase).toBe(phaseBefore);
+      expect(lastState().counting).toBe(true);
+      expect(s.ledgerLog.length).toBeGreaterThanOrEqual(ledgerBefore);
+      expect(of('listening').at(-1)!.data.status).toBe('on');
+      expect(store.get(incidentId)!.events.filter((e) => e.kind === 'record' && e.record === 'started')).toHaveLength(1);
     });
 
     it('closes after 3 idle minutes when compressions are not running', async () => {
@@ -703,9 +731,11 @@ describe('review findings', () => {
       s.onButton('breathing'); // recovery: the count stopped
       expect(lastState().counting).toBe(false);
       clock.advance(3 * 60_000 - 1);
-      expect(of('ended')).toHaveLength(0);
+      expect(s.live).toBe(true);
       clock.advance(1);
-      expect(of('ended').at(-1)!.data.reason).toBe('idle');
+      expect(s.live).toBe(false);
+      expect(of('ended')).toHaveLength(0);
+      expect(of('listening').at(-1)!.data.status).toBe('agent_down');
     });
 
     it('a caller word resets the idle clock', async () => {
@@ -743,16 +773,35 @@ describe('review findings', () => {
       expect(s.ledgerLog.at(-1)!.tool).toBe('record');
     });
 
-    it('remembers at most 5,000 handled call ids, oldest dropped', async () => {
+    it('fails closed when 5,000 call ids were remembered: an evicted id is not run twice, and its delegation takes no new calls', async () => {
       await begin();
-      const call = (id: string) => fake.sideband.emit({ type: 'response.event', delegation_id: 'item_1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: id, name: 'record', arguments: '{"fact":"z"}' } } });
+      const call = (id: string) => fake.sideband.emit({ type: 'response.event', delegation_id: 'item_1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: id, name: 'restart_cpr', arguments: '{}' } } });
       for (let i = 0; i < 5001; i++) call(`c${i}`);
       await flush();
-      const n = s.agentState.facts.length;
+      const n = outputs().length;
       call('c1'); // still remembered: ignored
-      expect(s.agentState.facts.length).toBe(n);
-      call('c0'); // dropped: runs again
-      expect(s.agentState.facts.length).toBe(n + 1);
+      expect(outputs().length).toBe(n);
+      call('c0'); // evicted: it must not run a second time
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+      call('brand_new'); // the delegation can no longer be checked: refused as well
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+      expect(of('ledger').at(-1)!.data).toMatchObject({ accepted: false, reason: 'stale' });
+    });
+
+    it('caps the case file at 200 facts: further notes are refused bad_arguments and ledgered', async () => {
+      await begin();
+      for (let i = 0; i < 201; i++) await tool('record', { fact: `f${i}` });
+      expect(s.agentState.facts.length).toBe(200);
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'bad_arguments' });
+      expect(of('ledger').at(-1)!.data).toMatchObject({ tool: 'record', accepted: false, reason: 'bad_arguments' });
+    });
+
+    it('keeps the voice sentence buffer under 400 characters', async () => {
+      await begin();
+      for (let i = 0; i < 300; i++) fake.sideband.emit({ type: 'session.output_transcript.delta', delta: ' word', event_id: `o${++dn}` });
+      expect(((s as any).outBuf as string).length).toBeLessThan(400);
     });
   });
 
@@ -1054,5 +1103,160 @@ describe('second review', () => {
       expect(s.agentState.ledger.some((l) => l.tool === 'fallback_intent')).toBe(true);
       void delegA;
     });
+  });
+});
+
+describe('final pass', () => {
+  async function toBreathingQuestion() {
+    await toCpr();
+    await say('he is breathing now');
+    await tool('ask_stop_confirmation', { kind: 'breathing' });
+    const p = of('play').at(-1)!.data;
+    clock.advance(6000);
+    s.onClipEnded(p.line);
+    s.onPlayed(p.confirmationId!);
+    clock.advance(3000);
+  }
+  const words = (text: string) => {
+    for (const w of text.split(' ')) {
+      lastDeltaId = `d${++dn}`;
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: lastDeltaId });
+      clock.advance(100);
+    }
+  };
+
+  describe('1. a stop that arrives while the reply is still open waits for it', () => {
+    it('stop arriving 200 ms after the last delta is accepted with clear_yes', async () => {
+      await toBreathingQuestion();
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      words('breathing normally');
+      currentDelegation = 'dLate1';
+      delegationCreated(currentDelegation);
+      clock.advance(100); // 200 ms after the last delta
+      const stop = tool('stop_cpr', { kind: 'breathing' });
+      await flush();
+      expect(outputs().at(-1)).not.toMatchObject({ reason: 'caller_still_speaking' });
+      clock.advance(600); // the quiet closes the utterance
+      await stop;
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: true });
+      expect(lastState().phase).toBe('RECOVERY');
+    });
+
+    it('a correction that starts during the wait makes it refused', async () => {
+      await toBreathingQuestion();
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      words('breathing normally');
+      currentDelegation = 'dLate2';
+      delegationCreated(currentDelegation);
+      const stop = tool('stop_cpr', { kind: 'breathing' });
+      clock.advance(700); // the reply closes
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' no', event_id: `d${++dn}` }); // a NEW utterance
+      await stop;
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'caller_still_speaking' });
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('is refused if the caller is still talking after 2 s', async () => {
+      await toBreathingQuestion();
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      words('breathing normally');
+      currentDelegation = 'dLate3';
+      delegationCreated(currentDelegation);
+      const stop = tool('stop_cpr', { kind: 'breathing' });
+      for (let i = 0; i < 25; i++) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' and', event_id: `d${++dn}` });
+        clock.advance(100);
+      }
+      await stop;
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'caller_still_speaking' });
+      expect(lastState().counting).toBe(true);
+    });
+  });
+
+  describe('2. delegations fail closed', () => {
+    it('an unknown delegation id is stale', async () => {
+      await begin();
+      await tool('record', { fact: 'x' }, 'never_created');
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+      expect(of('ledger').at(-1)!.data).toMatchObject({ accepted: false, reason: 'stale' });
+    });
+    it('an evicted delegation id is stale', async () => {
+      await begin();
+      for (let i = 0; i < 250; i++) delegationCreated(`dd${i}`);
+      await tool('record', { fact: 'x' }, 'dd0');
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+      await tool('record', { fact: 'y' }, 'dd249');
+      expect(outputs().at(-1)).toEqual({ ok: true });
+    });
+  });
+
+  describe('4. empty deltas do not extend an open utterance', () => {
+    it('closes 700 ms after the last real word even if blank and non-string deltas keep arriving', async () => {
+      await begin();
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' hello', event_id: 'h1' });
+      for (let i = 0; i < 6; i++) {
+        clock.advance(100);
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: i % 2 ? '   ' : 42, event_id: `b${i}` });
+      }
+      clock.advance(100); // 700 ms after the real word
+      const texts = store.get(incidentId)!.events.filter((e) => e.kind === 'utterance').map((e: any) => e.text);
+      expect(texts).toEqual(['hello']);
+    });
+  });
+
+  describe('5. close ordering', () => {
+    it('a close requested while the create request is outstanding closes the session as soon as its id is known', async () => {
+      let release!: () => void;
+      fake.holdCreate = new Promise((r) => (release = r));
+      const started = s.start('OFFER').catch((e) => e as Error);
+      await flush();
+      s.close('time_limit');
+      expect(fake.closedSessions).toEqual([]);
+      release();
+      const err = await started;
+      expect(err).toBeInstanceOf(Error);
+      expect(fake.closedSessions).toEqual(['live_fake_1']);
+      expect(fake.sideband.sent).toEqual([]);
+    });
+  });
+});
+
+describe('stop version when the delegation predates the reply', () => {
+  it('a one-word reply whose transcript arrives after the delegation was created is not refused as stale', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    await tool('ask_stop_confirmation', { kind: 'breathing' });
+    const p = of('play').at(-1)!.data;
+    clock.advance(6000);
+    s.onClipEnded(p.line);
+    s.onPlayed(p.confirmationId!);
+    clock.advance(3000);
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+    currentDelegation = 'dBeforeWords';
+    delegationCreated(currentDelegation); // raised before the first word of the reply arrived
+    await say('breathing normally');
+    await tool('stop_cpr', { kind: 'breathing' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+  });
+
+  it('but another utterance in between still makes it stale', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    await tool('ask_stop_confirmation', { kind: 'breathing' });
+    const p = of('play').at(-1)!.data;
+    clock.advance(6000);
+    s.onClipEnded(p.line);
+    s.onPlayed(p.confirmationId!);
+    clock.advance(3000);
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+    currentDelegation = 'dOld';
+    delegationCreated(currentDelegation);
+    await say('wait what');
+    await say('breathing normally');
+    await tool('stop_cpr', { kind: 'breathing' }, 'dOld');
+    expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
   });
 });

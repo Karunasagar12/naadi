@@ -128,6 +128,41 @@ describe('realOpenAI.attach (sideband)', () => {
   });
 });
 
+describe('realOpenAI sideband memory and closing', () => {
+  async function serve(onConn: (ws: import('ws').WebSocket) => void) {
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise((r) => wss.on('listening', r));
+    wss.on('connection', onConn);
+    return { wss, wsBase: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}` };
+  }
+
+  it('remembers only the last 2,000 event ids', async () => {
+    const { wss, wsBase } = await serve((ws) => {
+      for (let i = 0; i < 2500; i++) ws.send(JSON.stringify({ type: 'x', event_id: `e${i}` }));
+      ws.send(JSON.stringify({ type: 'x', event_id: 'e2400' })); // recent: still a duplicate
+      ws.send(JSON.stringify({ type: 'x', event_id: 'e0' })); // long gone: delivered again
+    });
+    const sb = realOpenAI(KEY, { wsBase }).attach('s');
+    let n = 0;
+    sb.onEvent(() => n++);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(n).toBe(2501);
+    sb.close();
+    await new Promise((r) => wss.close(r));
+  });
+
+  it('a close requested while still connecting sends the queued session.close first', async () => {
+    const got: string[] = [];
+    const { wss, wsBase } = await serve((ws) => ws.on('message', (m) => got.push(m.toString())));
+    const sb = realOpenAI(KEY, { wsBase }).attach('s');
+    sb.send({ type: 'session.close' });
+    sb.close(); // before the socket opened
+    await new Promise((r) => setTimeout(r, 300));
+    expect(got.map((g) => JSON.parse(g).type)).toEqual(['session.close']);
+    await new Promise((r) => wss.close(r));
+  });
+});
+
 describe('realOpenAI.closeSession', () => {
   it('attaches and sends session.close', async () => {
     const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });

@@ -61,6 +61,11 @@ export const DEFAULT_MAX_MS = 30 * 60_000;
 export const IDLE_MS = 3 * 60_000;
 export const MAX_LEDGER_ENTRIES = 2000;
 export const MAX_HANDLED_CALLS = 5000;
+export const MAX_FACTS = 200;
+/** A voice sentence is finished and checked at this length even without punctuation. */
+export const MAX_SENTENCE_CHARS = 400;
+/** A stop that arrives while the reply is still open waits at most this long for it to close. */
+export const STOP_WAIT_MS = 2000;
 const MAX_DELEGATIONS = 200;
 /** How long a half-finished voice sentence may sit before it is checked anyway. */
 const SENTENCE_QUIET_MS = 900;
@@ -70,6 +75,7 @@ export type ListeningStatus = 'on' | 'off' | 'agent_down';
 export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
 /** Reasons the session itself adds to the gate's `RefusalReason`s. */
 export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback';
+type AnyRefusal = RefusalReason | SessionRefusal;
 export type LedgerView = Omit<LedgerEntry, 'reason'> & { reason?: RefusalReason | SessionRefusal; summary: string };
 
 /** The contract with the browser (plan 2, "The contract between server and browser"). */
@@ -97,7 +103,7 @@ export interface AgentSessionDeps {
   fixedLines: 'clip' | 'live';
   /** The reasoning model for Responses delegation. */
   brainModel?: string;
-  /** Hard length of the session in ms. */
+  /** Hard length of the Live session in ms. */
   maxMs?: number;
 }
 
@@ -210,6 +216,11 @@ export class AgentSession {
   private expectedClose = false;
   private sbUp = false;
   private sbLost = false;
+  /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
+  private liveEnded = false;
+  private openaiClosed = false;
+  /** Stops waiting for an open utterance to close. */
+  private waiters: Array<(closed: boolean) => void> = [];
   /** Text of each confirming question by id, and the one most recently played (its tail can be heard as the caller). */
   private readonly confirmText = new Map<number, string>();
   private lastConfirm: { text: string; at: number } | null = null;
@@ -218,21 +229,22 @@ export class AgentSession {
   private sessionId: string | null = null;
   private listening: ListeningStatus = 'on';
 
-  private readonly utter = new Utterances();
+  private utter = new Utterances();
   private flushH: unknown = null;
-  private lastUtt: { text: string; at: number; seq: number; fromCaller: boolean; eventId?: string } | null = null;
+  private lastUtt: { text: string; at: number; seq: number; versionAtNote: number; fromCaller: boolean; eventId?: string } | null = null;
   private readonly answers = new Map<string, Answer>();
   /** The utterance the caller is in the middle of, or just finished: its sequence and start time. */
-  private curUtt: { seq: number; at: number } | null = null;
+  private curUtt: { seq: number; at: number; versionAtNote: number } | null = null;
   /** The gate version each delegation was created at, and the caller sequence then. */
-  private readonly delegations = new Map<string, { version: number; seq: number }>();
+  private readonly delegations = new Map<string, { version: number; seq: number; tainted: boolean }>();
   /** Caller sequences whose utterance the keyword fallback took: later tool calls for them are refused. */
   private readonly fallbackSeqs = new Set<number>();
   private fallbackIntent: string | undefined;
   private limitH: unknown = null;
   private idleH: unknown = null;
   private readonly cidPrefix = randomBytes(4).toString('hex');
-  private readonly handled = new Set<string>();
+  /** Call ids already run, with the delegation each came from. */
+  private readonly handled = new Map<string, string>();
   /** The pending "no answer in time" timer of each caller utterance, by its sequence. */
   private readonly respTimers = new Map<number, unknown>();
 
@@ -301,7 +313,17 @@ export class AgentSession {
 
   /** Live while it can still hear the caller. A session that lost its sideband is not live, so a new one may start. */
   get live(): boolean {
-    return this.started && !this.closed && !this.sbLost;
+    return this.started && !this.closed && !this.sbLost && !this.liveEnded;
+  }
+
+  /** Closed for good (incident gone, shutdown): nothing carries on. */
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Has a Live session been started at least once. */
+  get isStarted(): boolean {
+    return this.started;
   }
 
   /** The clip the browser is playing now, for tests and the stream. */
@@ -311,7 +333,7 @@ export class AgentSession {
 
   /** What a stream that (re)connects needs first. */
   snapshot(): AgentStreamEvent[] {
-    return [this.stateEvent(), { event: 'listening', data: { status: this.listening } }];
+    return [this.stateEvent(), { event: 'listening', data: { status: this.live ? this.listening : 'agent_down' } }];
   }
 
   // ---------- lifecycle ----------
@@ -319,35 +341,119 @@ export class AgentSession {
   async start(sdp: string): Promise<string> {
     if (this.started) throw new Error('session already started');
     this.started = true;
-    let created: { id: string; sdp: string };
     try {
-      created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.d.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
+      return await this.connect(sdp, true);
     } catch (err) {
-      this.started = false;
+      if (!this.closed) this.started = false;
       throw err;
     }
+  }
+
+  /**
+   * A new Live session for an incident whose Live session ended or was lost. The machine, its timers, the case
+   * file and the ledger carry on unchanged: only the AI voice and listening come back.
+   */
+  async revive(sdp: string): Promise<string> {
+    if (!this.started || this.closed || this.live) throw new Error('nothing to revive');
+    return this.connect(sdp, false);
+  }
+
+  private async connect(sdp: string, first: boolean): Promise<string> {
+    let created: { id: string; sdp: string };
+    created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.d.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
+    // Closed while the create request was outstanding: end the session as soon as its id is known.
+    if (this.closed) {
+      try {
+        this.d.openai.closeSession(created.id);
+      } catch {
+        /* it ends by itself at its own limit */
+      }
+      throw new Error('session closed while starting');
+    }
     this.sessionId = created.id;
+    this.openaiClosed = false;
     try {
       const sb = this.d.openai.attach(created.id);
       this.sb = sb;
       this.sbUp = true;
+      this.sbLost = false;
+      this.liveEnded = false;
+      this.utter = new Utterances();
+      this.respTimers.clear();
+      this.expectedClose = false;
       sb.onEvent((ev) => this.onLiveEvent(ev));
       sb.onClose(() => this.onSidebandClose());
-      this.persist({ kind: 'lang', lang: this.d.lang }, this.d.now());
+      if (first) this.persist({ kind: 'lang', lang: this.d.lang }, this.d.now());
       if (this.closed) throw new Error('incident gone');
+      this.listening = 'on';
       this.emit({ event: 'listening', data: { status: 'on' } });
-      this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
-      this.limitH = this.setT(() => this.close('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
+      if (first) this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
+      if (this.limitH != null) this.d.timers.clear(this.limitH);
+      this.limitH = this.setT(() => this.endLive('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
       this.armIdle();
     } catch (err) {
       // The paid session exists: end it.
-      this.close('start_failed');
+      this.endOpenAI();
+      if (first) this.close('start_failed');
       throw err;
     }
     return created.sdp;
   }
 
-  /** Ends the session, and the paid OpenAI session with it, on every path. */
+  /** Ends the paid OpenAI session: through our sideband if it is up, else through a fresh one. Once. */
+  private endOpenAI(): void {
+    if (this.openaiClosed || !this.sessionId) return;
+    this.openaiClosed = true;
+    let sent = false;
+    if (this.sbUp && this.sb) {
+      try {
+        this.sb.send({ type: 'session.close' });
+        sent = true;
+      } catch {
+        /* fall through to a fresh attach */
+      }
+    }
+    if (!sent) {
+      try {
+        this.d.openai.closeSession(this.sessionId);
+      } catch {
+        /* the session ends by itself at its own limit */
+      }
+    }
+    try {
+      this.sb?.close();
+    } catch {
+      /* already gone */
+    }
+    this.sbUp = false;
+  }
+
+  private releaseWaiters(closed: boolean): void {
+    for (const w of this.waiters.splice(0)) w(closed);
+  }
+
+  /**
+   * The Live session is over (time limit, idle) but the incident goes on: the machine, its timers, the count and
+   * the buttons keep working ("buttons only"). Only the AI voice and listening are gone.
+   */
+  private endLive(reason: string): void {
+    if (this.closed || this.liveEnded) return;
+    void reason;
+    this.liveEnded = true;
+    const t = this.d.timers;
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, ...this.respTimers.values()]) {
+      if (h != null) t.clear(h);
+    }
+    this.flushH = this.outH = this.limitH = this.idleH = null;
+    this.respTimers.clear();
+    this.liveConfirm = null;
+    this.outBuf = '';
+    this.releaseWaiters(false);
+    this.endOpenAI();
+    this.setListening('agent_down');
+  }
+
+  /** Ends everything: the incident is gone, or the server is shutting down, or the session was replaced. */
   close(reason = 'closed'): void {
     if (this.closed) return;
     this.closed = true;
@@ -362,30 +468,8 @@ export class AgentSession {
     this.clipQueue = [];
     this.clipPlaying = null;
     this.liveConfirm = null;
-    if (this.sessionId) {
-      let sent = false;
-      if (this.sbUp && this.sb) {
-        try {
-          this.sb.send({ type: 'session.close' });
-          sent = true;
-        } catch {
-          /* fall through to a fresh attach */
-        }
-      }
-      // Our sideband was lost or never attached: a fresh one ends the session so it stops billing.
-      if (!sent) {
-        try {
-          this.d.openai.closeSession(this.sessionId);
-        } catch {
-          /* the session ends by itself at its own limit */
-        }
-      }
-    }
-    try {
-      this.sb?.close();
-    } catch {
-      /* already gone */
-    }
+    this.releaseWaiters(false);
+    this.endOpenAI();
     if (this.started) this.emit({ event: 'ended', data: { reason } });
   }
 
@@ -449,14 +533,14 @@ export class AgentSession {
     this.idleH = this.setT(() => {
       this.idleH = null;
       if (this.agent.coach.beatOn) this.armIdle();
-      else this.close('idle');
+      else this.endLive('idle');
     }, IDLE_MS);
   }
 
   // ---------- Live events ----------
 
   private onLiveEvent(ev: any): void {
-    if (this.closed) return;
+    if (this.closed || this.liveEnded) return;
     try {
       const type = ev && typeof ev === 'object' ? ev.type : null;
       if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
@@ -508,6 +592,8 @@ export class AgentSession {
   // ----- caller speech
 
   private onInputDelta(ev: any): void {
+    // A blank or non-text delta is not a word: it must not move the utterance, the idle clock or the flush timer.
+    if (typeof ev.delta !== 'string' || ev.delta.trim() === '') return;
     const arrival = this.d.now();
     const wasOpen = this.utter.pending;
     const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined);
@@ -541,11 +627,19 @@ export class AgentSession {
   /** The caller began speaking. Before anything else uses it: the version moves on, earlier replies are superseded. */
   private onUtteranceStart(at: number): void {
     this.agent = noteCallerSpoke(this.agent, at);
-    this.curUtt = { seq: this.agent.callerSeq, at };
+    this.curUtt = { seq: this.agent.callerSeq, at, versionAtNote: this.agent.version };
     this.emitState();
   }
 
   private onUtteranceDone(u: Utterance): void {
+    try {
+      this.doUtteranceDone(u);
+    } finally {
+      this.releaseWaiters(true); // a stop that was waiting for this utterance to close can go on
+    }
+  }
+
+  private doUtteranceDone(u: Utterance): void {
     const cur = this.curUtt;
     if (!u.text || !cur || cur.at !== u.at) return;
     // The tail of the confirming question ("say breathing normally") can be heard as the caller. Words that are
@@ -554,7 +648,7 @@ export class AgentSession {
     const lc = this.lastConfirm;
     const tail = lc !== null && u.at < lc.at + ECHO_END_SLACK_MS && wordsWithin(u.text, lc.text);
     const echo = tail || isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
-    this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now());
     const h = this.setT(() => {
       this.respTimers.delete(cur.seq);
@@ -584,19 +678,9 @@ export class AgentSession {
 
   private onDelegationCreated(ev: any): void {
     const id = ev?.delegation?.id;
-    if (typeof id !== 'string') return;
-    this.delegationAt(id);
-  }
-
-  /** The gate version and caller sequence a delegation was created at (recorded the first time it is seen). */
-  private delegationAt(id: string): { version: number; seq: number } {
-    let d = this.delegations.get(id);
-    if (!d) {
-      d = { version: this.agent.version, seq: this.agent.callerSeq };
-      this.delegations.set(id, d);
-      if (this.delegations.size > MAX_DELEGATIONS) this.delegations.delete(this.delegations.keys().next().value!);
-    }
-    return d;
+    if (typeof id !== 'string' || this.delegations.has(id)) return;
+    this.delegations.set(id, { version: this.agent.version, seq: this.agent.callerSeq, tainted: false });
+    if (this.delegations.size > MAX_DELEGATIONS) this.delegations.delete(this.delegations.keys().next().value!);
   }
 
   private onDecision(ev: any): void {
@@ -623,6 +707,12 @@ export class AgentSession {
     const rest = /[.!?।]\s*$/.test(this.outBuf) ? '' : (parts.pop() ?? '');
     this.outBuf = rest;
     for (const sentence of parts) this.checkSentence(sentence, this.outPhase);
+    if (this.outBuf.length >= MAX_SENTENCE_CHARS) {
+      // No punctuation for a long stretch: finish and check what there is, so the buffer stays small.
+      const long = this.outBuf;
+      this.outBuf = '';
+      this.checkSentence(long, this.outPhase);
+    }
     // Every delta: the sentence so far is checked too, so "you can stop" trips as its words arrive.
     // Limit: audio already sent cannot be retracted. The mute plus KEEP_GOING is a correction, not a guarantee.
     if (this.outBuf) this.guard(this.outBuf, this.outPhase);
@@ -691,21 +781,32 @@ export class AgentSession {
     const item = inner.item;
     if (!item || item.type !== 'function_call' || typeof item.call_id !== 'string' || typeof item.name !== 'string') return;
     if (this.handled.has(item.call_id)) return;
-    this.handled.add(item.call_id);
-    if (this.handled.size > MAX_HANDLED_CALLS) this.handled.delete(this.handled.values().next().value!);
     const delegation = typeof ev.delegation_id === 'string' ? ev.delegation_id : 'none';
-    this.agentResponded(this.delegationAt(delegation).seq);
+    this.handled.set(item.call_id, delegation);
+    if (this.handled.size > MAX_HANDLED_CALLS) {
+      // Bounded, but fail closed: an id we forgot could be replayed, so its delegation takes no more new calls.
+      const [oldId, oldDeleg] = this.handled.entries().next().value!;
+      this.handled.delete(oldId);
+      const dd = this.delegations.get(oldDeleg);
+      if (dd) dd.tainted = true;
+    }
+    this.agentResponded(this.delegations.get(delegation)?.seq);
     this.onToolCall(item.call_id, item.name, typeof item.arguments === 'string' ? item.arguments : '', delegation).catch(() => {});
   }
 
   private async onToolCall(callId: string, name: string, rawArgs: string, delegationId: string): Promise<void> {
     // The version this call was generated for: that of its own delegation, not whatever is current now.
-    const d = this.delegationAt(delegationId);
+    const d = this.delegations.get(delegationId);
+    // An unknown or forgotten delegation cannot be checked: refused as stale (fail closed).
+    if (!d || d.tainted) {
+      this.refuseHere(callId, name, 'stale', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the situation had moved on`);
+      return;
+    }
     if (this.fallbackSeqs.has(d.seq)) {
       this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the keyword fallback already handled what the caller said`);
       return;
     }
-    const version = d.version;
+    let version = d.version;
     let args: Record<string, unknown> = {};
     try {
       const parsed = JSON.parse(rawArgs || '{}');
@@ -716,18 +817,26 @@ export class AgentSession {
     // Only the declared fields are passed on, so nothing else the model wrote reaches the gate.
     let call: unknown;
     switch (name) {
-      case 'record': call = { tool: name, fact: args.fact }; break;
+      case 'record':
+        if (this.agent.facts.length >= MAX_FACTS) {
+          this.refuseHere(callId, name, 'bad_arguments', 'note refused: the case file is full');
+          return;
+        }
+        call = { tool: name, fact: args.fact };
+        break;
       case 'report_responsive': call = { tool: name, answer: args.answer }; break;
       case 'report_breathing': call = { tool: name, answer: args.answer }; break;
       case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
       case 'start_compressions': case 'restart_cpr': call = { tool: name }; break;
       case 'stop_cpr': {
-        call = await this.stopCall(args.kind);
+        const stop = await this.stopCall(args.kind, d);
         // A stop may only rest on a COMPLETED reply that is still the latest thing the caller said.
-        if (call === null) {
+        if (stop === null) {
           this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking');
           return;
         }
+        call = stop.call;
+        version = stop.version;
         break;
       }
       default: call = { tool: name };
@@ -752,7 +861,7 @@ export class AgentSession {
   }
 
   /** A refusal the session itself makes (the gate is not asked): written to the ledger and told to the model. */
-  private refuseHere(callId: string, tool: string, reason: SessionRefusal, summary: string): void {
+  private refuseHere(callId: string, tool: string, reason: AnyRefusal, summary: string): void {
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool, accepted: false, reason,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
@@ -765,14 +874,44 @@ export class AgentSession {
     return this.utter.pending || (this.lastUtt !== null && this.lastUtt.seq !== this.agent.callerSeq);
   }
 
-  /** `stop_cpr` with evidence the server built; `null` when the caller is still speaking. */
-  private async stopCall(kind: unknown): Promise<unknown> {
-    if (this.callerSpeaking()) return null;
+  /** Resolves true when the open utterance closes, false after `ms` (or when the session ends). */
+  private waitForUtteranceClose(ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let h: unknown = null;
+      const done = (closed: boolean) => {
+        if (h != null) this.d.timers.clear(h);
+        resolve(closed);
+      };
+      this.waiters.push(done);
+      h = this.setT(() => {
+        const i = this.waiters.indexOf(done);
+        if (i >= 0) this.waiters.splice(i, 1);
+        resolve(false);
+      }, ms);
+    });
+  }
+
+  /**
+   * `stop_cpr` with evidence the server built. A stop that arrives while the caller's reply is still open waits
+   * for it to close (at most STOP_WAIT_MS) and is built from that reply. `null` when the caller is still talking
+   * after that, or a NEW utterance began after the one that was open.
+   */
+  private async stopCall(kind: unknown, d: { version: number; seq: number }): Promise<{ call: unknown; version: number } | null> {
+    if (this.utter.pending) {
+      const openSeq = this.agent.callerSeq;
+      const closed = await this.waitForUtteranceClose(STOP_WAIT_MS);
+      if (!closed || this.agent.callerSeq !== openSeq || this.utter.pending) return null;
+    } else if (this.callerSpeaking()) {
+      return null;
+    }
     const u = this.lastUtt;
     const now = this.d.now();
     if (!u || (kind !== 'breathing' && kind !== 'crew')) {
-      return { tool: 'stop_cpr', kind, reply: { text: '', at: now, seq: 0, fromCaller: false, verdict: 'unclear', confidence: 0 } };
+      return { call: { tool: 'stop_cpr', kind, reply: { text: '', at: now, seq: 0, fromCaller: false, verdict: 'unclear', confidence: 0 } }, version: d.version };
     }
+    // The delegation may have been raised just before the reply's first word arrived (a slow transcript). If the
+    // reply is the only utterance since, and nothing else changed, the version after it was noted is the right one.
+    const version = u.seq === d.seq + 1 && u.versionAtNote === d.version + 1 ? u.versionAtNote : d.version;
     let verdict: 'clear_yes' | 'clear_no' | 'unclear' = 'unclear';
     let confidence = 0;
     const a = u.eventId ? this.answers.get(u.eventId) : undefined;
@@ -793,7 +932,7 @@ export class AgentSession {
       // The caller may have started correcting while Decisions was thinking: nothing is applied on the old reply.
       if (this.callerSpeaking()) return null;
     }
-    return { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } };
+    return { call: { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } }, version };
   }
 
   // ---------- running the gate's effects ----------

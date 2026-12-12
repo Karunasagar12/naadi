@@ -708,6 +708,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     incidentFor,
     limitedCreate: (req, reply) => limited(limits.create, req, reply, 'create'),
     limitedEvents: (req, reply) => limited(limits.events, req, reply, 'events'),
+    address: who,
   });
   app.addHook('onClose', async () => agentRoutes.closeAll());
 
