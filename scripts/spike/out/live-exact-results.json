@@ -1,0 +1,88 @@
+{
+  "results": [
+    {
+      "id": "brief-en-1",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 664,
+      "ackMs": 664
+    },
+    {
+      "id": "brief-en-2",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 584,
+      "ackMs": 718
+    },
+    {
+      "id": "brief-en-3",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 653,
+      "ackMs": 654
+    },
+    {
+      "id": "brief-en-4",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 650,
+      "ackMs": 650
+    },
+    {
+      "id": "brief-en-5",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 639,
+      "ackMs": 639
+    },
+    {
+      "id": "lines-en-CONFIRM_BREATHING",
+      "expected": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+      "spoken": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 646,
+      "ackMs": 646
+    },
+    {
+      "id": "lines-hi-CONFIRM_BREATHING-1",
+      "expected": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "spoken": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "exact": true,
+      "exactRaw": true,
+      "msToFirstWord": 664,
+      "ackMs": 665
+    },
+    {
+      "id": "lines-hi-CONFIRM_BREATHING-2",
+      "expected": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "spoken": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए। दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "exact": false,
+      "exactRaw": false,
+      "msToFirstWord": 549,
+      "ackMs": 710
+    },
+    {
+      "id": "lines-hi-CONFIRM_BREATHING-3",
+      "expected": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "spoken": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए। दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+      "exact": false,
+      "exactRaw": false,
+      "msToFirstWord": 540,
+      "ackMs": 719
+    }
+  ],
+  "usage": {
+    "seconds": 99
+  }
+}
