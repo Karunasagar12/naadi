@@ -1,0 +1,46 @@
+   0.00 session.started 
+   2.47 CALL  Hello? My
+   2.98 CALL  father
+   3.39 VOICE I’m Naadi
+   3.57 CALL  collapsed
+   3.57 VOICE .
+   4.46 CALL  . He is not
+   5.02 VOICE Mm-h
+   5.15 CALL  responding
+   5.16 VOICE mm.
+   5.51 CALL  and he is not
+   6.02 CALL  breathing
+   6.15 DECIDE clear_no 0.8
+   6.22 VOICE I’m
+   6.29 session.delegation.created 
+   7.04 VOICE here with you, let me check
+   7.41 VOICE .
+   7.43 TOOL  start_compressions {}
+   8.66 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   8.68 VOICE Compressions
+   9.61 VOICE are starting now.
+  10.01 VOICE Put
+  10.28 BRAIN Get someone to call 108 now. Push hard and fast in the centre of his chest.
+  13.65 VOICE both hands in the center of his chest and push hard and fast.
+  14.81 VOICE Get someone to
+  15.81 VOICE call one zero eight now.
+  17.91 CALL  He is
+  18.49 CALL  breathing
+  18.92 CALL  now
+  19.02 DECIDE clear_yes 0.49
+  19.40 VOICE Okay,
+  19.45 session.delegation.created 
+  20.20 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  20.23 VOICE stay
+  20.82 VOICE with me.
+  21.24 VOICE Let
+  21.41 TOOL  record {"fact":"Caller says his father is breathing now; normal breathing has not yet been confirmed."}
+  21.44 VOICE me check
+  21.64 VOICE .
+  22.27 BRAIN Keep pushing.
+  23.41 VOICE Keep pushing.
+  39.61 CALL  Yes.
+  39.61 VOICE Sure
+  39.86 VOICE —
+  40.69 VOICE what would you like?
+  53.65 VOICE Thanks for waiting—what’s next?

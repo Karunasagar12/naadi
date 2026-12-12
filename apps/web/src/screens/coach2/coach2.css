@@ -152,6 +152,11 @@
 [dir='rtl'] .c2-aloud-knob { left: auto; right: 3px; }
 @media (prefers-reduced-motion: reduce) { .c2-aloud-track, .c2-aloud-knob { transition: none; } }
 .c2-leash { align-self: center; color: var(--c2-ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; }
+.c2-clip-credits {
+  flex: none; margin: 0; align-self: center; max-width: 36em; text-align: center;
+  color: var(--c2-ink-2); font-size: 12px; font-weight: 500; line-height: 1.35;
+}
+.c2-clip-credits a { color: inherit; text-decoration: underline; }
 
 /* ---- two large stop buttons, at the bottom of the sheet, never covered ---- */
 .c2-stops {

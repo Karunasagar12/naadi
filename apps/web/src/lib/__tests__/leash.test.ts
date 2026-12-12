@@ -36,11 +36,14 @@ describe('refusal reasons in words', () => {
   const ALL: RefusalReason[] = [
     'unknown_tool', 'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch',
     'question_not_finished', 'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes',
-    'low_confidence', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed',
+    'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed', 'fallback_cannot_stop',
   ];
   it('has a sentence for every RefusalReason', () => {
     for (const r of ALL) expect(REFUSAL_TEXT[r], r).toMatch(/\w+ \w+/);
     expect(Object.keys(REFUSAL_TEXT).sort()).toEqual([...ALL].sort());
+  });
+  it('says a hedged reply sounded unsure', () => {
+    expect(REFUSAL_TEXT.reply_is_hedged).toBe('The reply sounded unsure.');
   });
 });
 

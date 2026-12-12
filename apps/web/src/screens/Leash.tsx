@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchSseStream } from '../lib/agent-client';
 import { addEntry, emptyLeash, leashSummary, reasonText, type Leash, type LeashEntry } from '../lib/leash';
+import { ScoreboardPanel } from './Scoreboard';
 import './leash.css';
 
 /**
@@ -62,6 +63,7 @@ export default function LeashPage({ token }: { token: string }) {
         ))}
         {leash.entries.length === 0 && <li className="leash-empty">{gone ? 'This link is not valid any more.' : 'Nothing yet. Actions appear here as they happen.'}</li>}
       </ol>
+      <ScoreboardPanel />
     </main>
   );
 }

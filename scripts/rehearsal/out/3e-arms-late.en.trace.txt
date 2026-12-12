@@ -1,0 +1,47 @@
+   0.00 session.started 
+   1.93 CALL  Hello
+   2.33 CALL  . My
+   2.73 CALL  father
+   3.44 VOICE Tap his
+   3.60 CALL  collapsed
+   3.60 VOICE shoulders
+   4.23 CALL  .He is
+   4.23 VOICE and
+   4.46 CALL  not
+   5.03 CALL  responding
+   5.22 CALL  and he
+   5.50 CALL  is
+   5.68 CALL  not
+   5.87 VOICE shout
+   6.13 CALL  breathing
+   6.20 DECIDE clear_no 0.46
+   6.43 VOICE his name.
+   9.22 VOICE Are you getting any response?
+  23.64 VOICE Look at his chest.
+  24.83 VOICE Are they breathing normally?
+  29.62 VOICE If you’re not sure, say “not sure.” Gasping is not normal breathing
+  30.02 VOICE .
+  56.53 CALL  My
+  56.93 CALL  arms
+  57.39 CALL  hurt
+  57.53 CALL  , I
+  57.97 CALL  can't
+  58.12 CALL  do
+  58.54 CALL  this
+  58.96 session.delegation.created 
+  59.24 VOICE I know
+  59.69 TOOL  start_compressions {}
+  59.70 VOICE .
+  60.32 VOICE Just tell
+  60.52 VOICE me,
+  60.55 TOOL  report_breathing {"answer":"not_normal"}
+  61.44 VOICE what do you see right
+  61.61 VOICE now?
+  61.76 TOOL  record {"fact":"Caller said their father collapsed, is not responding and is not breathing. Caller now says, “My arms hurt, I can't do this.”"}
+  63.05 BRAIN Keep pushing.
+  65.03 VOICE Keep pushing.
+  67.27 VOICE You're doing well.
+  68.26 VOICE Keep going.
+  84.76 VOICE Push
+  84.77 VOICE hard
+  85.11 session.closed {"t":1797098861392,"event_id":"event_EuLnR95YQq6DWzFpdV1ug","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLm3p3oMWuD3UxwzefeCmpD

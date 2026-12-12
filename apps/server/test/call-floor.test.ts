@@ -134,7 +134,8 @@ describe('a call as the incident transport', () => {
     expect(tr.said.map((x) => x.line)).toContain('START');
   });
 
-  it('a confirming question counts as played only when the transport says it was heard to the end', async () => {
+  it('on a call a confirming question is never counted as played, even when its audio was heard to the end', async () => {
+    // main's rule: the question counts only on the browser's clip-ended report. A call has no clip and no browser, and Live speech never counts.
     const { sock, tr } = await callToCpr();
     await callerSays(sock, 'he is breathing now', 'dB');
     await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
@@ -143,12 +144,20 @@ describe('a call as the incident transport', () => {
     expect(ask).toHaveLength(1);
     tr.resolveSay!();
     await flush();
-    expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+    // a browser report cannot stand in for it while the call holds the floor
+    s.onPlayed(s.agentState.confirmation!.id);
+    s.onClipEnded('CONFIRM_BREATHING');
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
+    await callerSays(sock, 'yes he is breathing normally', 'dC');
+    await toolOn(sock, 'stop_cpr', 'dC', { kind: 'breathing' });
+    expect(outputsOf(sock).at(-1)).toMatchObject({ ok: false });
+    expect(s.agentState.coach.beatOn).toBe(true);
   });
 
   const asks = (sock: ReturnType<typeof liveSocket>) => sock.sent.filter((m) => m.type === 'session.instructions.append' && String(m.content).includes(line('en', 'CONFIRM_BREATHING')));
 
-  it('a question that was not heard is asked once more; if that one is heard it counts as played', async () => {
+  it('a question that was not heard is asked once more; even when that one is heard it does not count as played', async () => {
     const { sock, tr } = await callToCpr();
     await callerSays(sock, 'he is breathing now', 'dB');
     await toolOn(sock, 'ask_stop_confirmation', 'dB', { kind: 'breathing' });
@@ -161,7 +170,7 @@ describe('a call as the incident transport', () => {
     expect(tr.said.filter((x) => x.line === 'CONFIRM_BREATHING')).toHaveLength(2);
     tr.resolveSay!();
     await flush();
-    expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+    expect(s.agentState.confirmation?.playedAt).toBeNull();
   });
 
   it('asked only once more: a second miss leaves it unplayed, and a stop on it is refused', async () => {

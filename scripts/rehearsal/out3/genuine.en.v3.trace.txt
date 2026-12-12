@@ -1,0 +1,60 @@
+   0.00 session.started 
+   1.62 CALL  Hello
+   2.23 CALL  ? My
+   2.61 CALL  father
+   3.22 CALL  collapsed
+   4.06 CALL  . He has
+   4.21 CALL  not
+   4.97 CALL  responding and
+   5.05 CALL  he has
+   5.26 CALL  not
+   5.77 CALL  breathing
+   5.91 DECIDE clear_no 0.97
+   5.98 VOICE Tap
+   6.05 session.delegation.created 
+   6.60 VOICE his shoulders
+   6.68 TOOL  start_compressions {}
+   6.95 VOICE and
+   7.36 VOICE shout
+   7.77 VOICE his name
+   7.78 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   7.93 VOICE .
+   8.83 BRAIN Keep pushing hard and fast in the centre of his chest.
+  10.14 VOICE Are they responding?
+  14.14 VOICE Keep pushing hard and fast in the center of his chest.
+  17.46 CALL  He
+  17.63 CALL  is
+  18.26 CALL  breathing
+  18.35 DECIDE clear_yes 0.82
+  18.63 CALL  now
+  18.73 DECIDE clear_yes 0.45
+  19.34 VOICE I hear
+  19.39 session.delegation.created 
+  19.73 VOICE you.
+  20.14 VOICE Stay
+  20.54 VOICE with
+  20.54 TOOL  record {"fact":"Caller says his father is breathing now; normal breathing has not been confirmed."}
+  21.34 VOICE him and stay
+  21.52 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  21.73 VOICE calm.
+  22.41 BRAIN Keep pushing.
+  24.34 VOICE Tell me what you see right now.
+  26.87 VOICE Keep pushing, stay
+  38.94 VOICE Understood.
+  40.29 VOICE I'm here when you are.
+  40.68 CALL  Yes
+  41.01 CALL  , he is
+  41.42 CALL  breathing
+  41.68 DECIDE clear_yes 0.83
+  42.05 CALL  normally
+  42.28 DECIDE clear_yes 0.99
+  42.52 VOICE Okay,
+  42.61 session.delegation.created 
+  42.95 VOICE that's
+  43.37 TOOL  stop_cpr {"kind":"breathing"}
+  43.57 VOICE good
+  43.94 VOICE to hear.
+  44.45 TOOL  record {"fact":"Caller confirmed that his father is breathing normally."}
+  45.53 BRAIN Stay with him and tell me immediately if his breathing changes.
+  48.94 VOICE Stay with him and tell me immediately if his breathing changes.
+  59.98 session.closed {"t":1797102787372,"event_id":"event_EuMole6MIHkDsGdIxgUOz","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u0_EuMnmp3oMByEtfrrzth99OJegW

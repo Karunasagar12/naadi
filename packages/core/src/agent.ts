@@ -22,10 +22,26 @@ import { NEWS_LINES } from './network.js';
  * other event (buttons, timers, network, news) goes through `applyCoachEvent`, which keeps the
  * confirmation and episode bookkeeping in step with the machine. Bypassing it can leave an old
  * confirmation open across a new confirm episode.
+ *
+ * Version bumps (what makes an in-flight tool call stale): `noteCallerSpoke`, an accepted tool, and a machine
+ * change from origin 'user' or 'network'. NOT a timer tick (encourage, step changes): that is not new information from
+ * the caller. A timer that enters or leaves a CONFIRM_* phase still bumps, because it also ends the open confirmation.
  */
 
 export const CONFIRM_TTL_MS = 12000;
-export const STOP_MIN_CONFIDENCE = 0.85;
+/**
+ * The lowest Decisions confidence a stop will be accepted at. 0.75 is the coordinator's decision (12 Dec 2026), informed by
+ * the hard-call scoreboard sweep; the data does not single it out. Once hedged replies are refused (see `isHedged`) the
+ * sweep shows zero wrong stops at every bar from 0.50 to 0.90 on both the tune and the held-out split; what it does show
+ * is that missed stops fall as the bar falls (28 of 139 genuine confirmations refused at 0.75, 43 at 0.85, 22 at 0.50).
+ * The data and the scripts that reproduce it live in scripts/scoreboard/ (answers in out/decisions.json, results in
+ * apps/web/public/coach2/scoreboard.json under "sweep").
+ *
+ * Caveat: the confidence bar and the hedge rule were chosen after looking at this test, including one held-out reply
+ * (hr-302, "I think the ambulance is here", the one wrong stop that appeared at a lower bar), so the locked agent column
+ * is not an independent test. The keyword and AI-alone columns were not tuned.
+ */
+export const STOP_MIN_CONFIDENCE = 0.75;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
 export const MAX_STOP_REFUSALS = 4;
 
@@ -69,8 +85,10 @@ export type RefusalReason =
   | 'unknown_tool' | 'bad_arguments' | 'stale' | 'wrong_phase'
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
-  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it'
-  | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed';
+  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_is_hedged' | 'reply_does_not_say_it'
+  | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed'
+  /** The keyword fallback tried to confirm a stop: it never may (only `stop_cpr` with full evidence, or a button). */
+  | 'fallback_cannot_stop';
 
 export interface ToolOutcome {
   accepted: boolean;
@@ -378,13 +396,13 @@ export function applyCoachEvent(s: AgentState, rawEvent: CoachEvent, origin: Eve
     if (!clockOk(s.lastNow, raw)) return refused('bad_arguments', rawAt, e.type);
     stamp = raw;
   }
-  return runMachineEvent(s, e, stamp);
+  return runMachineEvent(s, e, stamp, undefined, origin);
 }
 
 const EVENT_TYPES: string[] = ['START', 'INTENT', 'NEWS', 'LANG', 'TIMER', 'READY', 'RESUME', 'RESET'];
 
 /** Runs one machine event and keeps version, episode, confirmation, counters and the clock in step. */
-function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string): { state: AgentState; effects: Effect[] } {
+function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string, origin?: EventOrigin): { state: AgentState; effects: Effect[] } {
   const r = step(s.coach, e);
   const before = s.coach.phase;
   const after = r.state.phase;
@@ -397,8 +415,10 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
     state: {
       ...s,
       coach: r.state,
-      // An event the machine ignored must not make an in-flight tool call stale.
-      version: changed ? s.version + 1 : s.version,
+      // An event the machine ignored must not make an in-flight tool call stale. Neither must a timer tick that leaves the
+      // phase unchanged (encourage, a step switch inside CPR): it is not new information from the caller. A timer that
+      // CHANGES the phase bumps (a call generated for the earlier situation is stale), and so does one that crosses a CONFIRM phase.
+      version: changed && !(origin === 'timer' && before === after) ? s.version + 1 : s.version,
       lastNow: advance(s.lastNow, stamp),
       episode: entersConfirm(before, after) ? s.episode + 1 : s.episode,
       stopRefusalsThisCpr: enteredCpr(before, after) ? 0 : s.stopRefusalsThisCpr,
@@ -433,7 +453,29 @@ export function applyFallbackIntent(s: AgentState, intent: Intent, now: number):
     };
     return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] };
   }
+  // The one choke point: the keyword fallback never stops compressions. In a CONFIRM phase the intent that would confirm
+  // the stop (breathing yes / the crew is here) is refused and ledgered; the machine is not asked. Stops come only from
+  // `stop_cpr` with full evidence, or a real button.
+  const ph = s.coach.phase;
+  if ((ph === 'CONFIRM_BREATHING' && intent === 'BREATHING') || (ph === 'CONFIRM_AMBULANCE' && intent === 'AMBULANCE')) {
+    const entry: LedgerEntry = { at: now, version: s.version, tool: 'fallback_intent', accepted: false, reason: 'fallback_cannot_stop', phaseBefore: ph, phaseAfter: ph };
+    return { state: { ...s, lastNow: advance(s.lastNow, now), ledger: [...s.ledger, entry] }, effects: [] };
+  }
   return runMachineEvent(s, { type: 'INTENT', intent, source: 'voice', now }, now, 'fallback_intent');
+}
+
+/**
+ * A confirming question the machine raised itself (a button, the network's ambulance report, an earlier keyword fallback)
+ * is recorded as the gate's confirmation, with no effects and no version bump, so the reply can be evaluated through
+ * `stop_cpr`. A no-op outside a CONFIRM phase or when a confirmation is already open. Call it when the question is sent.
+ */
+export function adoptConfirmation(s: AgentState, now: number): AgentState {
+  if (!isState(s) || !isConfirm(s.coach.phase) || s.confirmation !== null) return s;
+  const kind: StopKind = s.coach.phase === 'CONFIRM_BREATHING' ? 'breathing' : 'crew';
+  const confirmation: Confirmation = {
+    id: s.nextConfirmationId, kind, askedAt: Number.isFinite(now) ? now : s.lastNow, playedAt: null, episode: s.episode, refusals: 0, refusedAtSeq: null,
+  };
+  return { ...s, confirmation, nextConfirmationId: s.nextConfirmationId + 1 };
 }
 
 const intentEv = (intent: Intent, now: number): CoachEvent => ({ type: 'INTENT', intent, source: 'voice', now });
@@ -615,7 +657,54 @@ function namesTheThing(text: string, kind: StopKind): boolean {
 }
 
 /** Refusals about what the reply said count towards the one retry; procedural ones do not. */
-const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_does_not_say_it'];
+const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it'];
+
+/**
+ * Doubt markers. A reply containing one is never evidence for a stop, whatever the confidence: "I think the ambulance is
+ * here" is a guess, and a guess must not stop compressions. English, then Hindi in Latin letters, then Devanagari.
+ * Matched as whole words or phrases on the normalised text (see `hedgeForm`: case, width, dashes, underscores, punctuation,
+ * zero-width characters and runs of whitespace are all smoothed out): "maybelline" and "hogaya" are not hedges, "hogi" and
+ * "hoga" are only as whole words.
+ */
+const HEDGE_MARKERS: readonly string[] = [
+  'i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully',
+  'should be', 'must be', 'could be', 'i believe', 'i suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of',
+  'shayad', 'lagta hai', 'lag raha hai', 'lagti hai', 'lag rahi hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
+  'शायद', 'लगता है', 'लग रहा है', 'लगती है', 'लग रही है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+];
+/**
+ * The form a reply is checked in: the same clean-up the intent matcher does, and more, so a hedge cannot be dressed up
+ * while the matcher still reads the arrival. NFKC (full-width letters become plain), lower-case, the Devanagari nukta and
+ * candrabindu folded to their base forms, every format character (Unicode category Cf: zero-width space, joiner,
+ * non-joiner, word joiner, soft hyphen, byte-order mark) replaced by `formatAs`, and everything that is not a letter, a
+ * combining mark or a digit (hyphens, dashes, underscores, punctuation, any run of whitespace) turned into one space.
+ */
+function hedgeForm(text: string, formatAs: ' ' | ''): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\u0307/g, '') // the dot a capital dotted I leaves behind when lower-cased
+    .replace(/\p{Cf}/gu, formatAs)
+    .replace(/\u093C/g, '') // nukta
+    .replace(/\u0901/g, '\u0902') // candrabindu -> anusvara
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+const HEDGE_FORMS: readonly string[] = HEDGE_MARKERS.map((m) => ` ${hedgeForm(m, ' ')} `);
+
+/**
+ * True when the reply contains a doubt marker (see HEDGE_MARKERS), on whole words. A format character might be meant as
+ * a space ("I<zero-width space>think") or as nothing (a zero-width joiner inside a Hindi word), so both readings are
+ * checked. Never throws.
+ */
+export function isHedged(text: string): boolean {
+  if (typeof text !== 'string') return false;
+  return (['', ' '] as const).some((formatAs) => {
+    const padded = ` ${hedgeForm(text, formatAs)} `;
+    return HEDGE_FORMS.some((m) => padded.includes(m));
+  });
+}
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
   const conf = s.confirmation;
@@ -642,6 +731,9 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   if (reply.at < conf.playedAt) return fail('reply_before_question');
   if (reply.verdict !== 'clear_yes') return fail('verdict_not_clear_yes');
   if (reply.confidence < STOP_MIN_CONFIDENCE) return fail('low_confidence');
+
+  // A guess is not a confirmation, however sure the check is of the words.
+  if (isHedged(reply.text)) return fail('reply_is_hedged');
 
   const matched = matchIntent(reply.text, s.coach.lang)?.intent;
   // The machine only accepts BREATHING for the breathing question and AMBULANCE for the crew

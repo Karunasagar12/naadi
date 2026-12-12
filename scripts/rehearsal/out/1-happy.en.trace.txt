@@ -1,0 +1,30 @@
+   0.00 session.started 
+   1.79 CALL  Hello
+   2.39 CALL  ? My
+   2.78 CALL  father
+   3.49 CALL  collapsed
+   3.49 VOICE Tap his
+   3.68 CALL  .
+   3.68 VOICE shoulders
+   4.27 CALL  He is
+   4.47 CALL  not
+   5.46 CALL  responding and he is not
+   5.46 VOICE 
+   5.89 CALL  breathing
+   6.32 VOICE and shout his
+   6.40 DECIDE clear_no 0.6
+   6.47 VOICE name.
+   8.47 VOICE Is he responding?
+  11.49 VOICE Tap his
+  12.91 VOICE shoulders and shout his name.
+  14.70 VOICE Is he responding?
+  22.51 VOICE Look at
+  22.89 VOICE his chest.
+  24.35 VOICE Is he breathing normally?
+  26.48 VOICE Gasping is not normal breathing.
+  33.51 VOICE Look at
+  33.89 VOICE his chest.
+  35.74 VOICE Is he breathing normally?
+  37.90 VOICE If you're not sure, say not sure.
+  40.28 VOICE Gasping is not normal breathing.
+  45.03 session.closed {"t":1797097209818,"event_id":"event_EuLMnaEbiS12Ue0Vs2cSZ","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLM4p3oNKM4u5QlWcxb1e5p

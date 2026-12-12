@@ -36,6 +36,8 @@ export interface Config {
   agentMaxPerIncident: number;
   /** Hard length of one live coach session, in minutes (AGENT_SESSION_MAX_MINUTES). */
   agentMaxMinutes: number;
+  /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). */
+  agentTimeoutMs: number;
   /** The phone line. Names only in the repo; values come from the environment and never reach a response or a log. */
   vobizAuthId: string | null;
   vobizAuthToken: string | null;
@@ -104,6 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     agentMaxSessions: perMin(env.AGENT_MAX_SESSIONS, 20),
     agentMaxPerIncident: perMin(env.AGENT_MAX_SESSIONS_PER_INCIDENT, 3),
     agentMaxMinutes: perMin(env.AGENT_SESSION_MAX_MINUTES, 30),
+    agentTimeoutMs: perMin(env.AGENT_TIMEOUT_MS, 5000),
     vobizAuthId: blank(env.VOBIZ_AUTH_ID),
     vobizAuthToken: blank(env.VOBIZ_AUTH_TOKEN),
     twilioAccountSid: blank(env.TWILIO_ACCOUNT_SID),

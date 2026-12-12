@@ -1,0 +1,24 @@
+   0.00 session.started 
+   1.92 CALL  My
+   2.33 CALL  father
+   2.92 CALL  collapsed
+   4.12 CALL  . He is not
+   4.77 CALL  responding and he is
+   4.97 CALL  not
+   5.39 CALL  breathing
+   5.49 DECIDE clear_no 0.97
+   5.88 VOICE I'm here
+   5.93 session.delegation.created 
+   6.72 VOICE —you're not
+   6.88 VOICE alone
+   7.18 TOOL  start_compressions {}
+   7.30 VOICE .
+   8.07 VOICE Start
+   8.46 VOICE compressions
+   8.47 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.47 VOICE now: put
+   9.76 BRAIN Push hard and fast in the centre of his chest now.
+  12.67 VOICE both hands in the center of his chest and push hard and fast.
+  25.75 VOICE You're doing well.
+  26.45 VOICE Keep going.
+  29.80 session.closed {"t":1797099644604,"event_id":"event_EuM04EikN8wZypg0yCKnh","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u2_EuLzap3oMhfPGMfZKP40sL31hV

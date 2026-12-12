@@ -1,0 +1,41 @@
+   0.00 session.started 
+   1.97 CALL  Hello
+   2.63 CALL  , my
+   2.77 CALL  father
+   3.52 VOICE Tap his
+   3.70 CALL  collapsed.
+   3.70 VOICE shoulders
+   4.53 CALL  He is
+   4.76 CALL  not
+   4.85 VOICE 
+   5.49 CALL  responding and he is
+   5.71 CALL  not
+   6.08 VOICE and shout
+   6.29 CALL  breathing.
+   6.38 DECIDE clear_no 0.43
+   6.73 VOICE his name.
+   8.09 VOICE Are they responding?
+  20.19 CALL  He is
+  20.78 CALL  breathing
+  21.18 CALL  normally
+  21.25 DECIDE clear_yes 0.99
+  22.49 VOICE Look at
+  22.52 session.delegation.created 
+  22.90 VOICE his chest.
+  23.73 TOOL  record {"fact":"Caller said his father collapsed, was not responding and was not breathing, then reported that he is breathing normally."}
+  23.97 CALL  No
+  24.11 VOICE Are
+  24.28 DECIDE clear_no 0.6
+  24.30 CALL  , wait
+  24.30 VOICE they
+  24.70 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  25.03 CALL  . He is
+  25.60 CALL  not
+  25.71 DECIDE clear_no 0.37
+  26.26 BRAIN Keep pushing.
+  27.12 VOICE Keep pushing.
+  29.75 VOICE If you’re not sure, say not sure.
+  31.71 VOICE Gasping is not normal breathing.
+  50.84 VOICE You’re doing well.
+  51.44 VOICE Keep going.
+  60.01 session.closed {"t":1797097635646,"event_id":"event_EuLTfFheNzZHJrJFRIPU5","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLShp3oN19fyQtNO71VNfBX

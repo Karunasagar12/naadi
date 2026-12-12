@@ -1,69 +1,110 @@
-/**
- * Tap to resume sound. Browsers refuse to play after a screen lock or a call banner; a rejected
- * `play()` shows a prompt, and a tap retries from inside the gesture. Covers the Live voice element
- * and the fixed-line clips alike.
- */
-export interface Playable {
-  play(): Promise<unknown>;
-}
+import type { AudioEngine } from './audio';
 
-/** The count's AudioContext: 'suspended' or 'interrupted' after a screen lock or call banner. */
-export interface Resumable {
-  state: string;
-  resume(): Promise<unknown>;
-}
+/**
+ * Brings sound back after the phone was locked or the app was backgrounded.
+ * Browsers (iOS above all) suspend the audio context then, and may refuse to resume it
+ * without a tap. This only resumes the context: the beat is scheduled from that context's
+ * own clock, which stands still while suspended, so beats carry on rather than restart,
+ * and elapsed CPR time (wall clock) is untouched. It never starts or stops the beat.
+ */
+/** How long to wait for `resume()` before deciding sound is off: iOS may never settle it. */
+const RESUME_WAIT_MS = 1000;
+
+/** `overlay`: full screen, after coming back. `banner`: small chip, after a tap that did not bring sound back. */
+export type ResumeMode = 'none' | 'overlay' | 'banner';
 
 export class AudioResume {
-  blocked = false;
-  private contexts = new Set<Resumable>();
-  private listeners = new Set<(blocked: boolean) => void>();
+  private listeners = new Set<() => void>();
+  private _mode: ResumeMode = 'none';
+  private active = false;
+  /** Bumped by stop(): an attempt started before it must not act on a restarted instance. */
+  private gen = 0;
+  private timer: number | undefined;
+  private trying = 0;
 
-  subscribe(fn: (blocked: boolean) => void): () => void {
+  constructor(private readonly audio: Pick<AudioEngine, 'ctx' | 'unlock' | 'running'>) {}
+
+  get mode() {
+    return this._mode;
+  }
+
+  subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  };
+
+  start() {
+    if (this.active) return;
+    this.active = true;
+    document.addEventListener('visibilitychange', this.onVisible);
+    window.addEventListener('pageshow', this.check);
+    this.audio.ctx.addEventListener?.('statechange', this.onState);
   }
 
-  private set(b: boolean) {
-    if (this.blocked === b) return;
-    this.blocked = b;
-    this.listeners.forEach((l) => l(b));
+  stop() {
+    this.active = false;
+    this.gen++;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.trying = 0;
+    document.removeEventListener('visibilitychange', this.onVisible);
+    window.removeEventListener('pageshow', this.check);
+    this.audio.ctx.removeEventListener?.('statechange', this.onState);
   }
 
-  /** Also cover an AudioContext: the same prompt and tap resume it. */
-  watch(c: Resumable) {
-    this.contexts.add(c);
+  /**
+   * A tap (a user gesture, so the browser may allow sound). It always closes the full-screen
+   * overlay; if sound is still off, a small banner with a retry stays so controls are never covered.
+   */
+  async tap() {
+    this.set('banner');
+    await this.tryResume(true);
   }
 
-  /** Ask every watched context that is not running to resume. Never plays the element. */
-  async resumeContexts(): Promise<void> {
-    await Promise.all(
-      [...this.contexts].filter((c) => c.state !== 'running').map((c) => c.resume().catch(() => undefined)),
-    );
-  }
+  private onVisible = () => {
+    if (document.visibilityState === 'visible') void this.tryResume(false);
+  };
 
-  private contextsRunning(): boolean {
-    return [...this.contexts].every((c) => c.state === 'running');
-  }
+  private check = () => {
+    void this.tryResume(false);
+  };
 
-  markBlocked() {
-    this.set(true);
-  }
+  /**
+   * The context changed state by itself. Running again: clear the prompt. Moved off running while the
+   * page stays visible (a call banner, Siri): no visibility event fires, so try to resume here and
+   * prompt if that is refused. Changes caused by our own attempt are ignored.
+   */
+  private onState = () => {
+    if (this.audio.running) this.set('none');
+    else if (this.audio.ctx.state !== 'closed' && this.trying === 0) void this.tryResume(false);
+  };
 
-  async attempt(el: Playable): Promise<void> {
+  private async tryResume(fromTap: boolean) {
+    const gen = this.gen;
+    this.trying++;
     try {
-      await el.play();
-    } catch {
-      this.set(true);
+      await Promise.race([
+        this.audio.unlock(),
+        new Promise<void>((r) => {
+          this.timer = window.setTimeout(r, RESUME_WAIT_MS);
+        }),
+      ]);
+    } catch (e) {
+      console.warn('Naadi: could not resume sound:', e instanceof Error ? e.message : e);
+    } finally {
+      if (gen === this.gen) {
+        clearTimeout(this.timer);
+        this.trying--;
+      }
     }
+    if (gen !== this.gen || !this.active) return;
+    if (this.audio.running) this.set('none');
+    else this.set(fromTap || this._mode === 'banner' ? 'banner' : 'overlay');
   }
 
-  async tap(el: Playable): Promise<void> {
-    try {
-      await this.resumeContexts();
-      await el.play();
-      this.set(!this.contextsRunning());
-    } catch {
-      this.set(true);
-    }
+  private set(m: ResumeMode) {
+    if (m === this._mode) return;
+    this._mode = m;
+    for (const l of this.listeners) l();
   }
 }

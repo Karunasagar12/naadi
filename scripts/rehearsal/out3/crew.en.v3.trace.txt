@@ -1,0 +1,48 @@
+   0.00 session.started 
+   2.51 CALL  Hello? My
+   3.01 CALL  father
+   3.41 VOICE I'm Naadi.
+   3.59 CALL  collapsed
+   3.60 VOICE 
+   4.41 CALL  . He is
+   4.59 CALL  not
+   5.45 CALL  responding and
+   5.46 CALL  he has
+   5.53 CALL  not
+   6.05 CALL  breathing
+   6.17 DECIDE clear_no 0.82
+   6.24 VOICE Okay
+   6.29 session.delegation.created 
+   6.44 VOICE .
+   7.44 VOICE We're starting
+   7.51 TOOL  start_compressions {}
+   8.64 VOICE compressions now.
+   8.67 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.43 VOICE Put both hands
+   9.82 BRAIN Get someone to call 108 now. Push hard and fast in the centre of his chest and keep pushing.
+  13.83 VOICE on the centre of his chest and push hard and fast with the count.
+  14.45 VOICE Get someone
+  16.63 VOICE to call one o eight now.
+  17.91 CALL  The
+  18.02 DECIDE clear_no 0.33
+  18.30 CALL  ambulance
+  18.72 CALL  crew is
+  19.14 CALL  here
+  19.32 DECIDE clear_yes 1
+  19.63 VOICE Mm-h
+  19.67 session.delegation.created 
+  19.82 VOICE mm.
+  20.49 TOOL  ask_stop_confirmation {"kind":"crew"}
+  21.38 TOOL  record {"fact":"Caller reports that the ambulance crew is here."}
+  22.36 BRAIN Keep pushing.
+  22.81 VOICE Keep
+  23.84 VOICE pushing.
+  34.82 VOICE Okay.
+  37.31 CALL  Yes, the
+  37.95 CALL  ambulance is
+  38.08 DECIDE clear_yes 0.34
+  38.45 CALL  here
+  38.56 DECIDE clear_yes 0.97
+  38.64 VOICE Okay.
+  41.63 VOICE Let the crew take over; you're not alone now.
+  59.85 session.closed {"t":1797102849102,"event_id":"event_EuMplg2CZAK2M1gYGBF1h","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuMomp3oMzUeuSZOmfBLITN4

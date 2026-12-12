@@ -25,6 +25,8 @@ export interface Utterance {
 interface Open {
   text: string;
   firstArrival: number;
+  /** The provider's own speech-start time, mapped to the server clock, when it gave one. */
+  speechAt?: number;
   lastArrival: number;
   lastEventId?: string;
 }
@@ -41,17 +43,17 @@ export class Utterances {
   private close(): Utterance {
     const o = this.open!;
     this.open = null;
-    const u: Utterance = { text: o.text.trim(), at: o.firstArrival - this.lagMs, endedAt: o.lastArrival - this.lagMs };
+    const u: Utterance = { text: o.text.trim(), at: o.speechAt ?? o.firstArrival - this.lagMs, endedAt: o.lastArrival - this.lagMs };
     if (o.lastEventId !== undefined) u.lastEventId = o.lastEventId;
     return u;
   }
 
   /** Feed one input transcript delta as it arrives; returns a finished utterance when a gap closed the previous one. */
-  push(delta: string, arrivedAt: number, eventId?: string): Utterance | null {
+  push(delta: string, arrivedAt: number, eventId?: string, speechAt?: number): Utterance | null {
     if (typeof delta !== 'string' || delta.trim() === '' || !Number.isFinite(arrivedAt)) return null;
     let finished: Utterance | null = null;
     if (this.open && arrivedAt - this.open.lastArrival >= this.gapMs) finished = this.close();
-    if (!this.open) this.open = { text: '', firstArrival: arrivedAt, lastArrival: arrivedAt };
+    if (!this.open) this.open = { text: '', firstArrival: arrivedAt, lastArrival: arrivedAt, ...(speechAt !== undefined && Number.isFinite(speechAt) ? { speechAt } : {}) };
     this.open.text = (this.open.text + delta).slice(0, this.maxChars);
     this.open.lastArrival = arrivedAt;
     if (eventId !== undefined) this.open.lastEventId = eventId;

@@ -6,7 +6,7 @@ import { cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
-import { AudioResume } from '../../lib/audio-resume';
+import { AudioResume } from '../../lib/coach2-audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';

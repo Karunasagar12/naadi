@@ -83,15 +83,45 @@ export function replyQuestion(): object {
   };
 }
 
+/** The Decisions question that says what the caller's words describe. The server starts compressions from it. */
+export function situationQuestion(): object {
+  return {
+    type: 'choice',
+    name: 'situation',
+    instructions:
+      'The caller is phoning an emergency CPR coach. Decide what the caller has just said about the situation. ' +
+      'collapse_not_breathing: someone has collapsed or is unresponsive AND is not breathing, or is gasping, snoring or struggling to breathe, or the caller is unsure whether they are breathing. ' +
+      'collapse_unclear: someone collapsed or is unwell but it is not clear if they respond or breathe. ' +
+      'responsive_or_breathing: the person is awake, answering, or clearly breathing normally. ' +
+      'not_an_emergency: the caller is not describing a person who needs CPR (wrong number, a different topic, a question about something else). ' +
+      'unclear: too little said to tell.',
+    choices: [
+      { value: 'collapse_not_breathing', description: 'A person has collapsed or is unresponsive and is not breathing, or is gasping or not breathing normally, or the caller cannot tell' },
+      { value: 'collapse_unclear', description: 'A person collapsed or is unwell, but it is not clear whether they respond or breathe' },
+      { value: 'responsive_or_breathing', description: 'The person is awake and answering, or is clearly breathing normally' },
+      { value: 'not_an_emergency', description: 'Nothing about a person needing CPR: a wrong number or another topic' },
+      { value: 'unclear', description: 'Too little said to tell' },
+    ],
+  };
+}
+
 const langName = (lang: Lang): string => LANG_META[lang].name;
+
+/** Speech rules shared by the voice and the backend (rehearsal 1 found the voice counting, promising help and asking the stop questions itself). */
+export const SPEECH_RULES: readonly string[] = [
+  'Never count aloud: the app counts. Never say numbers as a count.',
+  'Never say that help is on the way, that an ambulance is coming or has been sent, or that the person will be fine or okay.',
+  'Never ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
+  'While compressions run, say one short sentence at a time.',
+];
 
 function liveInstructions(lang: Lang): string {
   return [
     `You are Naadi, a calm emergency CPR coach speaking to a frightened family member. Speak ${langName(lang)}. Use at most two short sentences per reply.`,
     'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over.',
     'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
-    'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
-    'Do not promise that help is on the way. Do not diagnose.',
+    ...SPEECH_RULES,
+    'Do not diagnose.',
   ].join(' ');
 }
 
@@ -101,6 +131,8 @@ function backendInstructions(lang: Lang): string {
     'Rules:',
     ...RULE_SHEET.map((r) => `- ${r}`),
     'Start compressions as soon as the person is unresponsive and not breathing normally, even from the first sentence. Record what the caller says with record. If a tool is refused, do not argue: keep the caller pushing.',
+    'Speech rules:',
+    ...SPEECH_RULES.map((r) => `- ${r}`),
     'When the caller says the person is breathing normally, or that the ambulance crew is here, call ask_stop_confirmation with the matching kind. Call stop_cpr only after that question was asked and the caller clearly answered it.',
   ].join('\n');
 }
@@ -124,7 +156,7 @@ export function buildSessionConfig(lang: Lang, model: string): object {
         type: 'decisions',
         event_type: 'session.input_transcript.delta',
         // No `model` here: Live supplies it (notes section 7).
-        decisions: { questions: [replyQuestion()] },
+        decisions: { questions: [replyQuestion(), situationQuestion()] },
       },
     ],
   };
@@ -139,6 +171,10 @@ export function readExactly(text: string): string {
 export function thinkingFor(lang: Lang, text: string): string {
   return `Tell the caller this, in ${langName(lang)}, in your own calm words and in at most two short sentences: ${text}`;
 }
+
+/** While a confirming question plays and its reply is awaited, the voice says nothing (rehearsal 1: it talked over both). */
+export const SILENT_INSTRUCTION = 'Stay completely silent now. Say nothing at all, not even a short word, until you are told you may speak again.';
+export const RELEASE_INSTRUCTION = 'You may speak again. Keep to one short sentence at a time.';
 
 export const STOP_NOW_INSTRUCTION = 'Stop speaking immediately and say nothing more until the caller speaks.';
 

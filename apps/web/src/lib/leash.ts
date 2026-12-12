@@ -53,10 +53,12 @@ export const REFUSAL_TEXT: Record<RefusalReason, string> = {
   reply_before_question: 'The reply came before the question.',
   verdict_not_clear_yes: 'The reply was not a clear yes.',
   low_confidence: 'The check was not confident enough.',
+  reply_is_hedged: 'The reply sounded unsure.',
   reply_does_not_say_it: 'The caller did not say the words that stop CPR.',
   confirmation_superseded: 'Another question replaced this one.',
   reply_superseded: 'A newer reply replaced this one.',
   origin_not_allowed: 'That source is not allowed to do this.',
+  fallback_cannot_stop: 'The keyword fallback is never allowed to stop compressions.',
 };
 
 /** Reasons the server adds that core's RefusalReason does not have. */

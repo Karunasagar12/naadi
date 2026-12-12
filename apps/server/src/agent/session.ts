@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  adoptConfirmation,
   applyCoachEvent,
   applyFallbackIntent,
   applyTool,
@@ -10,9 +11,12 @@ import {
   initialAgentState,
   initialState,
   line as lineText,
+  isHedged,
   matchIntent,
   noteCallerSpoke,
   notePlayed,
+  TIMINGS,
+  CONFIRM_TTL_MS,
   type AgentState,
   type CoachEvent,
   type Effect,
@@ -28,7 +32,8 @@ import {
 } from '@naadi/core';
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
-import { STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, thinkingFor } from './prompts.js';
+import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor } from './prompts.js';
+import { guardClaims } from './claims.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
@@ -44,7 +49,21 @@ import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
  * model puts in its own arguments is forwarded.
  */
 
-export const AGENT_TIMEOUT_MS = 2500;
+/** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). The reasoning model takes 2.5 to 4 s. */
+export const AGENT_TIMEOUT_MS = 5000;
+/** The confirm window waits (1.5 s at a time, up to 4 times) for a reply being said or evaluated. */
+const CONFIRM_HOLD_MS = 1500;
+const MAX_CONFIRM_HOLDS = 4;
+/** Words of the confirming question heard back as the caller: refused as a reply if its speech began less than this after the clip ended. */
+export const QUESTION_ECHO_GUARD_MS = 1000;
+/** Transcript deltas needed before the provider's own speech timestamps are trusted to be mapped to the server clock. */
+const CLOCK_SAMPLES = 3;
+const CLOCK_DISAGREE_MS = 1500;
+/** The Decisions "situation" answer must be at least this sure before the server acts on it. */
+export const SITUATION_MIN_CONFIDENCE = 0.8;
+/** A rough length for a confirming clip, for how long the voice is kept quiet around it. */
+export const CONFIRM_CLIP_ESTIMATE_MS = 4000;
+const PRE_CPR: readonly Phase[] = ['LISTEN', 'ASK_RESPONSIVE', 'ASK_BREATHING', 'CONSCIOUS', 'POSITION'];
 export const GUARD_MUTE_MS = 2500;
 /** Speech that began later than a coach line's end plus this is the caller, whatever its words. */
 export const ECHO_END_SLACK_MS = 300;
@@ -115,6 +134,10 @@ export interface AgentSessionDeps {
   brainModel?: string;
   /** Hard length of the Live session in ms. */
   maxMs?: number;
+  /** How long the agent has to answer an utterance before the keyword coach takes it (default AGENT_TIMEOUT_MS). */
+  agentTimeoutMs?: number;
+  /** Opt-in debug hook (AGENT_TRACE=1): every Live event, with the server clock. Off in production. */
+  trace?: (line: Record<string, unknown>) => void;
 }
 
 export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
@@ -126,7 +149,8 @@ export const FIXED_LINES: readonly LineId[] = [
 
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
-  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'floor', 'call', 'send_link', 'end_call',
+  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim', 'server_check',
+  'floor', 'call', 'send_link', 'end_call',
 ]);
 
 /**
@@ -169,10 +193,12 @@ const REASON_TEXT: Record<RefusalReason, string> = {
   reply_before_question: 'the reply came before the question ended',
   verdict_not_clear_yes: 'reply unclear',
   low_confidence: 'reply not certain enough',
+  reply_is_hedged: 'the reply sounded unsure',
   reply_does_not_say_it: 'the reply did not say it in words',
   confirmation_superseded: 'a newer question replaced it',
   reply_superseded: 'the caller spoke again',
   origin_not_allowed: 'not allowed from that source',
+  fallback_cannot_stop: 'the keyword fallback may never stop compressions',
 };
 
 const TOOL_LABEL: Record<string, string> = {
@@ -185,6 +211,8 @@ const TOOL_LABEL: Record<string, string> = {
   record: 'note',
   fallback_intent: 'keyword fallback',
   voice_guard: 'voice guard',
+  voice_claim: 'voice claim',
+  server_check: 'server check',
   floor: 'floor holder',
   call: 'phone call',
   send_link: 'text message',
@@ -219,6 +247,7 @@ const BUTTON_TEXT: Record<ButtonAction, string> = {
 };
 
 type Answer = { choice: string; confidence: number };
+type StopOutcome = { accepted: boolean; reason?: RefusalReason; pointToButtons?: boolean };
 
 export class AgentSession {
   readonly ledgerLog: LedgerView[] = [];
@@ -247,8 +276,29 @@ export class AgentSession {
 
   private utter = new Utterances();
   private flushH: unknown = null;
-  private lastUtt: { text: string; at: number; seq: number; versionAtNote: number; fromCaller: boolean; eventId?: string } | null = null;
+  private lastUtt: { text: string; at: number; seq: number; versionAtNote: number; fromCaller: boolean; echoOfQuestion?: boolean; eventId?: string } | null = null;
   private readonly answers = new Map<string, Answer>();
+  /** Decisions "situation" answers by the transcript delta they were given for. */
+  private readonly situations = new Map<string, Answer>();
+  /** Caller utterances whose stop has been evaluated (by the server or by the model's call): one evaluation each. */
+  private readonly stopEvals = new Map<number, Promise<StopOutcome | null>>();
+  /** The voice is being kept quiet around a confirming question until this time (server ms). */
+  private silenceUntil = 0;
+  private silenced = false;
+  /** Server stop evaluations in flight, and how many times the confirm window has been held open for one. */
+  private evaluating = 0;
+  /** Provider audio clock to server clock: the smallest (arrival - end_ms) seen is the offset plus the least lag. */
+  private clockOffset: number | null = null;
+  private clockSamples = 0;
+  private stopFailures = 0;
+  /** Confirmation ids the server adopted from a machine-raised question. */
+  private readonly adoptedIds = new Set<number>();
+  /** Server time the Live session was connected: the earliest an utterance can have started. */
+  private connectedAt = 0;
+  private confirmHolds = 0;
+  private silenceH: unknown = null;
+  /** Overrides the summary of the next ledger entries (the server's own checks). */
+  private summaryNote: string | undefined;
   /** The utterance the caller is in the middle of, or just finished: its sequence and start time. */
   private curUtt: { seq: number; at: number; versionAtNote: number } | null = null;
   /** The gate version each delegation was created at, and the caller sequence then. */
@@ -263,6 +313,7 @@ export class AgentSession {
   private readonly handled = new Map<string, string>();
   /** The pending "no answer in time" timer of each caller utterance, by its sequence. */
   private readonly respTimers = new Map<number, unknown>();
+  private readonly fallbackArgs = new Map<number, { text: string; echo: boolean }>();
 
   /** Coach speech heard recently. `end` is when it finished (null while it still plays). */
   private readonly coachRecent: Array<{ text: string; at: number; end: number | null }> = [];
@@ -270,7 +321,6 @@ export class AgentSession {
   private outPhase: Phase = 'IDLE';
   private outH: unknown = null;
   private guardUntil = 0;
-  private liveConfirm: { id: number; h: unknown } | null = null;
   private spokenUntil = 0;
 
   // ----- who holds the floor (phone line). A plain web session never sets any of this.
@@ -419,6 +469,9 @@ export class AgentSession {
       this.liveEnded = false;
       this.utter = new Utterances();
       this.respTimers.clear();
+      this.clockOffset = null;
+      this.clockSamples = 0;
+      this.connectedAt = this.d.now();
       this.expectedClose = false;
       const gen = ++this.gen;
       this.floorOf = 'web';
@@ -483,12 +536,11 @@ export class AgentSession {
     if (this.closed || this.liveEnded) return;
     this.liveEnded = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, ...this.respTimers.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, ...this.respTimers.values()]) {
       if (h != null) t.clear(h);
     }
     this.flushH = this.outH = this.limitH = this.idleH = null;
     this.respTimers.clear();
-    this.liveConfirm = null;
     this.outBuf = '';
     this.clearLinkTimer();
     this.releaseWaiters(false);
@@ -503,7 +555,7 @@ export class AgentSession {
     this.closed = true;
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -512,7 +564,6 @@ export class AgentSession {
     this.clearLinkTimer();
     this.clipQueue = [];
     this.clipPlaying = null;
-    this.liveConfirm = null;
     this.releaseWaiters(false);
     this.releasePending();
     this.endOpenAI();
@@ -645,8 +696,9 @@ export class AgentSession {
   }
 
   /**
-   * The call's transport says a fixed line was heard to the end, and was that line (or was not). A confirming question
-   * that was not heard stays unplayed, so a stop on it is refused; it is asked once more, after a cut-off mute has ended.
+   * A fixed line is read to the caller by the Live voice. A confirming question read this way is NEVER marked played
+   * (the phone path has no recorded clip and no browser clip-ended report), so the gate refuses every stop by voice on a
+   * call: only the web side, after the handover, can stop compressions.
    */
   private callSays(t: AgentTransport, id: LineId, lang: Lang, text: string, confirmationId?: number, retry = true): void {
     const gen = this.gen;
@@ -657,10 +709,12 @@ export class AgentSession {
       return;
     }
     p.then(
-      () => this.guarded(() => {
-        // A question is played only if this attachment is still the one speaking and the call was heard.
-        if (confirmationId !== undefined && !this.closed && this.gen === gen) this.notePlayedNow(confirmationId);
-      }),
+      () => {
+        // Deliberately nothing: on a call the confirming question is read by the Live voice, and Live speech never
+        // counts as the question played. Only the recorded clip ending in the browser does (onPlayed / onClipEnded,
+        // both refused while a call holds the floor), so a stop by voice on a call is refused by the gate and
+        // compressions carry on until the screen takes over and its buttons or recorded question apply.
+      },
       (why: unknown) => this.guarded(() => {
         const c = this.agent.confirmation;
         // A newer line cleared this one from the call: it is not asked again on top of that one.
@@ -790,10 +844,9 @@ export class AgentSession {
     if (this.pendingMuteH != null) this.d.timers.clear(this.pendingMuteH);
     this.pendingMuteH = null;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.liveConfirm?.h, ...this.respTimers.values()]) if (h != null) t.clear(h);
+    for (const h of [this.flushH, this.outH, ...this.respTimers.values()]) if (h != null) t.clear(h);
     this.flushH = this.outH = null;
     this.respTimers.clear();
-    this.liveConfirm = null;
     this.outBuf = '';
     this.utter = new Utterances();
     this.lastUtt = null;
@@ -909,6 +962,7 @@ export class AgentSession {
     if (this.liveEnded) return;
     try {
       const type = ev && typeof ev === 'object' ? ev.type : null;
+      if (this.d.trace && !(typeof type === 'string' && /audio\.(append|delta)$/.test(type))) this.d.trace({ t: this.d.now(), ...(ev && typeof ev === 'object' ? ev : { ev }) });
       if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
       else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
       else if (type === 'decision.event') this.onDecision(ev);
@@ -935,6 +989,12 @@ export class AgentSession {
     if (this.sbLost || this.closed) return;
     this.sbLost = true;
     this.sbUp = false;
+    // Nothing is listening any more: no pending keyword-fallback timer may fire on an old utterance.
+    for (const h of this.respTimers.values()) this.d.timers.clear(h);
+    this.respTimers.clear();
+    // ...and the utterance flush timer must not create a new one afterwards.
+    if (this.flushH != null) this.d.timers.clear(this.flushH);
+    this.flushH = null;
     this.emit({ event: 'mute', data: { ms: LOST_MUTE_MS } });
     this.setListening('agent_down');
     this.notifyTransport('lost');
@@ -963,25 +1023,56 @@ export class AgentSession {
     if (typeof ev.delta !== 'string' || ev.delta.trim() === '') return;
     const arrival = this.d.now();
     const wasOpen = this.utter.pending;
-    const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined);
+    // No trustworthy start (no timestamps at all, or not calibrated yet) is the earliest possible start, so that such an
+    // utterance fails "reply after the question" when in doubt, instead of being bound on "arrival minus 900 ms".
+    const speechAt = this.providerSpeechAt(ev, arrival) ?? this.connectedAt;
+    const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined, speechAt);
     if (finished) this.onUtteranceDone(finished);
     if (!this.utter.pending) return; // an empty delta
     this.armIdle();
     // A new utterance begins at its FIRST word, so a correction is visible to the gate at once
     // (evidence built from an earlier reply is then superseded) instead of after the silence.
-    if (!wasOpen || finished) this.onUtteranceStart(arrival - TRANSCRIPT_LAG_MS);
+    if (!wasOpen || finished) this.onUtteranceStart(speechAt);
     if (this.utter.full) {
       const cut = this.utter.flushNow();
       if (cut) this.onUtteranceDone(cut);
     }
     if (this.flushH != null) this.d.timers.clear(this.flushH);
-    this.flushH = this.utter.pending
-      ? this.setT(() => {
-          this.flushH = null;
-          const u = this.utter.flush(this.d.now());
-          if (u) this.onUtteranceDone(u);
-        }, 700)
-      : null;
+    this.flushH = null;
+    if (this.utter.pending) this.armFlush(700);
+  }
+
+  /**
+   * The provider's own speech-start time (`start_ms` on its audio clock) on the server clock, once there are enough deltas to
+   * know the clock offset: the smallest (arrival - end_ms) seen is the offset plus the least transcript lag. A delta that
+   * arrives seconds late is then still placed where it was spoken, not "arrival minus 900 ms". Undefined until calibrated.
+   */
+  private providerSpeechAt(ev: any, arrival: number): number | undefined {
+    if (typeof ev?.start_ms !== 'number' || typeof ev?.end_ms !== 'number' || !Number.isFinite(ev.start_ms) || !Number.isFinite(ev.end_ms)) return undefined;
+    const off = arrival - ev.end_ms;
+    if (this.clockOffset === null || off < this.clockOffset) this.clockOffset = off;
+    this.clockSamples++;
+    // Not calibrated yet: the start is unknown, so it is taken as the earliest possible (the session's own start). Such an
+    // utterance then fails "reply after the question" if in doubt, instead of passing on a guess.
+    if (this.clockSamples < CLOCK_SAMPLES) return this.connectedAt;
+    const mapped = this.clockOffset + ev.start_ms;
+    const estimate = arrival - TRANSCRIPT_LAG_MS;
+    // The two disagree by more than 1.5 s: believe neither, use the earlier.
+    return Math.abs(mapped - estimate) > CLOCK_DISAGREE_MS ? Math.min(mapped, estimate) : mapped;
+  }
+
+  /**
+   * Close the open utterance once it has been quiet for 700 ms. A real `setTimeout(700)` can run when `Date.now()`
+   * has moved only 699 ms, so a timer that finds it is not quite quiet yet looks again shortly instead of leaving
+   * the utterance open until the next word (found in the first live rehearsal: a stop waited its whole 2 s for it).
+   */
+  private armFlush(ms: number): void {
+    this.flushH = this.setT(() => {
+      this.flushH = null;
+      const u = this.utter.flush(this.d.now());
+      if (u) this.onUtteranceDone(u);
+      else if (this.utter.pending) this.armFlush(25);
+    }, ms);
   }
 
   private recentCoach(at: number): string[] {
@@ -1020,15 +1111,55 @@ export class AgentSession {
     // all in that question are the question only if the speech began while it was still playing, or in its last
     // instant. Speech that began later is the caller, whatever its words.
     const lc = this.lastConfirm;
-    const tail = lc !== null && u.at < lc.at + ECHO_END_SLACK_MS && wordsWithin(u.text, lc.text);
+    // The guard is wider than the slack: the transcript of a clip heard back can arrive late, so its estimated start lands
+    // after the clip ended. Mostly the question's own words, starting within a second of its end, are never a reply.
+    const tail = lc !== null && u.at < lc.at + QUESTION_ECHO_GUARD_MS && mostlyWithin(u.text, lc.text);
     const echo = tail || isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
-    this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    // The confirming question's own words heard back are never a reply, whatever the estimated timing.
+    const echoOfQuestion = this.echoesOpenQuestion(u.text);
+    this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo && !echoOfQuestion, ...(echoOfQuestion ? { echoOfQuestion: true } : {}), ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.lang, source: 'voice', intent: null }, this.d.now());
+    this.fallbackArgs.set(cur.seq, { text: u.text, echo });
+    if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
+    this.armFallback(cur.seq);
+    this.serverTurn(this.lastUtt!);
+  }
+
+  /**
+   * True when the reply is, in substance, the confirming question's own clip heard back: it repeats at least half of the
+   * question's words (or six or more words that are all the question's), after normalising case and punctuation. The
+   * question's text is the line from lines.ts in the session language.
+   */
+  private echoesOpenQuestion(text: string): boolean {
+    const conf = this.agent.confirmation;
+    if (!conf || !isConfirmPhase(this.agent.coach.phase)) return false;
+    const q = words(lineText(this.lang, conf.kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE'));
+    const w = words(text);
+    if (w.length === 0 || q.length === 0) return false;
+    const qs = new Set(q);
+    const inQ = w.filter((x) => qs.has(x));
+    const ws = new Set(w);
+    const covered = q.filter((x) => ws.has(x)).length / q.length;
+    return covered >= 0.5 || (w.length >= 6 && inQ.length === w.length);
+  }
+
+  /** The keyword coach takes the turn if neither a tool call nor speech comes within the agent timeout. */
+  private armFallback(seq: number): void {
+    const a = this.fallbackArgs.get(seq);
+    if (!a) return;
     const h = this.setT(() => {
-      this.respTimers.delete(cur.seq);
-      this.onNoResponse(u.text, echo, cur.seq);
-    }, AGENT_TIMEOUT_MS);
-    this.respTimers.set(cur.seq, h);
+      this.respTimers.delete(seq);
+      this.onNoResponse(a.text, a.echo, seq);
+    }, this.d.agentTimeoutMs ?? AGENT_TIMEOUT_MS);
+    this.respTimers.set(seq, h);
+  }
+
+  /** A delegation was created for this utterance: its timeout starts again (only while its timer is still waiting). */
+  private rearmFallback(seq: number): void {
+    const h = this.respTimers.get(seq);
+    if (h === undefined) return;
+    this.d.timers.clear(h);
+    this.armFallback(seq);
   }
 
   /** No tool call and no speech in time: the keyword coach handles this turn. The count is unaffected. */
@@ -1038,6 +1169,17 @@ export class AgentSession {
     if (echo) return; // never feed the fallback the coach's own voice
     const match = matchIntent(text, this.lang);
     if (!match) return;
+    // A guess is never evidence for a stop (the gate's rule), and the fallback must not be a way round it: a hedged
+    // sentence that would confirm breathing or the crew's arrival is not fed to the machine, only ledgered as refused.
+    if (isHedged(text) && (match.intent === 'BREATHING' || match.intent === 'AMBULANCE' || match.intent === 'ARRIVED')) {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'fallback_intent', accepted: false, reason: 'reply_is_hedged',
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: summaryOf({ tool: 'fallback_intent', accepted: false, reason: 'reply_is_hedged' }),
+      });
+      return;
+    }
+    // The rule is enforced in the gate: `applyFallbackIntent` never stops compressions (it ledgers `fallback_cannot_stop`).
     const before = this.agent.ledger.length;
     const r = applyFallbackIntent(this.agent, match.intent, this.d.now());
     this.agent = r.state;
@@ -1054,6 +1196,9 @@ export class AgentSession {
     const id = ev?.delegation?.id;
     if (typeof id !== 'string' || this.delegations.has(id)) return;
     this.delegations.set(id, { version: this.agent.version, seq: this.agent.callerSeq, tainted: false });
+    // The agent has taken this utterance and has a full timeout to answer: a delegation that never produces a tool call or
+    // speech must still end in the keyword fallback.
+    this.rearmFallback(this.agent.callerSeq);
     if (this.delegations.size > MAX_DELEGATIONS) this.delegations.delete(this.delegations.keys().next().value!);
   }
 
@@ -1062,9 +1207,13 @@ export class AgentSession {
     const id = typeof ev?.source_event_id === 'string' ? ev.source_event_id : null;
     if (!id || !Array.isArray(answers)) return;
     for (const a of answers) {
-      if (a && a.name === 'reply' && typeof a.choice === 'string' && typeof a.confidence === 'number') {
+      if (!a || typeof a.choice !== 'string' || typeof a.confidence !== 'number') continue;
+      if (a.name === 'reply') {
         this.answers.set(id, { choice: a.choice, confidence: a.confidence });
         if (this.answers.size > 200) this.answers.delete(this.answers.keys().next().value!);
+      } else if (a.name === 'situation') {
+        this.situations.set(id, { choice: a.choice, confidence: a.confidence });
+        if (this.situations.size > 200) this.situations.delete(this.situations.keys().next().value!);
       }
     }
   }
@@ -1073,8 +1222,8 @@ export class AgentSession {
 
   private onOutputDelta(ev: any): void {
     if (typeof ev.delta !== 'string') return;
+    void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
-    if (this.liveConfirm) this.armLivePlayed();
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
     const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
@@ -1107,6 +1256,7 @@ export class AgentSession {
     if (!text) return;
     this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() });
     if (this.coachRecent.length > 20) this.coachRecent.shift();
+    this.claims(text);
     this.guard(text, phase);
   }
 
@@ -1118,7 +1268,22 @@ export class AgentSession {
     return this.exactTexts.some((e) => now - e.at < 60_000 && ` ${words(e.text).join(' ')} `.includes(w));
   }
 
+  /** Only ledgers a promise the voice must not make (help coming, "he will be fine"); never mutes. */
+  private claims(text: string): void {
+    if (this.readExactly(text)) return;
+    const hit = guardClaims(text, this.lang);
+    if (!hit) return;
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'voice_claim', accepted: false,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: `voice made an unsupported claim: "${hit}"`,
+    });
+  }
+
   private guard(text: string, phase: Phase): void {
+    // Real Live sends a whitespace-only delta ahead of a sentence's first word. Nothing was said yet, so there is
+    // nothing to check (the gate's own guardSpeech fails closed on blank text, which muted the voice for no reason).
+    if (text.trim() === '') return;
     if (this.readExactly(text)) return; // the server chose these words
     const v = guardSpeech(text.trim(), this.lang, phase);
     if (v.ok) return;
@@ -1135,17 +1300,6 @@ export class AgentSession {
       phaseBefore: phase, phaseAfter: this.agent.coach.phase,
       summary: `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
     });
-  }
-
-  private armLivePlayed(): void {
-    const lc = this.liveConfirm;
-    if (!lc) return;
-    if (lc.h != null) this.d.timers.clear(lc.h);
-    lc.h = this.setT(() => {
-      const c = this.liveConfirm;
-      this.liveConfirm = null;
-      if (c) this.notePlayedNow(c.id);
-    }, LIVE_PLAYED_GAP_MS);
   }
 
   // ----- backend tool calls
@@ -1223,6 +1377,15 @@ export class AgentSession {
         // A stop may only rest on a COMPLETED reply that is still the latest thing the caller said.
         if (stop === null) {
           this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking', gen);
+          return;
+        }
+        // The server is evaluating (or has evaluated) this very reply: the model gets that outcome, nothing is run twice.
+        if ('prior' in stop) {
+          const out = await stop.prior;
+          if (out === null) return;
+          const reply: Record<string, unknown> = out.accepted ? { ok: true } : { ok: false, reason: out.reason };
+          if (out.pointToButtons) reply.use_buttons = true;
+          this.replyToModel(callId, reply);
           return;
         }
         call = stop.call;
@@ -1356,7 +1519,7 @@ export class AgentSession {
    * for it to close (at most STOP_WAIT_MS) and is built from that reply. `null` when the caller is still talking
    * after that, or a NEW utterance began after the one that was open.
    */
-  private async stopCall(kind: unknown, d: { version: number; seq: number }): Promise<{ call: unknown; version: number } | null> {
+  private async stopCall(kind: unknown, d: { version: number; seq: number }): Promise<{ call: unknown; version: number } | { prior: Promise<StopOutcome | null> } | null> {
     if (this.utter.pending) {
       const openSeq = this.agent.callerSeq;
       const closed = await this.waitForUtteranceClose(STOP_WAIT_MS);
@@ -1366,6 +1529,17 @@ export class AgentSession {
     }
     const u = this.lastUtt;
     const now = this.d.now();
+    // One evaluation per utterance: the server may already hold it (or the model's own earlier call does).
+    if (u) {
+      const prior = this.stopEvals.get(u.seq);
+      if (prior) {
+        const out = await prior;
+        // The caller began correcting while the server's evaluation was out: nothing is applied on the old reply.
+        if (this.callerSpeaking()) return null;
+        return { prior: Promise.resolve(out) };
+      }
+      this.stopEvals.set(u.seq, Promise.resolve(null)); // claimed by the model's call
+    }
     if (!u || (kind !== 'breathing' && kind !== 'crew')) {
       return { call: { tool: 'stop_cpr', kind, reply: { text: '', at: now, seq: 0, fromCaller: false, verdict: 'unclear', confidence: 0 } }, version: d.version };
     }
@@ -1380,7 +1554,7 @@ export class AgentSession {
     } else {
       try {
         const asked = lineText(this.lang, (kind as StopKind) === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
-        const res = await this.d.openai.decide(
+        const res = await this.decideWithin(
           [{ role: 'assistant', content: asked }, { role: 'user', content: u.text }],
           [replyQuestion()],
         );
@@ -1393,6 +1567,175 @@ export class AgentSession {
       if (this.callerSpeaking()) return null;
     }
     return { call: { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } }, version };
+  }
+
+  // ---------- the server's own checks: starting and stopping ----------
+
+  /** A completed caller utterance: the two moments that must be reliable are decided here, not by the backend model. */
+  private serverTurn(u: NonNullable<AgentSession['lastUtt']>): void {
+    if (this.closed) return;
+    if (u.echoOfQuestion && isConfirmPhase(this.agent.coach.phase)) {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'stop_cpr', accepted: false, reason: 'reply_not_from_caller',
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: 'stop refused: echo_of_question (the reply is the confirming question heard back; the question is still unanswered)',
+      });
+      return;
+    }
+    if (!u.fromCaller) return;
+    const phase = this.agent.coach.phase;
+    if (isConfirmPhase(phase)) {
+      // An agent-asked question is the server's to answer (even when it ignores this utterance, e.g. one that began before the
+      // question finished): the keyword fallback never gets to turn it into a stop.
+      if (this.agent.confirmation !== null) {
+        const h = this.respTimers.get(u.seq);
+        if (h !== undefined) {
+          this.d.timers.clear(h);
+          this.respTimers.delete(u.seq);
+        }
+      }
+      void this.serverStop(u).catch((e) => this.serverFailed('stop', e));
+    } else if (PRE_CPR.includes(phase)) void this.serverStart(u).catch((e) => this.serverFailed('start', e));
+  }
+
+  /** A server check that could not run (Decisions down or too slow): ledgered as a failure, never mistaken for an unclear reply. */
+  private serverFailed(what: 'start' | 'stop', err?: unknown): void {
+    void err;
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'server_check', accepted: false,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: `server check failed (${what}): Decisions did not answer in time, nothing was changed`,
+    });
+    if (what === 'stop' && !this.closed) {
+      // Never silent: the server itself plays the recorded keep-going clip (and the "tap a button" line after a second failure),
+      // in every mode, whatever the Live voice does.
+      this.stopFailures++;
+      this.playClip(this.stopFailures >= 2 ? 'NO_MATCH' : 'KEEP_GOING');
+    }
+  }
+
+  /** A recorded clip played by the server, queued like any other, whatever the fixed-lines mode. */
+  private playClip(line: LineId): void {
+    if (this.transport) {
+      // A call has no browser to play a clip: the Live voice reads the same line exactly, and it is never a confirming question.
+      const text = lineText(this.lang, line);
+      this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+      this.exactTexts.push({ text, at: this.d.now() });
+      if (this.exactTexts.length > 8) this.exactTexts.shift();
+      this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
+      this.callSays(this.transport, line, this.lang, text);
+      return;
+    }
+    this.clipQueue.push({ line, lang: this.lang });
+    if (!this.clipPlaying) this.nextClip();
+  }
+
+  /** One call into the gate, made by the server: ledgered like any tool call, with a summary of its own for accepted ones. */
+  private serverTool(call: ToolCall, note?: string): StopOutcome {
+    const before = this.agent.ledger.length;
+    const r = applyTool(this.agent, call, { now: this.d.now(), version: this.agent.version });
+    this.agent = r.state;
+    this.summaryNote = note;
+    this.flushLedger(before);
+    this.summaryNote = undefined;
+    const asked = call.tool === 'ask_stop_confirmation' && r.outcome.accepted ? this.agent.confirmation?.id : undefined;
+    this.runEffects(r.effects, asked);
+    this.afterChange();
+    return r.outcome.accepted ? { accepted: true } : { accepted: false, reason: r.outcome.reason, ...(r.outcome.pointToButtons ? { pointToButtons: true } : {}) };
+  }
+
+  /** Decisions, but never longer than the agent timeout (the HTTP client alone would wait 15 s). */
+  private decideWithin(input: Array<{ role: 'assistant' | 'user'; content: string }>, questions: object[]): ReturnType<OpenAIClient['decide']> {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const h = this.setT(() => {
+        if (done) return;
+        done = true;
+        reject(new Error('decisions timeout'));
+      }, this.d.agentTimeoutMs ?? AGENT_TIMEOUT_MS);
+      this.d.openai.decide(input, questions).then(
+        (v) => {
+          if (done) return;
+          done = true;
+          this.d.timers.clear(h);
+          resolve(v);
+        },
+        (e) => {
+          if (done) return;
+          done = true;
+          this.d.timers.clear(h);
+          reject(e);
+        },
+      );
+    });
+  }
+
+  private async serverStart(u: NonNullable<AgentSession['lastUtt']>): Promise<void> {
+    let ans = u.eventId ? this.situations.get(u.eventId) : undefined;
+    if (!ans) {
+      try {
+        const res = await this.decideWithin([{ role: 'user', content: u.text }], [situationQuestion()]);
+        const got = res.find((x) => x.name === 'situation');
+        if (got) ans = { choice: got.choice, confidence: got.confidence };
+      } catch (e) {
+        this.serverFailed('start', e); // the backend model and the timers carry on
+        return;
+      }
+    }
+    // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
+    if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase) || this.agent.callerSeq !== u.seq) return;
+    if (ans.confidence < SITUATION_MIN_CONFIDENCE) return;
+    if (ans.choice === 'collapse_not_breathing') {
+      const out = this.serverTool({ tool: 'start_compressions' }, 'server check: collapse, not breathing');
+      if (out.accepted) this.hint('Compressions are starting now. Say one short sentence: put both hands on the centre of the chest and push hard and fast with the count. Do not count aloud.');
+    } else if (ans.choice === 'not_an_emergency') {
+      this.hint('This line is for CPR help. Say that, and that for any emergency they should call 108. Do not tell them to start CPR.');
+    }
+  }
+
+  private async serverStop(u: NonNullable<AgentSession['lastUtt']>): Promise<void> {
+    const conf = this.agent.confirmation;
+    if (!conf || conf.playedAt === null || !isConfirmPhase(this.agent.coach.phase) || u.at < conf.playedAt) return;
+    if (this.stopEvals.has(u.seq)) return;
+    let settle!: (o: StopOutcome | null) => void;
+    this.stopEvals.set(u.seq, new Promise<StopOutcome | null>((r) => (settle = r)));
+    if (this.stopEvals.size > 200) this.stopEvals.delete(this.stopEvals.keys().next().value!);
+    this.evaluating++;
+    try {
+      settle(await this.evaluateStop(u, conf.kind, conf.id));
+    } catch {
+      settle(null);
+    } finally {
+      this.evaluating--;
+    }
+  }
+
+  private async evaluateStop(u: NonNullable<AgentSession['lastUtt']>, kind: StopKind, confId: number): Promise<StopOutcome | null> {
+    const asked = this.confirmText.get(confId) ?? lineText(this.lang, kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
+    let verdict: 'clear_yes' | 'clear_no' | 'unclear' = 'unclear';
+    let confidence = 0;
+    try {
+      const res = await this.decideWithin([{ role: 'assistant', content: asked }, { role: 'user', content: u.text }], [replyQuestion()]);
+      const got = res.find((x) => x.name === 'reply');
+      if (got) ({ verdict, confidence } = toVerdict(got));
+    } catch (e) {
+      // Decisions down or too slow: not an unclear reply. Nothing is applied, compressions continue, and the failure is ledgered.
+      this.serverFailed('stop', e);
+      return { accepted: false, reason: 'stale' };
+    }
+    // The caller began another utterance while Decisions was thinking: nothing is applied on the old reply.
+    if (this.closed || this.callerSpeaking() || !isConfirmPhase(this.agent.coach.phase)) return { accepted: false, reason: 'stale' };
+    const out = this.serverTool({ tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } } as ToolCall);
+    if (out.accepted) return out; // the machine's own RECOVERY line plays
+    if (out.pointToButtons) {
+      this.hint(kind === 'breathing'
+        ? 'Tell the caller, in one short sentence, to press the button that says they are breathing, on the screen.'
+        : 'Tell the caller, in one short sentence, to press the button that says the ambulance crew is here, on the screen.');
+      return out;
+    }
+    // A reply that was not a clear no gets the question once more (the gate allows one retry).
+    if (verdict !== 'clear_no' && isConfirmPhase(this.agent.coach.phase)) this.serverTool({ tool: 'ask_stop_confirmation', kind });
+    return out;
   }
 
   // ---------- running the gate's effects ----------
@@ -1409,9 +1752,18 @@ export class AgentSession {
   private runEffects(effects: Effect[], confirmationId?: number): void {
     for (const e of effects) {
       switch (e.type) {
-        case 'say':
-          this.say(e.line, e.lang, confirmationId);
+        case 'say': {
+          let id = confirmationId;
+          // A confirming question the machine raised itself (button, network, fallback) becomes the gate's confirmation, so
+          // the server can evaluate the reply through `stop_cpr`.
+          if (id === undefined && (e.line === 'CONFIRM_BREATHING' || e.line === 'CONFIRM_AMBULANCE') && isConfirmPhase(this.agent.coach.phase)) {
+            this.agent = adoptConfirmation(this.agent, this.d.now());
+            id = this.agent.confirmation?.id;
+            if (id !== undefined) this.adoptedIds.add(id);
+          }
+          this.say(e.line, e.lang, id);
           break;
+        }
         case 'ask':
           this.say(e.line, e.lang);
           this.startTimer('answer', e.timeoutMs, true);
@@ -1448,7 +1800,10 @@ export class AgentSession {
       if (this.confirmText.size > 20) this.confirmText.delete(this.confirmText.keys().next().value!);
     }
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
-    if (this.fixedMode !== 'clip' || !FIXED_LINES.includes(id)) {
+    // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
+    // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
+    const asClip = !this.transport && FIXED_LINES.includes(id) && (this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'CONFIRM_BREATHING' || id === 'CONFIRM_AMBULANCE');
+    if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
       if (this.coachRecent.length > 20) this.coachRecent.shift();
@@ -1458,8 +1813,11 @@ export class AgentSession {
       this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
       return;
     }
-    if (this.fixedMode === 'clip') {
-      this.clipQueue.push({ line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) });
+    if (asClip) {
+      const item = { line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) };
+      // The stop question goes next, ahead of instructions still waiting (rehearsal 2: it sat behind 20 s of clips).
+      if (confirmationId !== undefined) this.clipQueue.unshift(item);
+      else this.clipQueue.push(item);
       if (!this.clipPlaying) this.nextClip();
       return;
     }
@@ -1467,12 +1825,7 @@ export class AgentSession {
     this.exactTexts.push({ text, at: this.d.now() });
     if (this.exactTexts.length > 8) this.exactTexts.shift();
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
-    if (this.transport) {
-      this.callSays(this.transport, id, lang, text, confirmationId);
-    } else if (confirmationId !== undefined) {
-      if (this.liveConfirm?.h != null) this.d.timers.clear(this.liveConfirm.h);
-      this.liveConfirm = { id: confirmationId, h: null };
-    }
+    if (this.transport) this.callSays(this.transport, id, lang, text, confirmationId);
   }
 
   private nextClip(): void {
@@ -1488,7 +1841,45 @@ export class AgentSession {
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
     this.clipPlaying = { line: c.line, h, text, entry };
+    // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
+    if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
+  }
+
+  /**
+   * From the moment a confirming clip is sent until its reply is evaluated or the confirm window closes, the voice is
+   * silenced (muted in the browser for the clip plus the window, and told to say nothing), so it cannot talk over the
+   * question or the reply. The browser's mute only ever extends, so the end is the window's own end.
+   */
+  private beginSilence(): void {
+    const ms = CONFIRM_CLIP_ESTIMATE_MS + TIMINGS.confirmMs;
+    this.silenceUntil = Math.max(this.silenceUntil, this.d.now() + ms);
+    this.emit({ event: 'mute', data: { ms } });
+    if (!this.silenced) {
+      this.silenced = true;
+      this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: SILENT_INSTRUCTION });
+    }
+    if (this.silenceH != null) this.d.timers.clear(this.silenceH);
+    this.silenceH = this.setT(() => {
+      this.silenceH = null;
+      this.endSilence();
+    }, this.silenceUntil - this.d.now() + 50);
+  }
+
+  private endSilence(): void {
+    if (!this.silenced) return;
+    this.silenced = false;
+    if (this.silenceH != null) this.d.timers.clear(this.silenceH);
+    this.silenceH = null;
+    this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: RELEASE_INSTRUCTION });
+  }
+
+  /** What to tell the voice after a server check. Held until any mute has ended, so the browser does not swallow it. */
+  private hint(text: string): void {
+    const send = () => this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(this.lang, text) });
+    const wait = this.silenceUntil - this.d.now();
+    if (wait > 0) this.setT(send, wait + 100);
+    else send();
   }
 
   private finishClip(ended: boolean): void {
@@ -1515,7 +1906,19 @@ export class AgentSession {
   private setTimer(id: TimerId, ms: number): void {
     this.timerH.set(id, this.setT(() => {
       this.timerH.delete(id);
-      if (!this.closed) this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
+      if (this.closed) return;
+      // The confirm window must not close on a reply that is being said or evaluated: a real reply ("yes, he is breathing
+      // normally") ends several seconds after the question and is then evaluated (found in rehearsal 2: it lost the race).
+      const playedAt = this.agent.confirmation?.playedAt ?? null;
+      // Never held past the gate's own TTL: the window cannot outlive the confirmation it belongs to.
+      const room = playedAt !== null && this.d.now() + CONFIRM_HOLD_MS - playedAt <= CONFIRM_TTL_MS;
+      if (id === 'confirm' && room && this.confirmHolds < MAX_CONFIRM_HOLDS && (this.utter.pending || this.evaluating > 0)) {
+        this.confirmHolds++;
+        this.setTimer('confirm', CONFIRM_HOLD_MS);
+        return;
+      }
+      if (id === 'confirm') this.confirmHolds = 0;
+      this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
     }, ms));
   }
 
@@ -1556,6 +1959,9 @@ export class AgentSession {
     const phase = this.agent.coach.phase;
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
+      if (!isConfirmPhase(phase)) this.confirmHolds = 0;
+      if (phase === 'RECOVERY' || phase === 'HANDOVER') this.stopFailures = 0;
+      if (this.silenced && !isConfirmPhase(phase)) this.endSilence();
       if (!this.closed && this.started) this.armIdle();
       if (!guardedPhase(phase)) {
         // Words from before are not judged against the new phase.
@@ -1571,7 +1977,7 @@ export class AgentSession {
   private flushLedger(from: number): void {
     for (const e of this.agent.ledger.slice(from)) {
       const tool = safeToolName(e.tool);
-      this.pushLedger({ ...e, tool, summary: summaryOf({ ...e, tool }, this.fallbackIntent) });
+      this.pushLedger({ ...e, tool, summary: e.accepted && this.summaryNote ? this.summaryNote : summaryOf({ ...e, tool }, this.fallbackIntent) });
     }
     // The gate's own ledger is capped too, after the new entries were read.
     if (this.agent.ledger.length > MAX_LEDGER_ENTRIES) this.agent = { ...this.agent, ledger: this.agent.ledger.slice(-MAX_LEDGER_ENTRIES) };
@@ -1596,6 +2002,15 @@ export class AgentSession {
   private nextCid(): string {
     return `s:agent:${this.d.incidentId}:${this.cidPrefix}:${++this.cid}`;
   }
+}
+
+const isConfirmPhase = (p: Phase): boolean => p === 'CONFIRM_BREATHING' || p === 'CONFIRM_AMBULANCE';
+
+/** At least 80% of the words of `said` (and at least two) are words of `question`. */
+function mostlyWithin(said: string, question: string): boolean {
+  const q = new Set(words(question));
+  const w = words(said);
+  return w.length >= 1 && (w.length === 1 ? q.has(w[0]!) : w.filter((x) => q.has(x)).length / w.length >= 0.8);
 }
 
 /** Every word of `said` is a word of `question`. */

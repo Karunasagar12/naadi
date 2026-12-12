@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyEvidence } from '../src/index.js';
-import { applyCoachEvent, applyFallbackIntent, applyTool as rawApplyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
+import { adoptConfirmation, applyCoachEvent, applyFallbackIntent, applyTool as rawApplyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
 
 type Raw = typeof rawApplyTool;
 /**
@@ -111,7 +111,9 @@ describe('agent gate: locked stop', () => {
     ['echo of our own voice', (a: any) => a, { ...good(6000), fromCaller: false }, 7000, 'reply_not_from_caller'],
     ['reply came before the question ended', (a: any) => a, good(4999), 7000, 'reply_before_question'],
     ['unclear', (a: any) => a, { ...good(6000), verdict: 'unclear' as const }, 7000, 'verdict_not_clear_yes'],
-    ['low confidence', (a: any) => a, { ...good(6000), confidence: 0.84 }, 7000, 'low_confidence'],
+    ['low confidence', (a: any) => a, { ...good(6000), confidence: 0.74 }, 7000, 'low_confidence'],
+    ['hedged, however sure the check is', (a: any) => a, { ...good(6000), text: 'I think he is breathing normally', confidence: 0.99 }, 7000, 'reply_is_hedged'],
+    ['hedged in Hindi', (a: any) => a, { ...good(6000), text: 'shayad saans le rahe hain', confidence: 1 }, 7000, 'reply_is_hedged'],
     ['bare yes', (a: any) => a, { ...good(6000), text: 'yes' }, 7000, 'reply_does_not_say_it'],
     ['a question', (a: any) => a, { ...good(6000), text: 'is he breathing?' }, 7000, 'reply_does_not_say_it'],
   ])('refuses: %s', (_n, mutate, reply, now, reason) => {
@@ -664,23 +666,48 @@ describe('agent gate: round 5', () => {
       expect(n.state.version).toBe(a.version);
       expect(stopKind(n.state, 'breathing', rep('he is breathing normally', 6200), 6300).outcome).toEqual({ accepted: true });
     });
-    it('an event that changes the machine still bumps it', () => {
+    it('a user event that changes the machine still bumps it', () => {
       const a = inCpr();
-      expect(applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer').state.version).toBe(a.version + 1);
+      expect(applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 3000 } as any, 'user').state.version).toBe(a.version + 1);
+    });
+    it('a timer tick that changes the machine but is not a CONFIRM phase change does not bump (not new information from the caller)', () => {
+      const a = inCpr();
+      const r = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer');
+      expect(r.state.version).toBe(a.version);
+    });
+    it('a timer that leaves a CONFIRM phase still bumps and clears the confirmation', () => {
+      let a = inCpr();
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 3000 } as any, 'user').state;
+      expect(a.coach.phase).toBe('CONFIRM_BREATHING');
+      const r = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 3000 + 13000 }, 'timer');
+      if (r.state.coach.phase !== 'CONFIRM_BREATHING') {
+        expect(r.state.version).toBe(a.version + 1);
+        expect(r.state.confirmation).toBeNull();
+      }
     });
   });
 
   describe('B: the keyword fallback route', () => {
-    it('a clear breathing phrase after the machine asked stops, a bare yes does not', () => {
+    it('the keyword fallback never stops compressions: in a confirm phase a clear breathing phrase is refused and the beat runs on', () => {
       let a = inCpr();
       a = applyFallbackIntent(a, 'BREATHING', 2000).state;
       expect(a.coach.phase).toBe('CONFIRM_BREATHING');
       const yes = applyFallbackIntent(a, 'YES', 3000).state;
       expect(yes.coach.beatOn).toBe(true);
       const done = applyFallbackIntent(yes, 'BREATHING', 4000);
-      expect(done.state.coach.phase).toBe('RECOVERY');
-      expect(done.state.coach.beatOn).toBe(false);
-      expect(done.state.confirmation).toBeNull();
+      expect(done.state.coach.phase).toBe('CONFIRM_BREATHING');
+      expect(done.state.coach.beatOn).toBe(true);
+      expect(done.effects).toEqual([]);
+      expect(done.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'fallback_cannot_stop' });
+    });
+    it('the same for the crew question: "the ambulance is here" through the fallback never hands over', () => {
+      let a = inCpr();
+      a = applyFallbackIntent(a, 'AMBULANCE', 2000).state;
+      expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
+      const r = applyFallbackIntent(a, 'AMBULANCE', 3000);
+      expect(r.state.coach.phase).toBe('CONFIRM_AMBULANCE');
+      expect(r.state.coach.beatOn).toBe(true);
+      expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'fallback_cannot_stop' });
     });
     it('writes a ledger entry named fallback_intent and moves the clock', () => {
       const a = inCpr();
@@ -697,6 +724,46 @@ describe('agent gate: round 5', () => {
       const back = applyFallbackIntent(r.state, 'AMBULANCE', 100);
       expect(back.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'bad_arguments' });
       expect(back.state.coach).toEqual(r.state.coach);
+    });
+  });
+
+  describe('E: version and adopted confirmations (re-review of d4f1d8f)', () => {
+    /** Unanswered 'answer' timers until the machine leaves ASK_RESPONSIVE. */
+    const untilPhaseChanges = (a0: ReturnType<typeof started>) => {
+      let a = a0;
+      let now = 20000;
+      for (let i = 0; i < 6 && a.coach.phase === a0.coach.phase; i++) a = applyCoachEvent(a, { type: 'TIMER', id: 'answer', now: (now += 10000) }, 'timer').state;
+      return a;
+    };
+    it('a timer that changes the phase bumps the version; a tick that leaves the phase alone does not', () => {
+      const a = started();
+      const t = untilPhaseChanges(a);
+      expect(t.coach.phase).not.toBe(a.coach.phase);
+      expect(t.version).toBeGreaterThan(a.version);
+      const c = inCpr();
+      expect(applyCoachEvent(c, { type: 'TIMER', id: 'encourage', now: 30000 }, 'timer').state.version).toBe(c.version);
+    });
+    it('a call computed in ASK_RESPONSIVE is stale once a timer moved the machine to ASK_BREATHING', () => {
+      const a = started();
+      const t = untilPhaseChanges(a);
+      expect(t.coach.phase).toBe('ASK_BREATHING');
+      const r = applyTool(t, { tool: 'report_breathing', answer: 'normal' }, { now: 99000, version: a.version });
+      expect(r.outcome).toEqual({ accepted: false, reason: 'stale' });
+    });
+    it('adoptConfirmation records a machine-raised question as the gate confirmation, once, without effects or a version bump', () => {
+      let a = inCpr();
+      a = applyFallbackIntent(a, 'AMBULANCE', 2000).state;
+      expect(a.confirmation).toBeNull();
+      const b = adoptConfirmation(a, 2000);
+      expect(b.confirmation).toMatchObject({ kind: 'crew', episode: a.episode, playedAt: null, refusals: 0 });
+      expect(b.version).toBe(a.version);
+      expect(adoptConfirmation(b, 2100)).toBe(b);
+      const p = notePlayed(b, b.confirmation!.id, 3000);
+      expect(stopKind(p, 'crew', rep('the ambulance is here', 3500), 4000).outcome).toEqual({ accepted: true });
+    });
+    it('adoptConfirmation does nothing outside a confirm phase', () => {
+      const a = inCpr();
+      expect(adoptConfirmation(a, 2000)).toBe(a);
     });
   });
 
