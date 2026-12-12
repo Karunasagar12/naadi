@@ -468,6 +468,15 @@ describe('call, then handover to the screen', () => {
   };
   const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
   const hub = () => lookup;
+  /** The browser joins; returns the id the server gave this prepared session (the ready must carry it). */
+  const prepare = async (id: string, token: string) => {
+    const r = await post(`/api/agent/${id}/session`, token, { sdp: 'OFFER', lang: 'en' });
+    expect(r.status).toBe(201);
+    return ((await r.json()) as any).handoverId as string;
+  };
+  const closingAudio = (ms: number) => {
+    for (let t = 0; t < ms; t += 20) live().emitAudio(Buffer.alloc(160, 0x10)); // arrives at once, plays over `ms`
+  };
 
   it('call → compressions → text → screen joins → ready → floor passes, count never stops, call ends', async () => {
     const { a, st } = await toCpr();
@@ -488,25 +497,36 @@ describe('call, then handover to the screen', () => {
     // the browser joins: a session is prepared, but the call keeps the floor
     const r = await post(`/api/agent/${id}/session`, token, { sdp: 'OFFER', lang: 'en' });
     expect(r.status).toBe(201);
-    expect(((await r.json()) as any).sdp).toBe('ANSWER_1');
+    const joined = (await r.json()) as any;
+    expect(joined.sdp).toBe('ANSWER_1');
+    expect(typeof joined.handoverId).toBe('string');
     expect(hub()(id)!.floor).toBe('call');
     expect(vobiz.hangups).toEqual([]);
     expect(fake.created).toHaveLength(1);
 
-    // the screen proved it can speak and hear
-    const ready = await post(`/api/agent/${id}/ready`, token, {});
+    // the screen proved it can speak and hear: the call speaks its closing line FIRST, and the floor stays with it
+    const ready = await post(`/api/agent/${id}/ready`, token, { handoverId: joined.handoverId });
     expect(ready.status).toBe(204);
-    expect(hub()(id)!.floor).toBe('web');
-    expect(hub()(id)!.agentState.coach.beatOn).toBe(true);
-    // the call says one closing line, then it is hung up
     await until(() => live().sent.some((m) => String(m.content ?? '').includes('The screen is taking over now. Keep pushing.')));
-    for (let i = 0; i < 30; i++) {
-      live().emitAudio(Buffer.alloc(160, 0x10)); // loud-ish speech
-      clock.advance(20);
-    }
-    clock.advance(800);
+    expect(hub()(id)!.floor).toBe('call');
+    expect(sse.frames.some((f) => f.event === 'floor' && f.data.holder === 'web')).toBe(false);
+    closingAudio(2400); // 2.4 s of closing line, all arriving in one burst
+    for (const w of 'The screen is taking over now. Keep pushing.'.split(' ')) live().emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `c${Math.random()}` });
+    clock.advance(1000);
+    await settle();
+    clock.advance(1000);
+    await settle();
+    // 2.0 s in: the caller is still hearing the closing line. No second voice yet.
+    expect(sse.frames.some((f) => f.event === 'floor' && f.data.holder === 'web')).toBe(false);
+    expect(hub()(id)!.floor).toBe('call');
+    expect(vobiz.hangups).toEqual([]);
+    expect(hub()(id)!.agentState.coach.beatOn).toBe(true);
+    // the playout ends at 2.4 s; 600 ms of quiet after it, then the call is hung up and ONLY THEN the floor moves
+    clock.advance(1100);
     await until(() => vobiz.hangups.length === 1);
     expect(vobiz.hangups).toEqual(['CALL-1']);
+    await until(() => sse.frames.some((f) => f.event === 'floor' && f.data.holder === 'web'));
+    expect(hub()(id)!.floor).toBe('web');
     await until(() => st.isClosed());
     // counting stayed true on every state the screen ever saw
     expect(sse.frames.filter((f) => f.event === 'state').every((f) => f.data.counting === true || f.data.phase !== 'CPR')).toBe(true);
@@ -516,13 +536,64 @@ describe('call, then handover to the screen', () => {
     sse.stop();
   });
 
+  it('a closing line that never starts is given up on after 4 s; then the call is hung up and the floor moves', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    const { token } = tokenFromSms();
+    const hid = await prepare(a.id!, token);
+    await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid });
+    await until(() => live().sent.some((m) => String(m.content ?? '').includes('Keep pushing')));
+    clock.advance(3900);
+    await settle();
+    expect(hub()(a.id!)!.floor).toBe('call');
+    clock.advance(300);
+    await until(() => hub()(a.id!)!.floor === 'web');
+    expect(vobiz.hangups).toEqual(['CALL-1']);
+  });
+
+  it('if the call drops while it waits, the floor moves straight away', async () => {
+    const { a, st } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    const { token } = tokenFromSms();
+    const hid = await prepare(a.id!, token);
+    await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid });
+    await until(() => live().sent.some((m) => String(m.content ?? '').includes('Keep pushing')));
+    st.ws.close();
+    await until(() => hub()(a.id!)!.floor === 'web');
+    expect(hub()(a.id!)!.agentState.coach.beatOn).toBe(true);
+  });
+
+  it('a late ready from an expired prepared page is refused, and cannot take the floor for a newer one', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    const { token } = tokenFromSms();
+    const old = await prepare(a.id!, token);
+    clock.advance(16_000); // the first prepared session expires
+    expect(fake.closedSessions).toEqual(['live_fake_1']);
+    const fresh = await prepare(a.id!, token);
+    expect(fresh).not.toBe(old);
+    expect((await post(`/api/agent/${a.id}/ready`, token, { handoverId: old })).status).toBe(409);
+    expect((await post(`/api/agent/${a.id}/ready`, token, {})).status).toBe(409); // no id at all
+    expect((await post(`/api/agent/${a.id}/ready`, token, { handoverId: 'nope' })).status).toBe(409);
+    await settle();
+    expect(hub()(a.id!)!.floor).toBe('call');
+    expect(vobiz.hangups).toEqual([]);
+    expect((await post(`/api/agent/${a.id}/ready`, token, { handoverId: fresh })).status).toBe(204);
+  });
+
   it('if the screen never reports ready within 15 s the prepared session is closed and the call keeps the floor', async () => {
     const { a } = await toCpr();
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
     const { token } = tokenFromSms();
-    await post(`/api/agent/${a.id}/session`, token, { sdp: 'OFFER', lang: 'en' });
+    const hid = await prepare(a.id!, token);
     clock.advance(14_000);
     expect(fake.closedSessions).toEqual([]);
     clock.advance(1500);
@@ -530,7 +601,7 @@ describe('call, then handover to the screen', () => {
     expect(hub()(a.id!)!.floor).toBe('call');
     expect(hub()(a.id!)!.agentState.coach.beatOn).toBe(true);
     expect(vobiz.hangups).toEqual([]);
-    const late = await post(`/api/agent/${a.id}/ready`, token, {});
+    const late = await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid });
     expect(late.status).toBe(409);
     expect(hub()(a.id!)!.floor).toBe('call');
   });
@@ -541,12 +612,14 @@ describe('call, then handover to the screen', () => {
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
     const { token } = tokenFromSms();
-    await post(`/api/agent/${a.id}/session`, token, { sdp: 'OFFER', lang: 'en' });
+    const hid2 = await prepare(a.id!, token);
     const early = await stateFrames(a.id!, token);
     await until(() => early.frames.some((f) => f.event === 'mute'));
     expect(early.frames.slice(0, 4).map((f) => f.event)).toEqual(['state', 'listening', 'floor', 'mute']);
     expect(early.frames[2]).toEqual({ event: 'floor', data: { holder: 'call' } });
-    await post(`/api/agent/${a.id}/ready`, token, {});
+    await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid2 });
+    live().emitAudio(Buffer.alloc(160, 0x10));
+    clock.advance(4000);
     await until(() => early.frames.some((f) => f.event === 'floor' && f.data.holder === 'web'));
     const late = await stateFrames(a.id!, token);
     await until(() => late.frames.some((f) => f.event === 'floor'));

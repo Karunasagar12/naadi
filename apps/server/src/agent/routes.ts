@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { LINE_IDS, type LineId } from '@naadi/core';
@@ -25,6 +26,8 @@ export interface AgentHubApi {
   setExternalLoad(fn: () => number): void;
   /** Creates the incident's session for a call, if the global caps allow. `null` means refused. */
   adoptCall(incidentId: string, addr: string, build: (emit: (ev: AgentStreamEvent) => void) => AgentSession): AgentSession | null;
+  /** How many incidents have a session counter (for tests: it must stay bounded). */
+  trackedIncidents(): number;
   /** What to do once the screen has taken the floor from this incident's call. */
   setHandover(incidentId: string, fn: (() => Promise<void>) | null): void;
 }
@@ -44,6 +47,7 @@ export interface AgentRouteCtx {
 const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']) });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
+const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
 const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
 
 const KEEPALIVE_MS = 15_000;
@@ -64,6 +68,10 @@ interface Hub {
   /** A web session is being prepared, or waits to take the floor from a call: the timer that cancels it. */
   preparing: boolean;
   pending: unknown;
+  /** The id returned with the prepared session: `ready` must carry it, so a stale page cannot take the floor. */
+  preparedId: string | null;
+  /** The floor is moving to the screen (closing line, hang-up, then the swap): `ready` is answered again with 204. */
+  handingOver: boolean;
   /** The address that asked for the prepared session: it counts against the per-address cap while it waits. */
   pendingAddr: string;
   handover: (() => Promise<void>) | null;
@@ -103,6 +111,18 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   };
   /** Sessions each incident has started, for its lifetime cap. */
   const startedPer = new Map<string, number>();
+  /** Counters and hubs of incidents that no longer exist are dropped, on every path that adds one. */
+  const pruneStarted = () => {
+    if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
+    if (hubs.size > 5000) {
+      for (const [k, h] of hubs) {
+        if (!store.get(k) && h.subs.size === 0) {
+          h.session?.close('incident_gone');
+          hubs.delete(k);
+        }
+      }
+    }
+  };
   const liveFor = (addr: string) => {
     let n = 0;
     for (const h of hubs.values()) {
@@ -133,7 +153,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
           }
         }
       }
-      h = { session: null, addr: '', reviving: false, preparing: false, pending: null, pendingAddr: '', handover: null, subs: new Set() };
+      h = { session: null, addr: '', reviving: false, preparing: false, pending: null, preparedId: null, handingOver: false, pendingAddr: '', handover: null, subs: new Set() };
       hubs.set(id, h);
     }
     return h;
@@ -179,12 +199,15 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       hub.pendingAddr = waddr;
       try {
         const answer = await call.prepareWeb(body.data.sdp);
+        const handoverId = randomBytes(8).toString('hex');
+        hub.preparedId = handoverId;
         hub.pending = timers.set(() => {
           hub.pending = null;
+          hub.preparedId = null;
           hub.session?.discardWeb();
           if (hub.session) startedPer.set(inc.id, Math.max(0, (startedPer.get(inc.id) ?? 1) - 1));
         }, HANDOVER_READY_MS);
-        return reply.code(201).send({ sdp: answer });
+        return reply.code(201).send({ sdp: answer, handoverId });
       } catch {
         startedPer.set(inc.id, Math.max(0, (startedPer.get(inc.id) ?? 1) - 1));
         return reply.code(503).send({ reason: 'agent_unavailable' });
@@ -203,7 +226,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       return reply.code(503).send({ reason: 'agent_unavailable' });
     }
     startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
-    if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
+    pruneStarted();
     const undo = () => startedPer.set(inc.id, (startedPer.get(inc.id) ?? 1) - 1);
 
     // The incident's coach outlived its Live session (limit, idle, lost sideband): bring the AI back into the
@@ -329,17 +352,33 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     if (!hub || !session) return reply.code(404).send({ error: 'no_session' });
     // Nothing to take over (a plain web session, or the floor already passed): harmless.
     if (session.floor !== 'call') return reply.code(204).send();
+    const ask = ReadyZ.safeParse(req.body ?? {});
+    if (!ask.success) return reply.code(400).send({ error: 'bad_request' });
+    // The same page asking again while the floor is moving: nothing more to do.
+    if (hub.handingOver && ask.data.handoverId && ask.data.handoverId === hub.preparedId) return reply.code(204).send();
     if (!session.hasPendingWeb) return reply.code(409).send({ error: 'no_handover' });
+    // Only the page that was prepared last may take the floor: a late ready from an expired one is refused.
+    if (!ask.data.handoverId || ask.data.handoverId !== hub.preparedId) return reply.code(409).send({ error: 'stale_handover' });
     if (hub.pending != null) timers.clear(hub.pending);
-    hub.pending = null;
-    try {
-      await session.takeFloorForWeb();
-    } catch {
-      return reply.code(409).send({ error: 'handover_failed' });
-    }
+    hub.pending = 'handover'; // still holds its place in the caps until the swap is done
+    hub.handingOver = true;
+    // In this order, and the count runs throughout: (a) the call says its closing line and the server waits for it to
+    // finish playing (at most 8 s), (b) the call is hung up and its Live session closed, (c) only then the floor
+    // moves and `floor: web` goes out. A call that dropped first goes straight to (c).
     const after = hub.handover;
     hub.handover = null;
-    if (after) void after().catch(() => {});
+    void (async () => {
+      try {
+        if (after) await after();
+        await session.takeFloorForWeb();
+      } catch {
+        session.discardWeb();
+      } finally {
+        hub.pending = null;
+        hub.preparedId = null;
+        hub.handingOver = false;
+      }
+    })();
     return reply.code(204).send();
   });
 
@@ -348,6 +387,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   const hubApi: AgentHubApi = {
     openai,
     liveCount,
+    trackedIncidents: () => startedPer.size,
     setExternalLoad(fn) {
       externalLoad = fn;
     },
@@ -355,6 +395,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       if ((startedPer.get(incidentId) ?? 0) >= ctx.config.agentMaxPerIncident) return null;
       const hub = hubFor(incidentId);
       if (hub.session && !hub.session.isClosed) return null;
+      pruneStarted();
       startedPer.set(incidentId, (startedPer.get(incidentId) ?? 0) + 1);
       const session = build((ev) => {
         for (const sub of [...hub.subs]) sub(ev);
