@@ -159,6 +159,7 @@ const REASON_TEXT: Record<RefusalReason, string> = {
   reply_before_question: 'the reply came before the question ended',
   verdict_not_clear_yes: 'reply unclear',
   low_confidence: 'reply not certain enough',
+  reply_is_hedged: 'the reply sounded unsure',
   reply_does_not_say_it: 'the reply did not say it in words',
   confirmation_superseded: 'a newer question replaced it',
   reply_superseded: 'the caller spoke again',

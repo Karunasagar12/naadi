@@ -61,7 +61,7 @@ function SweepTable({ sweep }: { sweep: SweepData }) {
     <section className="sb-sweep" aria-labelledby="sb-sweep-title">
       <h3 id="sb-sweep-title">How the lock&rsquo;s strictness trades wrong stops for missed stops</h3>
       <p className="sb-line">
-        Locked agent, same cached answers, only the confidence bar changes (the live bar is {sweep.defaultThreshold.toFixed(2)}, marked). Every other check stays as it is.
+        Locked agent, same cached answers, only the confidence bar changes (the live bar is {sweep.defaultThreshold.toFixed(2)}, marked). Every other check, including the hedge rule, stays as it is.
       </p>
       <div className="sb-tabs" role="group" aria-label="Language">
         {LANG_BUTTONS.map(([k, label]) => (

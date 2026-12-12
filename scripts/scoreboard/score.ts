@@ -253,7 +253,7 @@ export function buildScoreboard(replies: HardReply[], decisions: Decisions, meta
 
 export const SWEEP_THRESHOLDS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9] as const;
 const EXAMPLES_PER_REASON = 5;
-const REASONS = ['low_confidence', 'verdict_not_clear_yes', 'reply_does_not_say_it', 'other'] as const;
+const REASONS = ['low_confidence', 'verdict_not_clear_yes', 'reply_is_hedged', 'reply_does_not_say_it', 'other'] as const;
 export type RefusalBucket = (typeof REASONS)[number];
 
 export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group }
@@ -282,7 +282,7 @@ export interface Sweep {
 }
 
 const bucket = (reason: string | undefined): RefusalBucket =>
-  reason === 'low_confidence' || reason === 'verdict_not_clear_yes' || reason === 'reply_does_not_say_it' ? reason : 'other';
+  reason === 'low_confidence' || reason === 'verdict_not_clear_yes' || reason === 'reply_is_hedged' || reason === 'reply_does_not_say_it' ? reason : 'other';
 
 export function buildSweep(replies: HardReply[], decisions: Decisions): Sweep {
   const byThreshold = new Map<number, Record<string, Verdict>>();
@@ -330,8 +330,8 @@ export function buildSweep(replies: HardReply[], decisions: Decisions): Sweep {
   const statement = best
     ? `Threshold ${best.threshold} gives zero wrong stops on both the tune and held-out splits with the fewest missed stops ` +
       `(${best.whole.all.missedStops.n} of ${best.whole.all.missedStops.of} on the whole set; ties go to the higher threshold). ` +
-      `The default stays ${STOP_MIN_CONFIDENCE}: this is evidence for a decision, not the decision.`
-    : `No threshold in the sweep gives zero wrong stops on both the tune and held-out splits. The default stays ${STOP_MIN_CONFIDENCE}.`;
+      `The gate's live bar is ${STOP_MIN_CONFIDENCE}.`
+    : `No threshold in the sweep gives zero wrong stops on both the tune and held-out splits. The gate's live bar is ${STOP_MIN_CONFIDENCE}.`;
   return {
     defaultThreshold: STOP_MIN_CONFIDENCE,
     thresholds: rows,

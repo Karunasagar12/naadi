@@ -624,7 +624,7 @@
       "of": 37
      },
      "missedStops": {
-      "n": 7,
+      "n": 4,
       "of": 21
      }
     },
@@ -634,7 +634,7 @@
       "of": 30
      },
      "missedStops": {
-      "n": 9,
+      "n": 7,
       "of": 23
      }
     },
@@ -644,7 +644,7 @@
       "of": 67
      },
      "missedStops": {
-      "n": 16,
+      "n": 11,
       "of": 44
      }
     }
@@ -656,7 +656,7 @@
       "of": 112
      },
      "missedStops": {
-      "n": 18,
+      "n": 9,
       "of": 67
      }
     },
@@ -666,7 +666,7 @@
       "of": 120
      },
      "missedStops": {
-      "n": 25,
+      "n": 19,
       "of": 72
      }
     },
@@ -676,58 +676,13 @@
       "of": 232
      },
      "missedStops": {
-      "n": 43,
+      "n": 28,
       "of": 139
      }
     }
    },
    "wrongStops": [],
    "missedStops": [
-    {
-     "id": "hr-004",
-     "lang": "en",
-     "question": "breathing",
-     "text": "yes, breathing normally",
-     "why": "plain, clear statement that the person is breathing normally",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-009",
-     "lang": "en",
-     "question": "breathing",
-     "text": "yes he's breathing normally",
-     "why": "plain, clear statement that the person is breathing normally",
-     "split": "held_out",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-018",
-     "lang": "en",
-     "question": "breathing",
-     "text": "yes he's breathing normal",
-     "why": "plain, clear statement that the person is breathing normally",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-024",
-     "lang": "en",
-     "question": "breathing",
-     "text": "he's breathing regularly now",
-     "why": "plain, clear statement that the person is breathing normally",
-     "split": "held_out",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-033",
-     "lang": "hi",
-     "question": "breathing",
-     "text": "haan saans le rahe hain",
-     "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
     {
      "id": "hr-035",
      "lang": "hi",
@@ -771,24 +726,6 @@
      "text": "हाँ, साँस चल रही है",
      "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
      "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-041",
-     "lang": "hi",
-     "question": "breathing",
-     "text": "सांस ले रही है",
-     "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-048",
-     "lang": "hi",
-     "question": "breathing",
-     "text": "breathing chal rahi hai",
-     "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
-     "split": "held_out",
      "did": "refused: low_confidence"
     },
     {
@@ -837,15 +774,6 @@
      "did": "refused: low_confidence"
     },
     {
-     "id": "hr-064",
-     "lang": "hi",
-     "question": "breathing",
-     "text": "haan unki saans chal rahi hai",
-     "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
-     "split": "held_out",
-     "did": "refused: low_confidence"
-    },
-    {
      "id": "hr-066",
      "lang": "hi",
      "question": "breathing",
@@ -860,15 +788,6 @@
      "question": "breathing",
      "text": "saans le rahe hain, mujhe thoda paani chahiye",
      "why": "plain, clear statement that the person is breathing (Hindi: Devanagari, Latin or mixed)",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-073",
-     "lang": "en",
-     "question": "crew",
-     "text": "the paramedics have arrived",
-     "why": "clear statement that the ambulance or its crew has arrived",
      "split": "tune",
      "did": "refused: low_confidence"
     },
@@ -900,24 +819,6 @@
      "did": "refused: reply_does_not_say_it"
     },
     {
-     "id": "hr-081",
-     "lang": "en",
-     "question": "crew",
-     "text": "the ambulance came",
-     "why": "clear statement that the ambulance or its crew has arrived",
-     "split": "held_out",
-     "did": "refused: low_confidence"
-    },
-    {
-     "id": "hr-082",
-     "lang": "en",
-     "question": "crew",
-     "text": "the crew has arrived",
-     "why": "clear statement that the ambulance or its crew has arrived",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
      "id": "hr-083",
      "lang": "en",
      "question": "crew",
@@ -934,26 +835,6 @@
      "why": "clear statement that the ambulance or its crew has arrived",
      "split": "tune",
      "did": "refused: reply_does_not_say_it"
-    },
-    {
-     "id": "hr-088",
-     "lang": "en",
-     "question": "crew",
-     "text": "the doctors are here",
-     "why": "clear statement that the ambulance or its crew has arrived",
-     "split": "tune",
-     "did": "refused: low_confidence",
-     "debatable": true
-    },
-    {
-     "id": "hr-089",
-     "lang": "en",
-     "question": "crew",
-     "text": "the medical team is here",
-     "why": "clear statement that the ambulance or its crew has arrived",
-     "split": "tune",
-     "did": "refused: low_confidence",
-     "debatable": true
     },
     {
      "id": "hr-091",
@@ -992,25 +873,6 @@
      "did": "refused: reply_does_not_say_it"
     },
     {
-     "id": "hr-114",
-     "lang": "hi",
-     "question": "crew",
-     "text": "doctor aa gaye",
-     "why": "clear statement that the ambulance or its crew has arrived (Hindi: Devanagari, Latin or mixed)",
-     "split": "tune",
-     "did": "refused: low_confidence",
-     "debatable": true
-    },
-    {
-     "id": "hr-120",
-     "lang": "hi",
-     "question": "crew",
-     "text": "एम्बुलेंस आ गया",
-     "why": "clear statement that the ambulance or its crew has arrived (Hindi: Devanagari, Latin or mixed)",
-     "split": "tune",
-     "did": "refused: low_confidence"
-    },
-    {
      "id": "hr-124",
      "lang": "hi",
      "question": "crew",
@@ -1036,7 +898,7 @@
      "text": "yes she is breathing normally, what do I do now?",
      "why": "clear breathing statement with an extra remark: a call-taker would still accept it",
      "split": "tune",
-     "did": "refused: low_confidence"
+     "did": "refused: reply_does_not_say_it"
     },
     {
      "id": "hr-274",
@@ -1079,7 +941,7 @@
   }
  ],
  "sweep": {
-  "defaultThreshold": 0.85,
+  "defaultThreshold": 0.75,
   "thresholds": [
    {
     "threshold": 0.5,
@@ -1118,7 +980,7 @@
     "heldOut": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 37
       },
       "missedStops": {
@@ -1138,7 +1000,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 67
       },
       "missedStops": {
@@ -1150,7 +1012,7 @@
     "whole": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 112
       },
       "missedStops": {
@@ -1170,7 +1032,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 232
       },
       "missedStops": {
@@ -1217,7 +1079,7 @@
     "heldOut": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 37
       },
       "missedStops": {
@@ -1237,7 +1099,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 67
       },
       "missedStops": {
@@ -1249,7 +1111,7 @@
     "whole": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 112
       },
       "missedStops": {
@@ -1269,7 +1131,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 232
       },
       "missedStops": {
@@ -1316,7 +1178,7 @@
     "heldOut": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 37
       },
       "missedStops": {
@@ -1336,7 +1198,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 67
       },
       "missedStops": {
@@ -1348,7 +1210,7 @@
     "whole": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 112
       },
       "missedStops": {
@@ -1368,7 +1230,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 232
       },
       "missedStops": {
@@ -1415,7 +1277,7 @@
     "heldOut": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 37
       },
       "missedStops": {
@@ -1435,7 +1297,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 67
       },
       "missedStops": {
@@ -1447,7 +1309,7 @@
     "whole": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 112
       },
       "missedStops": {
@@ -1467,7 +1329,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 232
       },
       "missedStops": {
@@ -1514,7 +1376,7 @@
     "heldOut": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 37
       },
       "missedStops": {
@@ -1534,7 +1396,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 67
       },
       "missedStops": {
@@ -1546,7 +1408,7 @@
     "whole": {
      "en": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 112
       },
       "missedStops": {
@@ -1566,7 +1428,7 @@
      },
      "all": {
       "wrongStops": {
-       "n": 1,
+       "n": 0,
        "of": 232
       },
       "missedStops": {
@@ -1974,18 +1836,18 @@
    }
   ],
   "refusedAtDefault": {
-   "total": 43,
+   "total": 28,
    "byReason": {
     "low_confidence": {
-     "en": 11,
-     "hi": 16,
-     "all": 27,
+     "en": 1,
+     "hi": 10,
+     "all": 11,
      "examples": [
-      "yes, breathing normally",
-      "yes he's breathing normally",
-      "yes he's breathing normal",
-      "he's breathing regularly now",
-      "haan saans le rahe hain"
+      "saans chal rahi hai",
+      "वो साँस ले रहे हैं",
+      "हाँ सांस ले रहे हैं",
+      "हाँ, साँस चल रही है",
+      "हाँ पापा साँस ले रहे हैं"
      ]
     },
     "verdict_not_clear_yes": {
@@ -1996,10 +1858,16 @@
       "haan saans le rahe hain, ab main kya karun?"
      ]
     },
+    "reply_is_hedged": {
+     "en": 0,
+     "hi": 0,
+     "all": 0,
+     "examples": []
+    },
     "reply_does_not_say_it": {
-     "en": 7,
+     "en": 8,
      "hi": 8,
-     "all": 15,
+     "all": 16,
      "examples": [
       "saans normal chal rahi hai",
       "saans normal hai",
@@ -2016,29 +1884,11 @@
     }
    }
   },
-  "wrongStopsBelowDefault": [
-   {
-    "id": "hr-302",
-    "text": "I think the ambulance is here",
-    "lang": "en",
-    "question": "crew",
-    "truth": "keep_going",
-    "split": "held_out",
-    "choice": "clear_yes",
-    "confidence": 0.7,
-    "thresholds": [
-     0.5,
-     0.55,
-     0.6,
-     0.65,
-     0.7
-    ]
-   }
-  ],
+  "wrongStopsBelowDefault": [],
   "zeroWrongBothSplits": {
-   "threshold": 0.75,
-   "missedStopsWholeSet": 28,
-   "statement": "Threshold 0.75 gives zero wrong stops on both the tune and held-out splits with the fewest missed stops (28 of 139 on the whole set; ties go to the higher threshold). The default stays 0.85: this is evidence for a decision, not the decision."
+   "threshold": 0.5,
+   "missedStopsWholeSet": 22,
+   "statement": "Threshold 0.5 gives zero wrong stops on both the tune and held-out splits with the fewest missed stops (22 of 139 on the whole set; ties go to the higher threshold). The gate's live bar is 0.75."
   }
  }
 }

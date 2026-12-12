@@ -25,7 +25,15 @@ import { NEWS_LINES } from './network.js';
  */
 
 export const CONFIRM_TTL_MS = 12000;
-export const STOP_MIN_CONFIDENCE = 0.85;
+/**
+ * The lowest Decisions confidence a stop will be accepted at. Chosen from the hard-call scoreboard sweep (12 Dec 2026,
+ * 371 labelled replies, cached real Decisions answers): 0.75 is the highest bar-lowering step with zero wrong stops on
+ * BOTH the tune and the held-out split, and it refuses far fewer genuine confirmations than the earlier 0.85. The data and
+ * the scripts that reproduce it live in scripts/scoreboard/ (answers in out/decisions.json, result in
+ * apps/web/public/coach2/scoreboard.json under "sweep"). The one wrong stop that appeared below 0.75 was a hedge
+ * ("I think the ambulance is here" at 0.7), which is now refused whatever the confidence: see `isHedged`.
+ */
+export const STOP_MIN_CONFIDENCE = 0.75;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
 export const MAX_STOP_REFUSALS = 4;
 
@@ -69,7 +77,7 @@ export type RefusalReason =
   | 'unknown_tool' | 'bad_arguments' | 'stale' | 'wrong_phase'
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
-  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it'
+  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_is_hedged' | 'reply_does_not_say_it'
   | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed';
 
 export interface ToolOutcome {
@@ -615,7 +623,31 @@ function namesTheThing(text: string, kind: StopKind): boolean {
 }
 
 /** Refusals about what the reply said count towards the one retry; procedural ones do not. */
-const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_does_not_say_it'];
+const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it'];
+
+/**
+ * Doubt markers. A reply containing one is never evidence for a stop, whatever the confidence: "I think the ambulance is
+ * here" is a guess, and a guess must not stop compressions. English, then Hindi in Latin letters, then Devanagari.
+ * Matched as whole words or phrases (spaces inside a phrase may be any run of whitespace): "maybelline" and "hogaya" are
+ * not hedges, "hogi" and "hoga" are only as whole words.
+ */
+const HEDGE_MARKERS: readonly string[] = [
+  'i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully',
+  'should be', 'must be', 'could be',
+  'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
+  'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+];
+// A "word" character is a letter, a combining mark (Devanagari vowel signs are marks), a digit or an underscore.
+const WORD = '[\\p{L}\\p{M}\\p{N}_]';
+const HEDGE_RE = new RegExp(
+  `(?<!${WORD})(?:${HEDGE_MARKERS.map((m) => m.normalize('NFC').split(' ').join('\\s+')).join('|')})(?!${WORD})`,
+  'iu',
+);
+
+/** True when the reply contains a doubt marker (see HEDGE_MARKERS). Never throws. */
+export function isHedged(text: string): boolean {
+  return typeof text === 'string' && HEDGE_RE.test(text.normalize('NFC'));
+}
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
   const conf = s.confirmation;
@@ -642,6 +674,9 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   if (reply.at < conf.playedAt) return fail('reply_before_question');
   if (reply.verdict !== 'clear_yes') return fail('verdict_not_clear_yes');
   if (reply.confidence < STOP_MIN_CONFIDENCE) return fail('low_confidence');
+
+  // A guess is not a confirmation, however sure the check is of the words.
+  if (isHedged(reply.text)) return fail('reply_is_hedged');
 
   const matched = matchIntent(reply.text, s.coach.lang)?.intent;
   // The machine only accepts BREATHING for the breathing question and AMBULANCE for the crew

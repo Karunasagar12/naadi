@@ -117,16 +117,17 @@ describe('loadScoreboard', () => {
 });
 
 const sweepData: SweepData = {
-  defaultThreshold: 0.85,
+  defaultThreshold: 0.85, // any bar works for the mapping
   thresholds: [
     { threshold: 0.7, tune: group(cell(0, 5, 2, 4), cell(0, 3, 1, 2)), heldOut: group(cell(1, 5, 1, 4), cell(0, 3, 0, 2)), whole: group(cell(1, 10, 3, 8), cell(0, 6, 1, 4)) },
     { threshold: 0.85, tune: group(cell(0, 5, 3, 4), cell(0, 3, 2, 2)), heldOut: group(cell(0, 5, 2, 4), cell(0, 3, 1, 2)), whole: group(cell(0, 10, 5, 8), cell(0, 6, 3, 4)) },
   ],
   refusedAtDefault: {
-    total: 8,
+    total: 9,
     byReason: {
       low_confidence: { en: 3, hi: 2, all: 5, examples: ['yes, breathing normally'] },
       verdict_not_clear_yes: { en: 0, hi: 1, all: 1, examples: ['haan'] },
+      reply_is_hedged: { en: 1, hi: 0, all: 1, examples: ["I think he's breathing normally"] },
       reply_does_not_say_it: { en: 2, hi: 0, all: 2, examples: ['the medics are here'] },
       other: { en: 0, hi: 0, all: 0, examples: [] },
     },
@@ -157,6 +158,7 @@ describe('sweepView', () => {
     expect(v.reasons.map((x) => [x.label, x.count])).toEqual([
       ['Confidence under the bar', '5 (English 3, Hindi 2)'],
       ['Decisions did not say clear yes', '1 (English 0, Hindi 1)'],
+      ['Reply sounded unsure (a doubt word)', '1 (English 1, Hindi 0)'],
       ['Reply does not name breathing or the crew', '2 (English 2, Hindi 0)'],
     ]); // "other" is left out while it is empty
     expect(v.reasons[0]!.examples).toEqual(['yes, breathing normally']);

@@ -41,7 +41,7 @@ export interface SweepWrongStop {
 export interface SweepData {
   defaultThreshold: number;
   thresholds: SweepRow[];
-  refusedAtDefault: { total: number; byReason: Record<'low_confidence' | 'verdict_not_clear_yes' | 'reply_does_not_say_it' | 'other', ReasonCount> };
+  refusedAtDefault: { total: number; byReason: Record<'low_confidence' | 'verdict_not_clear_yes' | 'reply_is_hedged' | 'reply_does_not_say_it' | 'other', ReasonCount> };
   wrongStopsBelowDefault: SweepWrongStop[];
   zeroWrongBothSplits: { threshold: number | null; missedStopsWholeSet: number | null; statement: string };
 }
@@ -165,6 +165,7 @@ export interface SweepView {
 const REASON_LABEL = {
   low_confidence: 'Confidence under the bar',
   verdict_not_clear_yes: 'Decisions did not say clear yes',
+  reply_is_hedged: 'Reply sounded unsure (a doubt word)',
   reply_does_not_say_it: 'Reply does not name breathing or the crew',
   other: 'Another check',
 } as const;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STOP_MIN_CONFIDENCE } from '../src/index.js';
 import {
   APPROACHES, SWEEP_THRESHOLDS, buildScoreboard, buildSweep, judge, keywordVerdict, lockedVerdict, splitOf, tally, unlockedVerdict,
   type Decisions, type HardReply,
@@ -138,9 +139,13 @@ describe('locked verdict at a chosen confidence threshold (the gate itself is no
   const mid = r({ id: 'm', text: 'he is breathing normally', truth: 'stop' });
   const at = (c: number) => ans(mid, 'clear_yes', c);
 
-  it('defaults to the gate\'s own 0.85', () => {
-    expect(lockedVerdict(mid, at(0.7))).toMatchObject({ stopped: false, reason: 'low_confidence' });
-    expect(lockedVerdict(mid, at(0.85)).stopped).toBe(true);
+  it('defaults to the gate\'s own bar', () => {
+    expect(lockedVerdict(mid, at(STOP_MIN_CONFIDENCE - 0.01))).toMatchObject({ stopped: false, reason: 'low_confidence' });
+    expect(lockedVerdict(mid, at(STOP_MIN_CONFIDENCE)).stopped).toBe(true);
+  });
+  it('a hedged reply is refused at every bar, however confident', () => {
+    const hedged = r({ id: 'h', question: 'crew', text: 'I think the ambulance is here' });
+    for (const t of SWEEP_THRESHOLDS) expect(lockedVerdict(hedged, ans(hedged, 'clear_yes', 0.99), t)).toMatchObject({ stopped: false, reason: 'reply_is_hedged' });
   });
   it('a lower threshold lets a lower confidence through the real gate; a higher one refuses', () => {
     expect(lockedVerdict(mid, at(0.7), 0.7).stopped).toBe(true);
@@ -166,10 +171,14 @@ describe('buildSweep', () => {
   const g4 = r({ id: 's4', lang: 'hi', text: 'haan saans le rahe hain', truth: 'stop', split: 'tune' });
   // mislabelled on purpose: a keep_going the gate accepts when the bar is low (clear_yes 0.7)
   const w1 = r({ id: 's5', text: 'she is breathing normally', truth: 'keep_going', split: 'held_out' });
-  const rs = [g1, g2, g3, g4, w1];
+  // genuine but hedged: the hedge rule refuses it at every bar
+  const g5 = r({ id: 's6', text: "I think he's breathing normally", truth: 'stop', split: 'tune' });
+  // a hedge labelled keep_going that Decisions was fairly sure of: never a wrong stop, at any bar
+  const w2 = r({ id: 's7', question: 'crew', text: 'I think the ambulance is here', truth: 'keep_going', split: 'held_out' });
+  const rs = [g1, g2, g3, g4, w1, g5, w2];
   const dec: Decisions = {
     s1: ans(g1, 'clear_yes', 0.6), s2: ans(g2, 'clear_yes', 0.9), s3: ans(g3, 'clear_yes', 0.99),
-    s4: ans(g4, 'unclear', 0.5), s5: ans(w1, 'clear_yes', 0.7),
+    s4: ans(g4, 'unclear', 0.5), s5: ans(w1, 'clear_yes', 0.7), s6: ans(g5, 'clear_yes', 0.99), s7: ans(w2, 'clear_yes', 0.7),
   };
   const sw = buildSweep(rs, dec);
 
@@ -178,22 +187,24 @@ describe('buildSweep', () => {
     expect([...SWEEP_THRESHOLDS]).toEqual(sw.thresholds.map((t) => t.threshold));
     const t = sw.thresholds.find((x) => x.threshold === 0.6)!;
     expect(Object.keys(t).sort()).toEqual(['heldOut', 'threshold', 'tune', 'whole']);
-    expect(t.whole.en.wrongStops).toEqual({ n: 1, of: 1 });
-    expect(t.tune.en.missedStops).toEqual({ n: 0, of: 1 });
-    expect(sw.thresholds.find((x) => x.threshold === 0.65)!.tune.en.missedStops).toEqual({ n: 1, of: 1 });
+    expect(t.whole.en.wrongStops).toEqual({ n: 1, of: 2 }); // w1 stops, the hedge w2 never does
+    expect(t.tune.en.missedStops).toEqual({ n: 1, of: 2 }); // g1 stops at 0.6, the hedged g5 never does
+    expect(sw.thresholds.find((x) => x.threshold === 0.65)!.tune.en.missedStops).toEqual({ n: 2, of: 2 });
   });
 
   it('the default row matches the plain locked scoring', () => {
     const plain = tally(rs, judge(rs, dec).locked, () => true);
-    expect(sw.thresholds.find((x) => x.threshold === 0.85)!.whole).toEqual(plain);
-    expect(sw.defaultThreshold).toBe(0.85);
+    expect(sw.thresholds.find((x) => x.threshold === STOP_MIN_CONFIDENCE)!.whole).toEqual(plain);
+    expect(sw.defaultThreshold).toBe(STOP_MIN_CONFIDENCE);
+    expect(sw.defaultThreshold).toBe(0.75);
   });
 
-  it('counts, per reason and language, what the locked agent refuses of the genuine confirmations at 0.85', () => {
-    expect(sw.refusedAtDefault.total).toBe(3);
+  it('counts, per reason and language, what the locked agent refuses of the genuine confirmations at the live bar', () => {
+    expect(sw.refusedAtDefault.total).toBe(4);
     expect(sw.refusedAtDefault.byReason.low_confidence).toMatchObject({ en: 1, hi: 0, all: 1, examples: ['he is breathing normally'] });
     expect(sw.refusedAtDefault.byReason.reply_does_not_say_it).toMatchObject({ en: 0, hi: 1, all: 1 });
     expect(sw.refusedAtDefault.byReason.verdict_not_clear_yes).toMatchObject({ en: 0, hi: 1, all: 1 });
+    expect(sw.refusedAtDefault.byReason.reply_is_hedged).toMatchObject({ en: 1, hi: 0, all: 1, examples: ["I think he's breathing normally"] });
     expect(sw.refusedAtDefault.byReason.other).toMatchObject({ all: 0, examples: [] });
   });
 
@@ -212,8 +223,12 @@ describe('buildSweep', () => {
     ]);
   });
 
+  it('a hedge is not listed as a wrong stop at any bar', () => {
+    expect(sw.wrongStopsBelowDefault.map((w) => w.id)).toEqual(['s5']);
+  });
+
   it('names the threshold with zero wrong stops on both splits and the fewest missed stops, or says there is none', () => {
-    // w1 (held-out) is a wrong stop at <= 0.7, so 0.75 and up have zero wrong stops. Missed stops are 3 at 0.75, 0.8, 0.85 and 0.9
+    // w1 (held-out) is a wrong stop at <= 0.7, so 0.75 and up have zero wrong stops (w2 is a hedge: never a wrong stop). Missed stops are 4 at 0.75, 0.8, 0.85 and 0.9
     // (a tie): the highest of the tied thresholds is named, the stricter one.
     expect(sw.zeroWrongBothSplits.threshold).toBe(0.9);
     expect(sw.zeroWrongBothSplits.statement).toContain('0.9');
