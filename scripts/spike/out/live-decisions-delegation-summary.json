@@ -1,0 +1,184 @@
+{
+  "resolved": {
+    "delegation": {
+      "type": "decisions",
+      "decisions": {
+        "questions": [
+          {
+            "type": "choice",
+            "name": "call_type",
+            "instructions": "What is the call about? collapse = a person collapsed, is unresponsive, or is not breathing.",
+            "choices": [
+              {
+                "value": "collapse"
+              },
+              {
+                "value": "other_emergency"
+              },
+              {
+                "value": "not_emergency"
+              },
+              {
+                "value": "unclear"
+              }
+            ]
+          },
+          {
+            "type": "choice",
+            "name": "language",
+            "instructions": "Which language is the caller speaking?",
+            "choices": [
+              {
+                "value": "en"
+              },
+              {
+                "value": "hi"
+              },
+              {
+                "value": "ta"
+              },
+              {
+                "value": "te"
+              },
+              {
+                "value": "kn"
+              },
+              {
+                "value": "ml"
+              },
+              {
+                "value": "bn"
+              },
+              {
+                "value": "mr"
+              },
+              {
+                "value": "other"
+              }
+            ]
+          }
+        ],
+        "model": "gpt-6-luna"
+      }
+    }
+  },
+  "inputTranscript": " He collapsed and he is not breathing",
+  "outputTranscript": " Okay. Help is on the way. Start CPR now?",
+  "decisionEvents": [
+    {
+      "tMs": 3556,
+      "ev": {
+        "event_id": "event_EuKDigzd6lpkXzMJODB0h",
+        "type": "session.delegation.created",
+        "delegation": {
+          "id": "item_EuKDiFCe9EF17ihSbgCPc",
+          "type": "delegation",
+          "target": "decisions"
+        },
+        "offset_ms": 3600
+      }
+    },
+    {
+      "tMs": 3748,
+      "ev": {
+        "event_id": "event_EuKDisZGNHtZiyMzJIgyo",
+        "type": "decision.event",
+        "delegation_id": "item_EuKDiFCe9EF17ihSbgCPc",
+        "event": {
+          "type": "decision.completed",
+          "decision": {
+            "model": "gpt-6-luna",
+            "answers": [
+              {
+                "type": "choice",
+                "name": "call_type",
+                "choice": "collapse",
+                "probabilities": [
+                  {
+                    "value": "collapse",
+                    "probability": 1
+                  },
+                  {
+                    "value": "other_emergency",
+                    "probability": 0
+                  },
+                  {
+                    "value": "not_emergency",
+                    "probability": 0
+                  },
+                  {
+                    "value": "unclear",
+                    "probability": 0
+                  }
+                ],
+                "confidence": 1
+              },
+              {
+                "type": "choice",
+                "name": "language",
+                "choice": "en",
+                "probabilities": [
+                  {
+                    "value": "en",
+                    "probability": 0.99
+                  },
+                  {
+                    "value": "hi",
+                    "probability": 0
+                  },
+                  {
+                    "value": "ta",
+                    "probability": 0
+                  },
+                  {
+                    "value": "te",
+                    "probability": 0
+                  },
+                  {
+                    "value": "kn",
+                    "probability": 0
+                  },
+                  {
+                    "value": "ml",
+                    "probability": 0
+                  },
+                  {
+                    "value": "bn",
+                    "probability": 0
+                  },
+                  {
+                    "value": "mr",
+                    "probability": 0
+                  },
+                  {
+                    "value": "other",
+                    "probability": 0.01
+                  }
+                ],
+                "confidence": 0.99
+              }
+            ],
+            "usage": {
+              "input_tokens": 280,
+              "input_tokens_details": {
+                "cached_tokens": 0,
+                "cache_write_tokens": 0
+              },
+              "output_tokens": 0,
+              "output_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "total_tokens": 280
+            }
+          }
+        },
+        "source_event_id": null,
+        "source_event_type": null,
+        "trigger_id": null
+      }
+    }
+  ],
+  "usage": {
+    "seconds": 11
+  }
+}

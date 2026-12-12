@@ -1,0 +1,47 @@
+   0.00 session.started 
+   1.89 CALL  Hello
+   2.50 CALL  ? My
+   2.90 CALL  father
+   3.60 CALL  collapsed
+   3.60 VOICE Tap his
+   3.78 VOICE shoulders
+   4.41 CALL  . He has
+   4.61 CALL  not
+   5.13 CALL  responding and
+   5.33 CALL  he has
+   5.52 CALL  not
+   6.04 CALL  breathing
+   6.24 VOICE and shout
+   6.27 session.delegation.created 
+   6.45 VOICE his
+   6.50 DECIDE clear_no 0.53
+   6.64 VOICE name.
+   7.43 TOOL  start_compressions {}
+   7.65 VOICE Any response
+   8.22 VOICE ?
+   8.85 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.75 BRAIN Get someone to call 108 now. Push hard and fast in the centre of his chest.
+  12.44 VOICE Get someone to call one zero eight now.
+  14.44 VOICE Push hard and fast in the center
+  15.05 VOICE of his chest.
+  17.89 CALL  My
+  18.30 CALL  arms
+  18.75 CALL  hurt
+  18.89 CALL  . I
+  19.35 CALL  can't
+  19.52 CALL  do
+  19.92 CALL  this
+  20.64 VOICE Mm-h
+  20.68 session.delegation.created 
+  20.82 VOICE m.
+  22.57 TOOL  record {"fact":"Caller says their arms hurt and they feel they can't continue pushing."}
+  23.73 BRAIN Keep your arms straight and use your body weight to keep pushing.
+  25.29 VOICE Keep your arms straight and
+  26.44 VOICE use your body weight to push.
+  27.63 VOICE You're doing well.
+  28.64 VOICE Keep going.
+  43.44 VOICE Push hard.
+  44.04 VOICE Push fast.
+  44.85 VOICE Follow
+  45.44 VOICE the beat.
+  50.23 session.closed {"t":1797100367104,"event_id":"event_EuMBjo1BJr9DCHooSd7y4","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuMAup3oMA5BL2SJS2hlOX1V

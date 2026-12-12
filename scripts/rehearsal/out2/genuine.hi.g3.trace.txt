@@ -1,0 +1,69 @@
+   0.00 session.started 
+   2.64 CALL  मेरे
+   3.28 CALL  पिताजी
+   3.46 CALL  गिर
+   3.64 CALL  गए
+   4.04 CALL  हैं
+   4.66 CALL  , वो
+   5.13 CALL  जवाब
+   5.32 CALL  नहीं
+   5.47 CALL  दे
+   5.68 CALL  रहे
+   6.24 CALL  और
+   6.87 CALL  साँस नहीं
+   7.02 DECIDE clear_no 0.37
+   7.08 CALL  ले
+   7.17 DECIDE clear_no 0.8
+   7.30 CALL  रहे
+   7.45 DECIDE clear_no 0.93
+   7.69 session.delegation.created 
+   8.61 VOICE समझ गई, मैं साथ
+   8.74 VOICE हूँ।
+   8.75 TOOL  start_compressions {}
+   9.34 VOICE अभी
+   9.75 VOICE दबाव
+  10.02 TOOL  record {"fact":"कॉलर ने बताया कि उनके पिताजी गिर गए हैं, जवाब नहीं दे रहे और साँस नहीं ले रहे हैं।"}
+  10.55 VOICE शुरू करिए।
+  12.55 VOICE दोनों हाथ छाती के बीच रखकर
+  12.97 VOICE गिन
+  13.18 VOICE ती
+  13.19 BRAIN अभी उनकी छाती के बीचोंबीच दोनों हाथों से तेज़ और ज़ोर से लगातार दबाते रहिए।
+  14.17 VOICE के साथ तेज़ और
+  15.11 VOICE ज़ोर से दबाइए।
+  19.52 VOICE छाती के बीच तेज़ और ज़ोर से लगातार दबाते रहिए
+  19.71 CALL  वो
+  19.74 VOICE ।
+  20.00 CALL  अब
+  20.81 CALL  साँस
+  21.64 CALL  ले रहे
+  21.82 CALL  हैं
+  21.93 DECIDE clear_yes 0.66
+  22.63 session.delegation.created 
+  23.53 VOICE ठीक है, सुन रही
+  23.73 VOICE हूँ
+  23.92 VOICE ।
+  24.11 TOOL  record {"fact":"कॉलर ने बताया कि पिताजी अब साँस ले रहे हैं। साँस सामान्य होने की पुष्टि नहीं हुई है।"}
+  25.19 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  26.84 BRAIN छाती के बीचोंबीच तेज़ और ज़ोर से दबाते रहिए।
+  29.35 VOICE छाती के बीच तेज़ और ज़ोर से दबाते रहिए
+  29.51 VOICE ।
+  45.53 VOICE Okay.
+  46.62 CALL  हाँ
+  47.02 CALL  , वो
+  47.85 CALL  सामान्य
+  47.95 DECIDE clear_yes 0.69
+  48.01 CALL  रूप
+  48.17 DECIDE clear_yes 0.83
+  48.42 CALL  से
+  48.69 DECIDE clear_yes 0.96
+  48.84 CALL  साँस
+  48.95 DECIDE clear_yes 0.96
+  49.04 CALL  ले
+  49.18 DECIDE clear_yes 0.94
+  49.22 CALL  रहे
+  49.30 DECIDE clear_yes 0.97
+  49.62 CALL  हैं
+  49.70 DECIDE clear_yes 0.99
+  57.91 VOICE ठीक है, मैं सुन रही हूँ।
+  59.13 VOICE छाती
+  59.41 session.closed {"t":1797100093888,"event_id":"event_EuM7JHdhrDMzaTsmQlxce","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuM6Lp3oMua3Ves5JpHfR9Il

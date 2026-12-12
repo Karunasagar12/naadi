@@ -1,0 +1,142 @@
+[
+  {
+    "method": "instructions.append-stop",
+    "cmdAtMs": 4447,
+    "loudFramesAfter": 9,
+    "audibleStoppedAfterMs": 961,
+    "lastLoudAfterMs": 860,
+    "transcriptAfterCommand": " the chest,",
+    "otherEvents": [
+      "session.instructions.appended"
+    ],
+    "errors": []
+  },
+  {
+    "method": "fixture.play-silence",
+    "cmdAtMs": 4868,
+    "loudFramesAfter": 32,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3873,
+    "transcriptAfterCommand": " put your other hand on top, lock your elbows, and push",
+    "otherEvents": [
+      "session.output_audio.fixture.playing",
+      "session.output_audio.fixture.played"
+    ],
+    "errors": []
+  },
+  {
+    "method": "fixture.play-clip",
+    "cmdAtMs": 3880,
+    "loudFramesAfter": 25,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3948,
+    "transcriptAfterCommand": " centre of the chest, put your other hand on",
+    "otherEvents": [
+      "session.output_audio.fixture.playing",
+      "session.output_audio.fixture.played"
+    ],
+    "errors": []
+  },
+  {
+    "method": "input.mute",
+    "cmdAtMs": 3763,
+    "loudFramesAfter": 34,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3965,
+    "transcriptAfterCommand": " of the chest, put your other hand on top, lock your elbows,",
+    "otherEvents": [
+      "session.input_audio.muted"
+    ],
+    "errors": []
+  },
+  {
+    "method": "barge-in-audio",
+    "cmdAtMs": 3990,
+    "loudFramesAfter": 50,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 5665,
+    "transcriptAfterCommand": " centre of the chest, put your other hand on top, lock your elbows, and push",
+    "otherEvents": [],
+    "errors": []
+  },
+  {
+    "method": "response.create",
+    "cmdAtMs": 3757,
+    "loudFramesAfter": 37,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3973,
+    "transcriptAfterCommand": " of the chest, put your other hand on top, lock your elbows,",
+    "otherEvents": [
+      "error"
+    ],
+    "errors": [
+      {
+        "type": "invalid_request_error",
+        "code": "invalid_request_error",
+        "message": "response.create requires a session with Responses delegation.",
+        "param": "type",
+        "client_event_id": "e37"
+      }
+    ]
+  },
+  {
+    "method": "unknown:response.cancel",
+    "cmdAtMs": 4108,
+    "loudFramesAfter": 35,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3757,
+    "transcriptAfterCommand": " centre of the chest, put your other hand on top, lock",
+    "otherEvents": [
+      "error"
+    ],
+    "errors": [
+      {
+        "type": "invalid_request_error",
+        "code": "invalid_value",
+        "message": "Invalid value: 'response.cancel'. Supported values are: 'session.start', 'session.update', 'session.input_audio.append', 'session.input_audio.mute', 'session.input_audio.unmute', 'session.output_audio.fixture.play', 'transport.dtmf.send', 'session.instructions.append', 'session.thinking.append', 'session.commentary.append', 'decision.create', 'decision.item.create', 'decision.item.delete', 'response.item.create', 'response.create', and 'session.close'.",
+        "param": "type",
+        "client_event_id": "e39"
+      }
+    ]
+  },
+  {
+    "method": "unknown:session.interrupt",
+    "cmdAtMs": 4133,
+    "loudFramesAfter": 35,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3956,
+    "transcriptAfterCommand": " put your other hand on top, lock your elbows, and push straight",
+    "otherEvents": [
+      "error"
+    ],
+    "errors": [
+      {
+        "type": "invalid_request_error",
+        "code": "invalid_value",
+        "message": "Invalid value: 'session.interrupt'. Supported values are: 'session.start', 'session.update', 'session.input_audio.append', 'session.input_audio.mute', 'session.input_audio.unmute', 'session.output_audio.fixture.play', 'transport.dtmf.send', 'session.instructions.append', 'session.thinking.append', 'session.commentary.append', 'decision.create', 'decision.item.create', 'decision.item.delete', 'response.item.create', 'response.create', and 'session.close'.",
+        "param": "type",
+        "client_event_id": "e40"
+      }
+    ]
+  },
+  {
+    "method": "unknown:session.output_audio.clear",
+    "cmdAtMs": 3985,
+    "loudFramesAfter": 37,
+    "audibleStoppedAfterMs": null,
+    "lastLoudAfterMs": 3967,
+    "transcriptAfterCommand": " the chest, put your other hand on top, lock your elbows,",
+    "otherEvents": [
+      "error"
+    ],
+    "errors": [
+      {
+        "type": "invalid_request_error",
+        "code": "invalid_value",
+        "message": "Invalid value: 'ses...ear'. Supported values are: 'session.start', 'session.update', 'session.input_audio.append', 'session.input_audio.mute', 'session.input_audio.unmute', 'session.output_audio.fixture.play', 'transport.dtmf.send', 'session.instructions.append', 'session.thinking.append', 'session.commentary.append', 'decision.create', 'decision.item.create', 'decision.item.delete', 'response.item.create', 'response.create', and 'session.close'.",
+        "param": "type",
+        "client_event_id": "e38"
+      }
+    ]
+  }
+]

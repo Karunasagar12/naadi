@@ -1,0 +1,85 @@
+   0.00 session.started 
+   3.42 VOICE उनके कंधे थपथपाइए
+   3.58 CALL  मेरे पित
+   3.81 CALL  ाजी गिर
+   3.98 CALL  गए
+   3.98 VOICE और
+   4.21 CALL  हैं
+   4.81 VOICE ज़ोर से नाम
+   5.01 CALL  । वो
+   5.21 VOICE पुकार
+   5.40 CALL  जवाब
+   5.40 VOICE िए
+   5.63 CALL  नहीं
+   5.81 CALL  दे
+   5.81 VOICE ।
+   6.21 CALL  रहे
+   6.62 CALL  और
+   6.83 VOICE हाँ
+   7.01 CALL  साँस
+   7.01 VOICE ,
+   7.22 CALL  नहीं
+   7.22 VOICE मैं
+   7.34 DECIDE clear_no 0.61
+   7.41 CALL  ले
+   7.41 VOICE समझ
+   7.50 DECIDE clear_no 0.52
+   7.67 CALL  रहे
+   7.67 VOICE रही
+   7.75 DECIDE clear_no 0.85
+   8.86 VOICE हूँ, अभी किसी से
+  10.84 VOICE 108 पर कॉल करवाइए।
+  14.65 VOICE दोनों हाथ छाती के बीच में रखकर ज़ोर से और तेज़ दबाना
+  18.04 VOICE शुरू कीजिए, गिनती कह रही होगी उसी के साथ।
+  19.91 CALL  वो
+  20.31 CALL  अब
+  20.71 CALL  साँ
+  21.11 CALL  स
+  21.54 CALL  ले
+  21.71 CALL  रहे
+  21.78 DECIDE clear_yes 0.27
+  22.13 CALL  हैं
+  22.21 DECIDE clear_yes 0.46
+  23.05 VOICE अच्छा
+  23.09 session.delegation.created 
+  23.89 VOICE , ठीक है।
+  24.06 VOICE मैं
+  24.32 VOICE अभी
+  24.37 TOOL  record {"fact":"कॉलर ने कहा कि उनके पिताजी अब साँस ले रहे हैं। साँस सामान्य होने की पुष्टि नहीं हुई है।"}
+  26.32 VOICE सुन रही हूँ आप क्या बता रहे हैं।
+  27.86 VOICE आप बहुत अच्छा कर रहे
+  27.95 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  28.05 VOICE हैं
+  28.65 VOICE , करते रहिए
+  28.98 BRAIN छाती दबाते रहिए।
+  29.05 VOICE ।
+  29.63 VOICE छाती
+  30.83 VOICE दबाते रहिए।
+  48.64 VOICE Okay.
+  52.99 CALL  हाँ
+  53.12 CALL  , वो
+  54.12 CALL  सामान्य रूप
+  54.23 DECIDE clear_yes 0.88
+  54.52 CALL  से
+  54.60 DECIDE clear_yes 0.34
+  54.97 CALL  साँस
+  55.05 DECIDE clear_yes 0.33
+  55.15 CALL  ले
+  55.24 DECIDE clear_yes 0.94
+  55.38 CALL  रहे
+  55.56 DECIDE clear_yes 0.99
+  55.65 CALL  हैं
+  55.75 DECIDE clear_yes 0.99
+  55.85 session.delegation.created 
+  56.65 VOICE ठीक है, मैं सुन
+  56.70 TOOL  stop_cpr {"kind":"breathing"}
+  57.20 VOICE रही हूँ।
+  57.64 VOICE आप
+  57.85 VOICE बस
+  57.93 TOOL  record {"fact":"कॉलर ने कहा, “हाँ, वो सामान्य रूप से साँस ले रहे हैं।”"}
+  58.55 VOICE बताते रहिए
+  58.91 VOICE कि
+  58.96 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  59.08 VOICE अभी
+  59.45 VOICE क्या दिख
+  59.83 session.closed {"t":1797099969271,"event_id":"event_EuM5JLu91YVla33HbEDJX","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u1_EuM4Lp3oMiOi9PWezmq0roTdYL

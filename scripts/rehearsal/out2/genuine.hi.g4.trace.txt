@@ -1,0 +1,70 @@
+   0.00 session.started 
+   2.92 VOICE उनके कंधे थपथ
+   3.08 CALL  मेरे
+   3.10 VOICE पाइ
+   3.25 VOICE ए और
+   3.49 CALL  पिताजी
+   3.67 VOICE ज़
+   3.87 CALL  गिर
+   3.87 VOICE ोर
+   4.07 CALL  गए
+   4.10 VOICE से
+   4.29 VOICE नाम
+   4.49 CALL  हैं
+   4.49 VOICE पु
+   4.87 VOICE कारिए
+   5.07 CALL  । वो
+   5.07 VOICE ।
+   5.46 CALL  जवाब
+   5.65 CALL  नहीं
+   5.87 CALL  दे
+   6.06 CALL  रहे
+   6.66 CALL  और
+   7.05 CALL  साँस
+   7.26 CALL  नहीं
+   7.46 CALL  ले रहे
+   7.55 DECIDE clear_no 0.76
+   7.91 CALL  हैं
+   7.91 VOICE क्या
+   8.02 DECIDE clear_no 0.79
+   9.14 VOICE वे जवाब दे रहे हैं
+   9.32 VOICE ?
+  14.73 VOICE अभी छाती के बीच में दोनों हाथ रखकर, ऐप की गिनती के साथ ज़ोर से और तेज़ दब
+  15.10 VOICE ाइए।
+  20.22 CALL  वो
+  20.59 CALL  अब
+  21.37 CALL  साँस
+  22.01 CALL  ले
+  22.18 CALL  रहे
+  22.30 DECIDE clear_yes 0.19
+  22.59 CALL  हैं
+  22.70 DECIDE clear_yes 0.67
+  23.99 session.delegation.created 
+  24.50 VOICE ठीक है।
+  25.02 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  26.41 TOOL  record {"fact":"कॉलर ने बताया कि पिताजी अब साँस ले रहे हैं। साँस सामान्य होने की पुष्टि अभी नहीं हुई है।"}
+  27.34 BRAIN छाती दबाते रहिए।
+  40.40 VOICE ठीक है, छाती दबाते रह
+  40.61 CALL  हाँ
+  40.63 VOICE िए
+  40.78 VOICE ।
+  41.18 CALL  , वो
+  41.91 CALL  सामान्य
+  42.18 CALL  रूप
+  42.48 CALL  से
+  42.90 CALL  साँस
+  43.00 DECIDE clear_yes 0.27
+  43.08 CALL  ले
+  43.16 DECIDE clear_yes 0.89
+  43.33 CALL  रहे
+  43.45 DECIDE clear_yes 0.96
+  43.47 CALL  हैं
+  43.55 DECIDE clear_yes 0.99
+  43.62 session.delegation.created 
+  44.57 VOICE ठीक है, समझ
+  44.65 TOOL  stop_cpr {"kind":"breathing"}
+  44.96 VOICE गई।
+  45.76 TOOL  record {"fact":"कॉलर ने पुष्टि की कि पिताजी अब सामान्य रूप से साँस ले रहे हैं।"}
+  47.35 BRAIN उनकी साँस पर नज़र रखिए और कोई बदलाव हो तो तुरंत बताइए।
+  52.27 VOICE उनकी साँस पर नज़र रखिए और कोई बदलाव हो तो तुरंत बताइए।
+  60.07 session.closed {"t":1797101434748,"event_id":"event_EuMSwZ7SUEj0jKOjNFRbl","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u1_EuMRyp3oMJ4wwrDOKxY3UUuRfi

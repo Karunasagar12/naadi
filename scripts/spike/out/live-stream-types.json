@@ -1,0 +1,85 @@
+{
+  "inputTranscript": " Help, my father collapsed and he is not breathing.",
+  "outputTranscript": " I’m so sorry. Call emergency services now, put me on speaker, and tell me, are you safe where you are?",
+  "audioBytesOut": 644160,
+  "closed": {
+    "event_id": "event_EuK4liX0SwVIhT6xcjiJ3",
+    "type": "session.closed",
+    "reason": "close_requested",
+    "session": {
+      "id": "live_u2_EuK4Xp3oNB9fqLTmriZG92u403mWr2fa",
+      "expires_at": 1797099433,
+      "model": "gpt-live-1.1",
+      "instructions": "You are an emergency line operator. Be brief: at most two short sentences per reply.",
+      "audio": {
+        "output": {
+          "voice": "marin"
+        },
+        "format": {
+          "type": "audio/pcm",
+          "rate": 24000
+        }
+      },
+      "delegation": {
+        "type": "client"
+      },
+      "status": "active",
+      "speech_eagerness": "medium",
+      "input": []
+    },
+    "usage": {
+      "seconds": 13
+    },
+    "client_event_id": "e134"
+  },
+  "summary": [
+    {
+      "type": "out:session.start",
+      "count": 1,
+      "firstAtMs": 232,
+      "example": "{\"type\":\"session.start\",\"session\":{\"model\":\"gpt-live-1.1\",\"instructions\":\"You are an emergency line operator. Be brief: at most two short sentences per reply.\"},\"event_id\":\"e1\"}"
+    },
+    {
+      "type": "in:session.started",
+      "count": 1,
+      "firstAtMs": 453,
+      "example": "{\"event_id\":\"event_EuK4XVwYVKdvFvxKMNYPt\",\"type\":\"session.started\",\"client_event_id\":\"e1\",\"session\":{\"id\":\"live_u2_EuK4Xp3oNB9fqLTmriZG92u403mWr2fa\",\"expires_at\":1797099433,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are an emergency line operator. Be brief: at"
+    },
+    {
+      "type": "out:session.input_audio.append",
+      "count": 132,
+      "firstAtMs": 456,
+      "example": "{\"type\":\"session.input_audio.append\",\"bytes\":4800}"
+    },
+    {
+      "type": "in:session.output_audio.delta",
+      "count": 135,
+      "firstAtMs": 537,
+      "example": "{\"type\":\"session.output_audio.delta\",\"bytes\":4800}"
+    },
+    {
+      "type": "in:session.input_transcript.delta",
+      "count": 9,
+      "firstAtMs": 3312,
+      "example": "{\"type\":\"session.input_transcript.delta\",\"start_ms\":2400,\"end_ms\":2600,\"delta\":\" Help\",\"event_id\":\"event_EuK4apY6uKtVBiJ7qLWLU\"}"
+    },
+    {
+      "type": "in:session.output_transcript.delta",
+      "count": 20,
+      "firstAtMs": 6192,
+      "example": "{\"type\":\"session.output_transcript.delta\",\"start_ms\":5200,\"end_ms\":5400,\"delta\":\" I’m\",\"event_id\":\"event_EuK4dzFmdM1W3SKRgZgYY\"}"
+    },
+    {
+      "type": "out:session.close",
+      "count": 1,
+      "firstAtMs": 13779,
+      "example": "{\"type\":\"session.close\",\"event_id\":\"e134\"}"
+    },
+    {
+      "type": "in:session.closed",
+      "count": 1,
+      "firstAtMs": 14497,
+      "example": "{\"event_id\":\"event_EuK4liX0SwVIhT6xcjiJ3\",\"type\":\"session.closed\",\"reason\":\"close_requested\",\"session\":{\"id\":\"live_u2_EuK4Xp3oNB9fqLTmriZG92u403mWr2fa\",\"expires_at\":1797099433,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are an emergency line operator. Be brief:"
+    }
+  ]
+}

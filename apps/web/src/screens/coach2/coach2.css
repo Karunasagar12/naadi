@@ -1,0 +1,200 @@
+/*
+ * /coach2, direction B (owner's pick): the step video fills the top edge to edge, a warm sheet rises over
+ * the bottom half and holds everything read or tapped. Scoped under .c2 so no existing screen changes. Soft cream by day, warm dusk at night. No alarm red, nothing flashes or pulses.
+ */
+.c2 {
+  --c2-bg: #fbf3e7;
+  --c2-surface: #f3e6d2;
+  --c2-surface-2: #ead7bb;
+  --c2-ink: #2d2118;
+  --c2-ink-2: #6a5646;
+  --c2-accent: #e9a45c;
+  --c2-accent-ink: #2d1a08;
+  --c2-calm: #2f6b5b;
+  --c2-calm-ink: #f4fbf7;
+  --c2-crew: #3d4f86;
+  --c2-crew-ink: #f4f6ff;
+  --c2-line: rgba(45, 33, 24, 0.14);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: #1c1510;
+  color: var(--c2-ink);
+  font-family: var(--font);
+  overflow: hidden;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  .c2[data-theme='auto'] {
+    --c2-bg: #17110d;
+    --c2-surface: #251c16;
+    --c2-surface-2: #33271e;
+    --c2-ink: #f6ecdd;
+    --c2-ink-2: #c4b19c;
+    --c2-accent: #f0b574;
+    --c2-accent-ink: #26160a;
+    --c2-calm: #4d9a84;
+    --c2-calm-ink: #07201a;
+    --c2-crew: #8d9fe0;
+    --c2-crew-ink: #0f1633;
+    --c2-line: rgba(246, 236, 221, 0.16);
+    color-scheme: dark;
+  }
+}
+.c2[data-theme='dark'] {
+  --c2-bg: #17110d;
+  --c2-surface: #251c16;
+  --c2-surface-2: #33271e;
+  --c2-ink: #f6ecdd;
+  --c2-ink-2: #c4b19c;
+  --c2-accent: #f0b574;
+  --c2-accent-ink: #26160a;
+  --c2-calm: #4d9a84;
+  --c2-calm-ink: #07201a;
+  --c2-crew: #8d9fe0;
+  --c2-crew-ink: #0f1633;
+  --c2-line: rgba(246, 236, 221, 0.16);
+  color-scheme: dark;
+}
+:where(.c2) button { font: inherit; cursor: pointer; border: 0; -webkit-appearance: none; appearance: none; }
+.c2 :focus-visible { outline: 3px solid var(--c2-accent); outline-offset: 3px; }
+
+/* ---- video: top half, edge to edge, no card, no border ---- */
+.c2-video { position: relative; flex: 0 0 46dvh; min-height: 150px; background: #1c1510; overflow: hidden; }
+.c2-video img, .c2-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* status and the small elapsed tag sit over the top of the video */
+.c2-top {
+  position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: max(12px, var(--safe-t)) 16px 0; pointer-events: none;
+}
+.c2-top > * { pointer-events: auto; }
+.c2-status {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 78%;
+  background: rgba(0, 0, 0, 0.45); color: #fff; padding: 6px 12px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; line-height: 1.25; text-align: start;
+}
+.c2-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3ddc97; }
+.c2-status-cantHear .c2-dot { background: var(--c2-accent); }
+.c2-status-soundOff .c2-dot { background: transparent; box-shadow: inset 0 0 0 2px #fff; }
+.c2-elapsed { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.45); color: #fff; }
+
+/* ---- sheet: rounded top, everything you read or tap ---- */
+.c2-sheet {
+  flex: 1 1 auto; min-height: 0; margin-top: -26px; position: relative; z-index: 1;
+  background: var(--c2-bg); border-radius: 26px 26px 0 0;
+  padding: 20px 16px 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain;
+}
+.c2-sheet::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: var(--c2-line); align-self: center; flex: none; margin-top: -10px; }
+/* when the sheet has no stop buttons its last child needs the bottom space */
+.c2-sheet > :last-child:not(.c2-stops) { margin-bottom: max(14px, var(--safe-b)); }
+.c2-instruction {
+  margin: 0; font-size: clamp(26px, 8vw, 32px); line-height: 1.12; font-weight: 800;
+  letter-spacing: -0.01em; text-wrap: balance; text-align: center; color: var(--c2-ink);
+}
+
+/* ---- count: 1 2 3 4 as four rounded tiles, the current one amber. No pulse, no tick. ---- */
+.c2-count-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.c2-count { display: flex; gap: 8px; width: 100%; }
+.c2-digit {
+  flex: 1; aspect-ratio: 1; max-height: 74px; border-radius: 16px; display: grid; place-items: center;
+  font-size: clamp(24px, 7vw, 32px); font-weight: 800; font-variant-numeric: tabular-nums;
+  background: var(--c2-surface); color: var(--c2-ink-2);
+}
+.c2-digit.on { background: var(--c2-accent); color: var(--c2-accent-ink); }
+.c2-count[data-phase='rest'] .c2-digit { opacity: 0.45; }
+.c2-rest { margin: 0; min-height: 1.3em; font-size: 15px; font-weight: 600; color: var(--c2-ink-2); text-align: center; }
+
+/* ---- start: one very large button ---- */
+.c2-start-btn {
+  flex: 1 1 auto; min-height: 96px; width: 100%; border-radius: 30px;
+  background: var(--c2-accent); color: var(--c2-accent-ink);
+  font-size: clamp(38px, 12vw, 52px); font-weight: 800; letter-spacing: -0.01em;
+  box-shadow: 0 8px 0 -2px rgba(0, 0, 0, 0.12);
+}
+.c2-start-btn:active { transform: translateY(2px); }
+.c2-start-btn:disabled { opacity: 0.8; font-size: clamp(26px, 8vw, 34px); }
+.c2[data-step='start'] .c2-instruction { color: var(--c2-ink-2); font-weight: 700; font-size: clamp(22px, 6.4vw, 28px); }
+
+/* ---- one action per step, handover note, tap-for-sound ---- */
+.c2-primary {
+  flex: none; min-height: 60px; width: 100%; border-radius: 20px; padding: 10px 16px;
+  background: var(--c2-accent); color: var(--c2-accent-ink); font-size: clamp(20px, 5.8vw, 24px); font-weight: 800; text-wrap: balance;
+}
+.c2-sound {
+  flex: none; align-self: center; padding: 8px 16px; border-radius: 999px; background: var(--c2-ink); color: var(--c2-bg);
+  font-size: 15px; font-weight: 700;
+}
+.c2-summary-card {
+  border-radius: 20px; padding: 14px; background: var(--c2-surface); color: var(--c2-ink);
+  display: flex; flex-direction: column; gap: 10px; font-size: 16px; font-weight: 500; line-height: 1.3;
+}
+.c2-summary-lines { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; text-align: start; }
+.c2-summary-family { padding-top: 8px; border-top: 1px solid var(--c2-line); color: var(--c2-ink-2); }
+.c2-summary-time { margin: 0; font-size: 22px; font-weight: 800; text-align: center; }
+.c2-summary-plain { margin: 0; text-align: center; color: var(--c2-ink-2); font-weight: 600; }
+.c2-report { display: flex; align-items: center; gap: 12px; justify-content: center; }
+.c2-report .qr-img { width: 88px; height: 88px; border-radius: 8px; overflow: hidden; background: #fff; flex: none; }
+.c2-report .qr-img svg { width: 100%; height: 100%; display: block; }
+.c2-report a { color: var(--c2-ink); font-weight: 700; font-size: 16px; }
+
+/* the Count aloud switch: a small row on the sheet, one tap target, well clear of the stop buttons */
+.c2-aloud {
+  flex: none; align-self: center; display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px 8px;
+  background: transparent; color: var(--c2-ink-2); font-size: 15px; font-weight: 600;
+}
+.c2-aloud-track { width: 40px; height: 24px; border-radius: 999px; background: var(--c2-surface-2); position: relative; flex: none; transition: background 0.15s; }
+.c2-aloud-knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--c2-ink-2); transition: transform 0.15s, background 0.15s; }
+.c2-aloud[aria-checked='true'] .c2-aloud-track { background: var(--c2-calm); }
+.c2-aloud[aria-checked='true'] .c2-aloud-knob { background: var(--c2-calm-ink); transform: translateX(16px); }
+[dir='rtl'] .c2-aloud-knob { left: auto; right: 3px; }
+@media (prefers-reduced-motion: reduce) { .c2-aloud-track, .c2-aloud-knob { transition: none; } }
+.c2-leash { align-self: center; color: var(--c2-ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; }
+.c2-clip-credits {
+  flex: none; margin: 0; align-self: center; max-width: 36em; text-align: center;
+  color: var(--c2-ink-2); font-size: 12px; font-weight: 500; line-height: 1.35;
+}
+.c2-clip-credits a { color: inherit; text-decoration: underline; }
+
+/* ---- two large stop buttons, at the bottom of the sheet, never covered ---- */
+.c2-stops {
+  flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 8px;
+  /* pinned to the bottom of the sheet: landscape or large system text scrolls the sheet, never the buttons */
+  position: sticky; bottom: 0; background: var(--c2-bg); padding: 6px 0 max(14px, var(--safe-b));
+}
+.c2-stop {
+  min-height: 58px; padding: 8px 16px; border-radius: 18px; width: 100%;
+  font-size: clamp(19px, 5.4vw, 24px); font-weight: 700; line-height: 1.15; text-wrap: balance;
+}
+.c2-stop-a { background: var(--c2-calm); color: var(--c2-calm-ink); }
+.c2-stop-b { background: var(--c2-crew); color: var(--c2-crew-ink); }
+
+.c2-toast {
+  position: absolute; left: 16px; right: 16px; top: max(56px, calc(var(--safe-t) + 48px)); z-index: 5;
+  background: var(--c2-ink); color: var(--c2-bg); border-radius: 18px; padding: 12px 16px;
+  font-size: 16px; font-weight: 600; text-align: center;
+}
+
+/* ---- preview driver: small, in a corner of the video, not part of the design ---- */
+.c2-next {
+  position: absolute; right: 12px; bottom: 36px; z-index: 6; padding: 6px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85); color: #3a2a1d; font-size: 14px; font-weight: 600;
+}
+
+/* ---- small phones (320 x 568): the video gives way, the sheet keeps every control ---- */
+@media (max-height: 640px) {
+  .c2-video { flex-basis: 30dvh; min-height: 120px; }
+  .c2-sheet { padding-top: 16px; gap: 8px; }
+  .c2-instruction { font-size: 24px; }
+  .c2-digit { max-height: 52px; border-radius: 14px; font-size: 24px; }
+  .c2-stop { min-height: 50px; font-size: 18px; border-radius: 16px; }
+  .c2-primary { min-height: 52px; font-size: 19px; }
+  .c2-start-btn { min-height: 72px; }
+  .c2-rest { font-size: 13px; min-height: 1.1em; }
+  .c2-aloud { min-height: 32px; font-size: 14px; }
+  .c2-summary-card { padding: 10px 12px; gap: 6px; font-size: 14px; }
+  .c2-summary-lines { gap: 2px; }
+  .c2-report .qr-img { width: 68px; height: 68px; }
+}

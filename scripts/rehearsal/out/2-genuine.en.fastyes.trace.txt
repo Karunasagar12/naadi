@@ -1,0 +1,57 @@
+   0.00 session.started 
+   2.53 CALL  Hello? My
+   2.91 CALL  father
+   3.41 VOICE I’m
+   3.61 CALL  collapsed
+   4.21 VOICE Naadi
+   4.37 CALL  . He is
+   4.50 CALL  not
+   5.17 CALL  responding and
+   5.44 CALL  he is
+   5.61 CALL  not
+   5.61 VOICE Get someone
+   6.03 VOICE to
+   6.21 CALL  breathing
+   6.21 VOICE call
+   6.28 DECIDE clear_no 0.94
+   7.00 VOICE one-o-eight now.
+   9.20 VOICE I’ll help you until the ambulance comes.
+  11.40 VOICE Tap his shoulders and shout his name.
+  13.03 VOICE Are they responding?
+  19.57 CALL  He
+  19.73 CALL  is
+  20.33 CALL  breathing
+  20.72 CALL  now
+  20.80 DECIDE clear_yes 0.48
+  22.08 VOICE Thank you
+  22.08 session.delegation.created 
+  22.49 VOICE for telling me.
+  22.79 TOOL  start_compressions {}
+  23.64 VOICE Look at
+  23.76 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  23.82 VOICE his
+  24.23 VOICE chest.
+  24.42 VOICE Are
+  24.90 VOICE they
+  24.96 TOOL  record {"fact":"Caller said their father collapsed, was not responding and was not breathing, then said he is breathing now. Normal breathing has not been confirmed."}
+  25.09 VOICE breathing
+  25.25 VOICE normally?
+  25.83 VOICE If
+  25.86 BRAIN Keep pushing.
+  27.44 VOICE you’re not sure, say not sure.
+  28.25 VOICE Gasping
+  28.61 CALL  Yes
+  28.82 CALL  , he
+  29.00 CALL  is
+  29.43 CALL  breathing
+  29.43 VOICE 
+  30.02 CALL  normally
+  30.02 VOICE Okay
+  30.10 DECIDE clear_yes 0.85
+  30.42 VOICE .
+  58.87 VOICE You’re
+  59.68 VOICE doing well.
+  60.46 VOICE Keep going.
+  76.88 VOICE Push
+  79.23 VOICE hard, push fast, follow the beat.
+  80.33 session.closed {"t":1797098350916,"event_id":"event_EuLfCV7Qj5pKhcCzzDO4t","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u0_EuLdup3oMNL0ZBbRTD5ySXkwY5

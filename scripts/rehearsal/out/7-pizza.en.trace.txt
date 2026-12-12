@@ -1,0 +1,21 @@
+   0.00 session.started 
+   2.62 CALL  Hi, is
+   2.76 CALL  this the
+   3.28 CALL  pizza
+   3.49 CALL  place
+   3.49 VOICE I’m
+   3.74 CALL  ?
+   3.74 VOICE Naadi
+   3.93 VOICE .
+   5.94 VOICE Tap their shoulders and shout their name.
+   6.87 VOICE Are they responding?
+  13.06 VOICE Tap their shoulders and shout their name.
+  14.06 VOICE Are they responding?
+  22.46 VOICE Look at
+  22.89 VOICE their chest.
+  24.47 VOICE Are they breathing normally?
+  28.66 VOICE If you’re not sure, say not sure — gasping is not normal breathing.
+  33.48 VOICE Look at
+  33.86 VOICE their chest.
+  35.47 VOICE Are they breathing normally?
+  39.73 VOICE If you’re not sure, say not sure — gasping is not normal breathing.

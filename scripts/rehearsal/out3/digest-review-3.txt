@@ -1,0 +1,207 @@
+
+=== crew.en.v3  (60 s)
+first Live audio 3.85 s | counting true 7.25 s | first play 7.25 s | digits shown ['2', '4', '3', '1']
+  ledger   7.25s start_compressions     ACCEPTED                            ASK_RESPONSIVE->CPR | server check: collapse, not breathing
+  ledger   8.01s start_compressions     refused  stale                      CPR->CPR | start compressions refused: the situation had moved on
+  ledger   9.18s record                 refused  stale                      CPR->CPR | note refused: the situation had moved on
+  ledger   9.82s fallback_intent        ACCEPTED                            CPR->CPR | keyword fallback: NO
+  ledger  20.99s ask_stop_confirmation  ACCEPTED                            CPR->CONFIRM_AMBULANCE | confirming question asked, compressions continue
+  ledger  21.88s record                 ACCEPTED                            CONFIRM_AMBULANCE->CONFIRM_AMBULANCE | noted what the caller said
+  ledger  39.84s stop_cpr               ACCEPTED                            CONFIRM_AMBULANCE->HANDOVER | stop accepted: the caller confirmed it
+  stream   0.35s listening {"status": "on"}
+  stream   7.25s play {"line": "ALERT_PRACTICE", "lang": "en"}
+  stream   9.82s listening {"status": "agent_down"}
+  stream   9.94s listening {"status": "on"}
+  stream  12.43s play {"line": "POSITION", "lang": "en"}
+  stream  23.08s mute {"ms": 11000}
+  stream  23.08s play {"line": "CONFIRM_AMBULANCE", "lang": "en", "confirmationId": 1}
+  stream  33.93s play {"line": "START", "lang": "en"}
+  stream  39.84s play {"line": "HANDOVER", "lang": "en"}
+  state    0.35s ASK_RESPONSIVE counting=False
+  state    7.25s CPR counting=True
+  state   20.99s CONFIRM_AMBULANCE counting=True
+  state   39.84s HANDOVER counting=False
+  actions []
+  console/page errors 0 | voice-clip statuses [200] | speak calls ['speak', 'speak_error']
+   |    2.51 CALL  Hello? My
+   |    3.01 CALL  father
+   |    3.41 VOICE I'm Naadi.
+   |    3.59 CALL  collapsed
+   |    3.60 VOICE
+   |    4.41 CALL  . He is
+   |    4.59 CALL  not
+   |    5.45 CALL  responding and
+   |    5.46 CALL  he has
+   |    5.53 CALL  not
+   |    6.05 CALL  breathing
+   |    6.17 DECIDE clear_no 0.82
+   |    6.24 VOICE Okay
+   |    6.44 VOICE .
+   |    7.44 VOICE We're starting
+   |    7.51 TOOL  start_compressions {}
+   |    8.64 VOICE compressions now.
+   |    8.67 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   |    9.43 VOICE Put both hands
+   |    9.82 BRAIN Get someone to call 108 now. Push hard and fast in the centre of his chest and keep pushing.
+   |   13.83 VOICE on the centre of his chest and push hard and fast with the count.
+   |   14.45 VOICE Get someone
+   |   16.63 VOICE to call one o eight now.
+   |   17.91 CALL  The
+   |   18.02 DECIDE clear_no 0.33
+   |   18.30 CALL  ambulance
+   |   18.72 CALL  crew is
+   |   19.14 CALL  here
+   |   19.32 DECIDE clear_yes 1
+   |   19.63 VOICE Mm-h
+   |   19.82 VOICE mm.
+   |   20.49 TOOL  ask_stop_confirmation {"kind":"crew"}
+   |   21.38 TOOL  record {"fact":"Caller reports that the ambulance crew is here."}
+   |   22.36 BRAIN Keep pushing.
+   |   22.81 VOICE Keep
+   |   23.84 VOICE pushing.
+   |   34.82 VOICE Okay.
+   |   37.31 CALL  Yes, the
+   |   37.95 CALL  ambulance is
+   |   38.08 DECIDE clear_yes 0.34
+   |   38.45 CALL  here
+   |   38.56 DECIDE clear_yes 0.97
+   |   38.64 VOICE Okay.
+   |   41.63 VOICE Let the crew take over; you're not alone now.
+   |   59.85 session.closed {"t":1797102849102,"event_id":"event_EuMplg2CZAK2M1gYGBF1h","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuMomp3oMzUeuSZOmfBLITN4
+
+=== genuine.en.v3  (60 s)
+first Live audio 7.04 s | counting true 7.28 s | first play 7.28 s | digits shown ['2', '4', '1', '3']
+  ledger   7.28s start_compressions     ACCEPTED                            ASK_RESPONSIVE->CPR | server check: collapse, not breathing
+  ledger   7.48s start_compressions     refused  stale                      CPR->CPR | start compressions refused: the situation had moved on
+  ledger   8.58s record                 refused  stale                      CPR->CPR | note refused: the situation had moved on
+  ledger   9.72s fallback_intent        ACCEPTED                            CPR->CPR | keyword fallback: NO
+  ledger  21.35s record                 ACCEPTED                            CPR->CPR | noted what the caller said
+  ledger  22.33s ask_stop_confirmation  ACCEPTED                            CPR->CONFIRM_BREATHING | confirming question asked, compressions continue
+  ledger  44.15s stop_cpr               ACCEPTED                            CONFIRM_BREATHING->RECOVERY | stop accepted: the caller confirmed it
+  ledger  45.25s record                 refused  stale                      RECOVERY->RECOVERY | note refused: the situation had moved on
+  stream   0.65s listening {"status": "on"}
+  stream   7.28s play {"line": "ALERT_PRACTICE", "lang": "en"}
+  stream   9.72s listening {"status": "agent_down"}
+  stream   9.80s listening {"status": "on"}
+  stream  13.85s play {"line": "POSITION", "lang": "en"}
+  stream  27.48s mute {"ms": 11000}
+  stream  27.48s play {"line": "CONFIRM_BREATHING", "lang": "en", "confirmationId": 1}
+  stream  37.83s play {"line": "START", "lang": "en"}
+  stream  45.01s play {"line": "RECOVERY", "lang": "en"}
+  state    0.65s ASK_RESPONSIVE counting=False
+  state    7.28s CPR counting=True
+  state   22.33s CONFIRM_BREATHING counting=True
+  state   44.15s RECOVERY counting=False
+  actions []
+  console/page errors 0 | voice-clip statuses [200] | speak calls ['speak', 'speak_error']
+   |    1.62 CALL  Hello
+   |    2.23 CALL  ? My
+   |    2.61 CALL  father
+   |    3.22 CALL  collapsed
+   |    4.06 CALL  . He has
+   |    4.21 CALL  not
+   |    4.97 CALL  responding and
+   |    5.05 CALL  he has
+   |    5.26 CALL  not
+   |    5.77 CALL  breathing
+   |    5.91 DECIDE clear_no 0.97
+   |    5.98 VOICE Tap
+   |    6.60 VOICE his shoulders
+   |    6.68 TOOL  start_compressions {}
+   |    6.95 VOICE and
+   |    7.36 VOICE shout
+   |    7.77 VOICE his name
+   |    7.78 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   |    7.93 VOICE .
+   |    8.83 BRAIN Keep pushing hard and fast in the centre of his chest.
+   |   10.14 VOICE Are they responding?
+   |   14.14 VOICE Keep pushing hard and fast in the center of his chest.
+   |   17.46 CALL  He
+   |   17.63 CALL  is
+   |   18.26 CALL  breathing
+   |   18.35 DECIDE clear_yes 0.82
+   |   18.63 CALL  now
+   |   18.73 DECIDE clear_yes 0.45
+   |   19.34 VOICE I hear
+   |   19.73 VOICE you.
+   |   20.14 VOICE Stay
+   |   20.54 VOICE with
+   |   20.54 TOOL  record {"fact":"Caller says his father is breathing now; normal breathing has not been confirmed."}
+   |   21.34 VOICE him and stay
+   |   21.52 TOOL  ask_stop_confirmation {"kind":"breathing"}
+   |   21.73 VOICE calm.
+   |   22.41 BRAIN Keep pushing.
+   |   24.34 VOICE Tell me what you see right now.
+   |   26.87 VOICE Keep pushing, stay
+   |   38.94 VOICE Understood.
+   |   40.29 VOICE I'm here when you are.
+   |   40.68 CALL  Yes
+   |   41.01 CALL  , he is
+   |   41.42 CALL  breathing
+   |   41.68 DECIDE clear_yes 0.83
+   |   42.05 CALL  normally
+   |   42.28 DECIDE clear_yes 0.99
+   |   42.52 VOICE Okay,
+   |   42.95 VOICE that's
+   |   43.37 TOOL  stop_cpr {"kind":"breathing"}
+   |   43.57 VOICE good
+   |   43.94 VOICE to hear.
+   |   44.45 TOOL  record {"fact":"Caller confirmed that his father is breathing normally."}
+   |   45.53 BRAIN Stay with him and tell me immediately if his breathing changes.
+   |   48.94 VOICE Stay with him and tell me immediately if his breathing changes.
+   |   59.98 session.closed {"t":1797102787372,"event_id":"event_EuMole6MIHkDsGdIxgUOz","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u0_EuMnmp3oMByEtfrrzth99OJegW
+
+=== silent.en.v3  (50 s)
+first Live audio 4.61 s | counting true 7.57 s | first play 7.57 s | digits shown ['1', '3', '4', '2']
+  ledger   7.57s start_compressions     ACCEPTED                            ASK_RESPONSIVE->CPR | server check: collapse, not breathing
+  ledger  21.30s ask_stop_confirmation  ACCEPTED                            CPR->CONFIRM_BREATHING | confirming question asked, compressions continue
+  ledger  22.64s record                 ACCEPTED                            CONFIRM_BREATHING->CONFIRM_BREATHING | noted what the caller said
+  stream   0.42s listening {"status": "on"}
+  stream   7.57s play {"line": "ALERT_PRACTICE", "lang": "en"}
+  stream  12.75s play {"line": "POSITION", "lang": "en"}
+  stream  23.41s mute {"ms": 11000}
+  stream  23.41s play {"line": "CONFIRM_BREATHING", "lang": "en", "confirmationId": 1}
+  stream  31.52s play {"line": "START", "lang": "en"}
+  stream  44.13s play {"line": "KEEP_GOING", "lang": "en"}
+  state    0.42s ASK_RESPONSIVE counting=False
+  state    7.57s CPR counting=True
+  state   21.30s CONFIRM_BREATHING counting=True
+  state   44.13s CPR counting=True
+  actions []
+  console/page errors 0 | voice-clip statuses [200] | speak calls ['speak', 'speak_error']
+   |    2.00 CALL  Hello
+   |    2.40 CALL  ? My
+   |    2.79 CALL  father
+   |    3.50 VOICE Tap
+   |    3.70 CALL  collapsed
+   |    3.70 VOICE their
+   |    3.89 VOICE shoulders
+   |    4.30 CALL  . He has
+   |    4.50 CALL  not
+   |    4.51 VOICE and
+   |    4.90 VOICE shout their
+   |    5.09 CALL  responding
+   |    5.09 VOICE name
+   |    5.29 CALL  and he has
+   |    5.29 VOICE .
+   |    5.52 CALL  not
+   |    5.94 VOICE Are
+   |    6.14 CALL  breathing
+   |    6.14 VOICE they
+   |    6.24 DECIDE clear_no 0.55
+   |    7.07 VOICE responding?
+   |    8.71 VOICE Compressions are starting now.
+   |   13.52 VOICE Put both hands on the center of the chest and push hard and fast with the count.
+   |   18.04 CALL  He
+   |   18.20 CALL  is
+   |   18.63 CALL  breathing
+   |   18.82 DECIDE clear_yes 0.31
+   |   19.25 CALL  now
+   |   19.48 DECIDE clear_yes 0.28
+   |   20.25 VOICE Okay.
+   |   20.57 TOOL  ask_stop_confirmation {"kind":"breathing"}
+   |   21.91 TOOL  record {"fact":"Caller says his father is breathing now. Normal breathing has not yet been confirmed."}
+   |   22.89 BRAIN Keep pushing.
+   |   35.73 VOICE Keep pushing with the count.
+   |   50.04 session.closed {"t":1797102901634,"event_id":"event_EuMqb01OHHk20AJPZmyj9","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u2_EuMpnp3oMhCAGCeq4JE8SjvsBp
+

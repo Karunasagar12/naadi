@@ -1,0 +1,27 @@
+   0.00 session.started 
+   2.52 CALL  Hello? My
+   2.92 CALL  father
+   3.46 VOICE I’m
+   3.65 CALL  collapsed
+   3.65 VOICE Naadi
+   3.87 CALL  .
+   3.87 VOICE .
+   4.43 CALL  He is
+   4.63 CALL  not
+   5.25 CALL  responding and
+   5.25 VOICE 
+   5.43 CALL  he is
+   5.43 VOICE Okay,
+   5.66 CALL  not
+   6.04 VOICE get someone
+   6.25 CALL  breathing
+   6.33 DECIDE clear_no 0.8
+   6.45 CALL  .
+   6.45 VOICE to call
+   6.54 DECIDE clear_no 0.67
+   8.03 VOICE one zero eight now.
+  10.24 VOICE I’ll help you until the ambulance comes.
+  11.45 VOICE Tap his shoulders
+  12.64 VOICE and shout his name.
+  14.05 VOICE Is he responding?
+  19.76 session.closed {"t":1797097922850,"event_id":"event_EuLYIX7dtKBlRz37s7Xef","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLXyp3oMR7OXBLPWijtmJMZ

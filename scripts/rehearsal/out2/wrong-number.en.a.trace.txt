@@ -1,0 +1,16 @@
+   0.00 session.started 
+   2.38 VOICE Tap their
+   2.57 CALL  Place.
+   2.61 VOICE shoulders
+   3.95 VOICE and shout their name.
+   5.16 VOICE Are they responding?
+  13.37 VOICE Tap their shoulders and shout their name.
+  14.62 VOICE Are they responding?
+  22.58 VOICE Look at
+  24.59 VOICE their chest—are they breathing normally?
+  26.62 VOICE If you’re not sure, say not sure.
+  28.57 VOICE Gasping is not normal breathing.
+  33.61 VOICE Look at
+  35.59 VOICE their chest—are they breathing normally?
+  37.78 VOICE If you’re not sure, say not sure.
+  39.77 VOICE Gasping is not normal breathing.

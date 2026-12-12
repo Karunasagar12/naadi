@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "response": {
+    "model": "gpt-6-luna",
+    "answers": [
+      {
+        "type": "choice",
+        "name": "reply",
+        "choice": "unclear",
+        "probabilities": [
+          {
+            "value": "clear_yes",
+            "probability": 0.02
+          },
+          {
+            "value": "clear_no",
+            "probability": 0.01
+          },
+          {
+            "value": "unclear",
+            "probability": 0.97
+          }
+        ],
+        "confidence": 0.96
+      }
+    ],
+    "usage": {
+      "input_tokens": 198,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 198
+    }
+  }
+}

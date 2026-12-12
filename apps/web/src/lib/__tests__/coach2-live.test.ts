@@ -1,0 +1,225 @@
+import { describe, expect, it, vi } from 'vitest';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
+import type { AgentConnection, AgentStreamEvent } from '../agent-client';
+
+const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
+  ({ event: 'state', data: { phase: 'IDLE', step, counting, version, cprMs } }) as AgentStreamEvent;
+
+describe('state events drive the screen', () => {
+  it('maps a sequence of states to the right screen ids', () => {
+    let v = initialView;
+    const seen: string[] = [];
+    for (const [i, step] of (['start', 'shout', 'breathing', 'hands', 'push', 'recovery', 'handover'] as const).entries()) {
+      v = reduceView(v, st(step, step === 'push', i + 1), 0);
+      seen.push(screenFor(v));
+    }
+    expect(seen).toEqual(['start', 'shout', 'breathing', 'hands', 'push', 'recovery', 'handover']);
+  });
+  it('counting follows the event, and cprMs is kept with the time it arrived', () => {
+    const v = reduceView(initialView, st('push', true, 3, 4200), 1000);
+    expect(v).toMatchObject({ counting: true, cprMs: 4200, cprAt: 1000 });
+  });
+  it('ignores a state older than the one already shown, accepts an equal one (reconnect replay)', () => {
+    let v = reduceView(initialView, st('push', true, 5), 0);
+    v = reduceView(v, st('hands', false, 4), 1);
+    expect(screenFor(v)).toBe('push');
+    v = reduceView(v, st('push', true, 5, 9000), 2);
+    expect(v.cprMs).toBe(9000);
+  });
+  it('listening events set the status; ended is remembered', () => {
+    let v = reduceView(initialView, { event: 'listening', data: { status: 'off' } }, 0);
+    expect(v.listening).toBe('off');
+    v = reduceView(v, { event: 'listening', data: { status: 'agent_down' } }, 0);
+    expect(v.listening).toBe('agent_down');
+    v = reduceView(v, { event: 'ended', data: { reason: 'x' } }, 0);
+    expect(v.ended).toBe(true);
+  });
+});
+
+describe('buttons per step', () => {
+  it('stop buttons while CPR can be running or being checked; none at start, recovery, handover', () => {
+    expect(actionsFor('start').stops).toBe(false);
+    for (const s of ['shout', 'breathing', 'hands', 'push'] as const) expect(actionsFor(s).stops).toBe(true);
+    expect(actionsFor('recovery').stops).toBe(false);
+    expect(actionsFor('handover').stops).toBe(false);
+  });
+  it('one primary action where the plan asks for one', () => {
+    expect(actionsFor('hands').primary).toEqual({ label: 'handsReady', action: 'ready' });
+    expect(actionsFor('recovery').primary).toEqual({ label: 'notBreathing', action: 'not_breathing' });
+    expect(actionsFor('handover').primary).toEqual({ label: 'resume', action: 'resume' });
+    expect(actionsFor('push').primary).toBeNull();
+  });
+});
+
+describe('where /coach2 goes', () => {
+  it('live only when the server has an agent and the language is en or hi', () => {
+    expect(liveRoute({ agent: true }, 'en', false)).toBe('live');
+    expect(liveRoute({ agent: true }, 'hi', false)).toBe('live');
+    expect(liveRoute({ agent: true }, 'ta', false)).toBe('fallback');
+    expect(liveRoute({ agent: false }, 'en', false)).toBe('fallback');
+    expect(liveRoute({}, 'en', false)).toBe('fallback');
+  });
+  it('?preview=1 keeps the scripted preview whatever the server says', () => {
+    expect(liveRoute({ agent: true }, 'en', true)).toBe('preview');
+    expect(liveRoute({ agent: false }, 'ta', true)).toBe('preview');
+  });
+  it('the fallback is today\'s coach in practice mode', () => {
+    expect(fallbackPath('hi')).toBe('/coach?mode=practice&lang=hi');
+  });
+});
+
+describe('practice incident', () => {
+  it('creates a practice incident and returns id, token and the leash token', async () => {
+    const f = vi.fn(async () => ({ ok: true, json: async () => ({ id: 'i1', token: 't1', reportUrl: 'https://x.test/r/abcDEF123_-456789012345' }) }) as Response);
+    const h = await createPracticeIncident(f as unknown as typeof fetch, 'en');
+    expect(JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ mode: 'practice', lang: 'en' });
+    expect(h).toEqual({ id: 'i1', token: 't1', leashToken: 'abcDEF123_-456789012345' });
+  });
+  it('a failed create rejects', async () => {
+    const f = vi.fn(async () => ({ ok: false, status: 500 }) as Response);
+    await expect(createPracticeIncident(f as unknown as typeof fetch, 'en')).rejects.toThrow();
+  });
+  it('leashTokenOf takes the last path segment', () => {
+    expect(leashTokenOf('https://a.b/r/tok123')).toBe('tok123');
+  });
+});
+
+describe('state versions across stream connections', () => {
+  it('a LOWER version is accepted as the first event of a new stream connection (server restart)', () => {
+    let v = reduceView(initialView, st('push', true, 50), 0);
+    v = reduceView(v, { event: 'stream_open' }, 1);
+    v = reduceView(v, st('hands', false, 2), 2);
+    expect(screenFor(v)).toBe('hands');
+    // ...but only the first one: after it, older states are ignored again
+    v = reduceView(v, st('push', true, 1), 3);
+    expect(screenFor(v)).toBe('hands');
+  });
+});
+
+describe('an undelivered press has a local effect for every action', () => {
+  const at = (step: LiveStep, counting = false) => ({ ...initialView, step, counting });
+  type LiveStep = Parameters<typeof actionsFor>[0];
+  it('ready starts the local count and shows the push screen', () => {
+    expect(degradedButton(at('hands'), 'ready')).toMatchObject({ step: 'push', counting: true });
+  });
+  it('not_breathing shows the hands screen (not counting)', () => {
+    expect(degradedButton(at('recovery'), 'not_breathing')).toMatchObject({ step: 'hands', counting: false });
+  });
+  it('resume shows the push screen with the count', () => {
+    expect(degradedButton(at('handover'), 'resume')).toMatchObject({ step: 'push', counting: true });
+  });
+  it('reset returns to Start', () => {
+    expect(degradedButton(at('push', true), 'reset')).toMatchObject({ step: 'start', counting: false });
+  });
+  it('breathing and crew still stop the count', () => {
+    expect(degradedButton(at('push', true), 'breathing')).toMatchObject({ step: 'recovery', counting: false });
+    expect(degradedButton(at('push', true), 'crew')).toMatchObject({ step: 'handover', counting: false });
+  });
+  it('when a later state event arrives from the server, the server wins', () => {
+    const local = degradedButton(at('hands'), 'ready');
+    const after = reduceView(local, st('hands', false, 1), 5);
+    expect(after).toMatchObject({ step: 'hands', counting: false });
+  });
+});
+
+describe('ended', () => {
+  it('before compressions started: fall back to today\'s coach', () => {
+    expect(endedAction({ ...initialView, step: 'shout' })).toBe('fallback');
+    expect(endedAction({ ...initialView, step: 'hands' })).toBe('fallback');
+  });
+  it('while compressions run or after they have: stay, with the local count and the buttons', () => {
+    expect(endedAction({ ...initialView, step: 'push', counting: true })).toBe('stay');
+    expect(endedAction({ ...initialView, step: 'push' })).toBe('stay');
+    expect(endedAction({ ...initialView, step: 'recovery' })).toBe('stay');
+  });
+  it('at the handover nothing changes', () => {
+    expect(endedAction({ ...initialView, step: 'handover' })).toBe('stay');
+  });
+  it('with the session gone, the stop buttons stop the local count (a button always can)', () => {
+    const running = { ...initialView, step: 'push' as const, counting: true, ended: true };
+    expect(degradedButton(running, 'breathing')).toMatchObject({ counting: false, step: 'recovery' });
+    expect(degradedButton(running, 'crew')).toMatchObject({ counting: false, step: 'handover' });
+    expect(degradedButton(running, 'ready')).toMatchObject({ counting: true, step: 'push' });
+  });
+});
+
+function fakeConn(): AgentConnection & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
+  return {
+    calls,
+    played: (...a) => calls.push(['played', ...a]),
+    clipEnded: (...a) => calls.push(['clipEnded', ...a]),
+    button: (...a) => calls.push(['button', ...a]),
+    muteVoice: () => undefined,
+    close: () => calls.push(['close']),
+  };
+}
+
+describe('Outbox (calls made before the connection exists)', () => {
+  it('queues played and clipEnded, then sends them in order once connected', () => {
+    const o = new Outbox();
+    o.clipEnded('POSITION');
+    o.played(3);
+    const c = fakeConn();
+    o.attach(c);
+    expect(c.calls).toEqual([['clipEnded', 'POSITION'], ['played', 3]]);
+    o.button('breathing');
+    expect(c.calls.at(-1)).toEqual(['button', 'breathing']);
+  });
+});
+
+describe('runStart (the live coach start and its fallback)', () => {
+  const inc = { id: 'i', token: 't', leashToken: 'l' };
+  const stream = () => ({ getTracks: () => [track] }) as unknown as MediaStream;
+  const track = { stopped: false, stop() { this.stopped = true; } };
+  const base = () => ({
+    mic: Promise.resolve(stream()),
+    createIncident: vi.fn(async () => inc),
+    connect: vi.fn(async () => fakeConn()),
+    isDisposed: () => false,
+    onConnected: vi.fn(),
+    onFallback: vi.fn(),
+  });
+  it('connects and reports the connection', async () => {
+    const d = base();
+    await runStart(d);
+    expect(d.onConnected).toHaveBeenCalledTimes(1);
+    expect(d.onFallback).not.toHaveBeenCalled();
+  });
+  it('a rejected connection falls back and releases the mic', async () => {
+    track.stopped = false;
+    const d = { ...base(), connect: vi.fn(async () => { throw new Error('agent_unavailable'); }) };
+    await runStart(d);
+    expect(d.onFallback).toHaveBeenCalledTimes(1);
+    expect(track.stopped).toBe(true);
+  });
+  it('a failed incident create falls back too', async () => {
+    const d = { ...base(), createIncident: vi.fn(async () => { throw new Error('500'); }) };
+    await runStart(d);
+    expect(d.onFallback).toHaveBeenCalledTimes(1);
+  });
+  it('unmounted before connect resolves: the connection is closed, nothing else happens', async () => {
+    const conn = fakeConn();
+    let release!: (c: AgentConnection) => void;
+    const d = { ...base(), connect: () => new Promise<AgentConnection>((r) => { release = r; }), isDisposed: () => true };
+    const p = runStart(d);
+    await Promise.resolve();
+    await Promise.resolve();
+    release(conn);
+    await p;
+    expect(conn.calls).toEqual([['close']]);
+    expect(d.onConnected).not.toHaveBeenCalled();
+    expect(d.onFallback).not.toHaveBeenCalled();
+  });
+});
+
+describe('withTimeout', () => {
+  it('resolves with the value, or with the fallback after the time', async () => {
+    vi.useFakeTimers();
+    expect(await withTimeout(Promise.resolve(1), 4000, 0)).toBe(1);
+    const p = withTimeout(new Promise<number>(() => undefined), 4000, 0);
+    await vi.advanceTimersByTimeAsync(4001);
+    expect(await p).toBe(0);
+    vi.useRealTimers();
+  });
+});

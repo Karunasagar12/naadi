@@ -1,0 +1,66 @@
+   0.00 session.started 
+   1.90 CALL  हेलो।
+   2.90 CALL  मेरे
+   3.52 CALL  पिताजी
+   3.71 CALL  गिर
+   3.92 CALL  गए
+   4.08 CALL  हैं
+   4.89 CALL  । वो
+   5.33 CALL  जवाब
+   5.51 CALL  नहीं
+   5.74 CALL  दे
+   5.88 CALL  रहे हैं
+   6.48 CALL  और
+   7.11 CALL  सांस नहीं ले
+   7.32 DECIDE clear_no 0.86
+   7.34 CALL  रहे
+   7.43 DECIDE clear_no 0.94
+   7.54 CALL  हैं
+   7.63 DECIDE clear_no 0.82
+   7.93 session.delegation.created 
+   8.84 VOICE ठीक है,
+   9.02 TOOL  start_compressions {}
+   9.06 VOICE मैं
+   9.85 VOICE आपके साथ हूँ
+  10.04 VOICE ।
+  10.20 TOOL  record {"fact":"कॉलर ने बताया कि उनके पिताजी गिर गए हैं, जवाब नहीं दे रहे हैं और साँस नहीं ले रहे हैं।"}
+  10.23 VOICE अभी
+  11.22 VOICE दबाव शुरू करें
+  11.65 VOICE —
+  11.73 BRAIN अभी पिताजी की छाती के बीचोंबीच दोनों हाथ रखकर ज़ोर से और तेज़ी से लगातार दबाते रहिए।
+  14.64 VOICE दोनों हाथ छाती के बीच में रखकर ज़ोर से और
+  16.82 VOICE तेज़ दबाते रहिए, गिनती के साथ।
+  19.93 CALL  वो
+  20.32 CALL  अब
+  21.10 CALL  सांस
+  21.50 CALL  ले
+  21.89 CALL  रहे
+  21.99 DECIDE clear_yes 0.27
+  22.32 CALL  हैं
+  22.42 DECIDE clear_yes 0.6
+  23.24 VOICE अच्छा
+  23.27 session.delegation.created 
+  23.64 VOICE ।
+  24.03 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  25.75 TOOL  record {"fact":"कॉलर ने कहा कि पिताजी अब साँस ले रहे हैं। साँस सामान्य होने की पुष्टि अभी नहीं हुई है।"}
+  26.76 BRAIN छाती दबाते रहिए।
+  40.33 CALL  हाँ,
+  40.49 CALL  वो
+  41.11 CALL  सामान्य
+  41.37 DECIDE clear_yes 0.45
+  41.70 CALL  रूप से
+  41.82 DECIDE clear_yes 0.33
+  42.38 CALL  साँस ले
+  42.43 DECIDE clear_yes 0.94
+  42.53 CALL  रहे
+  42.59 DECIDE clear_yes 0.97
+  42.64 DECIDE clear_yes 0.99
+  42.72 CALL  हैं
+  42.99 DECIDE clear_yes 0.99
+  43.20 session.delegation.created 
+  43.41 VOICE ठीक है।
+  44.06 TOOL  stop_cpr {"kind":"breathing"}
+  45.40 TOOL  record {"fact":"कॉलर ने पुष्टि की कि पिताजी अब सामान्य रूप से साँस ले रहे हैं।"}
+  46.77 BRAIN उनकी साँस पर लगातार नज़र रखिए और कोई बदलाव हो तो मुझे तुरंत बताइए।
+  51.42 VOICE उनकी साँस पर नज़र रखें और कोई बदलाव दिखे तो तुरंत बताइए।
+  60.20 session.closed {"t":1797101497145,"event_id":"event_EuMTxvg6TJ35cREp0cG5N","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuMSyp3oNKM4C4pWmXmgchUY

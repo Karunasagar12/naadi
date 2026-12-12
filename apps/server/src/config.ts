@@ -24,6 +24,20 @@ export interface Config {
   netMinuteMs: number;
   /** Requests allowed per minute from one address, per route group. */
   rate: RateConfig;
+  /** OpenAI key for the live coach (OPENAI_API_KEY). Server only: never in a response, log or error. */
+  openaiKey: string | null;
+  /** Reasoning model behind GPT-Live (AGENT_BRAIN_MODEL). */
+  agentBrainModel: string;
+  /** Fixed lines as browser clips (default) or read by the Live voice (AGENT_FIXED_LINES=live). */
+  agentFixedLines: 'clip' | 'live';
+  /** Live coach sessions at once across the server (AGENT_MAX_SESSIONS). */
+  agentMaxSessions: number;
+  /** Live coach sessions one incident may start over its lifetime (AGENT_MAX_SESSIONS_PER_INCIDENT). */
+  agentMaxPerIncident: number;
+  /** Hard length of one live coach session, in minutes (AGENT_SESSION_MAX_MINUTES). */
+  agentMaxMinutes: number;
+  /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). */
+  agentTimeoutMs: number;
 }
 
 export interface RateConfig {
@@ -71,6 +85,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     retentionMs: Number(env.RETENTION_HOURS ?? 24) * 3600_000,
     secureCookies: publicUrl?.startsWith('https://') ?? false,
     netMinuteMs: Math.max(100, Number(env.NET_MINUTE_MS ?? 10_000)),
+    openaiKey: blank(env.OPENAI_API_KEY),
+    agentBrainModel: blank(env.AGENT_BRAIN_MODEL) ?? 'gpt-6.3-astra',
+    agentFixedLines: env.AGENT_FIXED_LINES?.trim() === 'live' ? 'live' : 'clip',
+    agentMaxSessions: perMin(env.AGENT_MAX_SESSIONS, 20),
+    agentMaxPerIncident: perMin(env.AGENT_MAX_SESSIONS_PER_INCIDENT, 3),
+    agentMaxMinutes: perMin(env.AGENT_SESSION_MAX_MINUTES, 30),
+    agentTimeoutMs: perMin(env.AGENT_TIMEOUT_MS, 5000),
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),

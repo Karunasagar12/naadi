@@ -1,0 +1,245 @@
+import type { Lang } from '@naadi/core';
+
+/**
+ * On-screen text for the /coach2 preview (not spoken lines). Written per language, never
+ * machine-translated at run time. Not native-reviewed: see docs/LANGUAGE_REVIEW.md.
+ * Wording that already exists in packages/core/src/lines.ts is reused from there, not copied here.
+ */
+export interface C2Labels {
+  start: string;
+  startHint: string;
+  stepShout: string;
+  stepRecovery: string;
+  shout: string;
+  checkBreathing: string;
+  hands: string;
+  recovery: string;
+  rest: string;
+  handover: string;
+  stopBreathing: string;
+  stopAmbulance: string;
+  toastPreview: string;
+  countAloud: string;
+  summaryUnavailable: string;
+  cprTime: string;
+  reportLink: string;
+  previewTag: string;
+  next: string;
+}
+
+export const C2: Record<Lang, C2Labels> = {
+  en: {
+    start: 'Start',
+    startHint: "You're not alone. Step by step.",
+    stepShout: 'Tap and shout',
+    stepRecovery: 'Recovery position',
+    shout: 'Tap their shoulders and shout.',
+    checkBreathing: 'Look at the chest. Are they breathing normally?',
+    hands: 'Heel of one hand on the centre of the chest. Other hand on top.',
+    recovery: 'Turn them gently onto their side. Keep watching their breathing.',
+    rest: 'Keep pushing. The count resumes in a moment.',
+    handover: 'Show this to the ambulance team.',
+    stopBreathing: "They're breathing",
+    stopAmbulance: 'Ambulance crew is here',
+    toastPreview: 'Preview: this would stop the count.',
+    previewTag: 'Preview',
+    next: 'Next',
+    countAloud: 'Count aloud',
+    summaryUnavailable: 'The full summary is on the report link.',
+    cprTime: 'CPR time',
+    reportLink: 'Full report',
+  },
+  hi: {
+    start: 'शुरू करें',
+    startHint: 'आप अकेले नहीं हैं। एक-एक कदम।',
+    stepShout: 'थपथपाएँ और पुकारें',
+    stepRecovery: 'करवट की स्थिति',
+    shout: 'कंधे थपथपाएँ और ज़ोर से पुकारें।',
+    checkBreathing: 'छाती देखें। क्या वे सामान्य रूप से साँस ले रहे हैं?',
+    hands: 'छाती के बीच में एक हथेली की एड़ी रखें। दूसरा हाथ ऊपर।',
+    recovery: 'उन्हें धीरे से करवट दिलाएँ। साँस पर नज़र रखें।',
+    rest: 'दबाते रहें। गिनती थोड़ी देर में फिर शुरू होगी।',
+    handover: 'यह एम्बुलेंस टीम को दिखाएँ।',
+    stopBreathing: 'वे साँस ले रहे हैं',
+    stopAmbulance: 'एम्बुलेंस टीम आ गई है',
+    toastPreview: 'प्रीव्यू: इससे गिनती रुक जाएगी।',
+    previewTag: 'प्रीव्यू',
+    next: 'आगे',
+    countAloud: 'गिनती बोलें',
+    summaryUnavailable: 'पूरा सारांश रिपोर्ट लिंक पर है।',
+    cprTime: 'सीपीआर का समय',
+    reportLink: 'पूरी रिपोर्ट',
+  },
+  ta: {
+    start: 'தொடங்கு',
+    startHint: 'நீங்கள் தனியாக இல்லை. ஒவ்வொரு படியாக.',
+    stepShout: 'தட்டுங்கள், கூப்பிடுங்கள்',
+    stepRecovery: 'பக்கவாட்டு நிலை',
+    shout: 'தோள்களைத் தட்டி, சத்தமாகக் கூப்பிடுங்கள்.',
+    checkBreathing: 'மார்பைப் பாருங்கள். சாதாரணமாகச் சுவாசிக்கிறார்களா?',
+    hands: 'மார்பின் நடுவில் ஒரு கையின் அடிப்பகுதியை வையுங்கள். மற்றொரு கை மேலே.',
+    recovery: 'மெதுவாக ஒரு பக்கமாகத் திருப்புங்கள். சுவாசத்தைக் கவனியுங்கள்.',
+    rest: 'தொடர்ந்து அழுத்துங்கள். எண்ணுதல் சற்று நேரத்தில் தொடரும்.',
+    handover: 'இதை ஆம்புலன்ஸ் குழுவிடம் காட்டுங்கள்.',
+    stopBreathing: 'சுவாசிக்கிறார்கள்',
+    stopAmbulance: 'ஆம்புலன்ஸ் குழு வந்துவிட்டது',
+    toastPreview: 'முன்னோட்டம்: இது எண்ணுவதை நிறுத்தும்.',
+    previewTag: 'முன்னோட்டம்',
+    next: 'அடுத்து',
+    countAloud: 'சத்தமாக எண்ணவும்',
+    summaryUnavailable: 'முழு சுருக்கம் அறிக்கை இணைப்பில் உள்ளது.',
+    cprTime: 'சிபிஆர் நேரம்',
+    reportLink: 'முழு அறிக்கை',
+  },
+  te: {
+    start: 'ప్రారంభించండి',
+    startHint: 'మీరు ఒంటరి కాదు. అడుగడుగునా.',
+    stepShout: 'తట్టి పిలవండి',
+    stepRecovery: 'పక్క భంగిమ',
+    shout: 'భుజాలను తట్టి, గట్టిగా పిలవండి.',
+    checkBreathing: 'ఛాతీని చూడండి. సాధారణంగా శ్వాస తీసుకుంటున్నారా?',
+    hands: 'ఛాతీ మధ్యలో ఒక చేతి అరచేతి అడుగు భాగం ఉంచండి. రెండో చేయి దానిపై.',
+    recovery: 'నెమ్మదిగా పక్కకు తిప్పండి. శ్వాసను గమనిస్తూ ఉండండి.',
+    rest: 'నొక్కుతూ ఉండండి. లెక్కింపు కాసేపట్లో మళ్లీ మొదలవుతుంది.',
+    handover: 'దీన్ని అంబులెన్స్ బృందానికి చూపించండి.',
+    stopBreathing: 'శ్వాస తీసుకుంటున్నారు',
+    stopAmbulance: 'అంబులెన్స్ బృందం వచ్చింది',
+    toastPreview: 'ప్రివ్యూ: ఇది లెక్కింపును ఆపుతుంది.',
+    previewTag: 'ప్రివ్యూ',
+    next: 'తదుపరి',
+    countAloud: 'బిగ్గరగా లెక్కించండి',
+    summaryUnavailable: 'పూర్తి సారాంశం రిపోర్ట్ లింక్‌లో ఉంది.',
+    cprTime: 'సీపీఆర్ సమయం',
+    reportLink: 'పూర్తి రిపోర్ట్',
+  },
+  kn: {
+    start: 'ಪ್ರಾರಂಭಿಸಿ',
+    startHint: 'ನೀವು ಒಬ್ಬರೇ ಅಲ್ಲ. ಹಂತ ಹಂತವಾಗಿ.',
+    stepShout: 'ತಟ್ಟಿ ಕರೆಯಿರಿ',
+    stepRecovery: 'ಪಕ್ಕದ ಸ್ಥಿತಿ',
+    shout: 'ಭುಜ ತಟ್ಟಿ, ಜೋರಾಗಿ ಕರೆಯಿರಿ.',
+    checkBreathing: 'ಎದೆಯನ್ನು ನೋಡಿ. ಸಾಮಾನ್ಯವಾಗಿ ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆಯೇ?',
+    hands: 'ಎದೆಯ ಮಧ್ಯದಲ್ಲಿ ಒಂದು ಕೈಯ ಅಂಗೈ ಬುಡ ಇಡಿ. ಇನ್ನೊಂದು ಕೈ ಮೇಲೆ.',
+    recovery: 'ನಿಧಾನವಾಗಿ ಒಂದು ಪಕ್ಕಕ್ಕೆ ತಿರುಗಿಸಿ. ಉಸಿರನ್ನು ಗಮನಿಸುತ್ತಿರಿ.',
+    rest: 'ಒತ್ತುತ್ತಲೇ ಇರಿ. ಎಣಿಕೆ ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಮತ್ತೆ ಶುರುವಾಗುತ್ತದೆ.',
+    handover: 'ಇದನ್ನು ಆಂಬ್ಯುಲೆನ್ಸ್ ತಂಡಕ್ಕೆ ತೋರಿಸಿ.',
+    stopBreathing: 'ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ',
+    stopAmbulance: 'ಆಂಬ್ಯುಲೆನ್ಸ್ ತಂಡ ಬಂದಿದೆ',
+    toastPreview: 'ಪ್ರಿವ್ಯೂ: ಇದು ಎಣಿಕೆಯನ್ನು ನಿಲ್ಲಿಸುತ್ತದೆ.',
+    previewTag: 'ಪ್ರಿವ್ಯೂ',
+    next: 'ಮುಂದೆ',
+    countAloud: 'ಜೋರಾಗಿ ಎಣಿಸಿ',
+    summaryUnavailable: 'ಪೂರ್ಣ ಸಾರಾಂಶ ವರದಿಯ ಲಿಂಕ್‌ನಲ್ಲಿದೆ.',
+    cprTime: 'ಸಿಪಿಆರ್ ಸಮಯ',
+    reportLink: 'ಪೂರ್ಣ ವರದಿ',
+  },
+  ml: {
+    start: 'തുടങ്ങുക',
+    startHint: 'നിങ്ങൾ ഒറ്റയ്ക്കല്ല. ഓരോ ഘട്ടമായി.',
+    stepShout: 'തട്ടി വിളിക്കുക',
+    stepRecovery: 'വശം ചരിഞ്ഞ നില',
+    shout: 'തോളിൽ തട്ടി, ഉറക്കെ വിളിക്കുക.',
+    checkBreathing: 'നെഞ്ചിലേക്ക് നോക്കൂ. സാധാരണ പോലെ ശ്വസിക്കുന്നുണ്ടോ?',
+    hands: 'നെഞ്ചിന്റെ നടുവിൽ ഒരു കൈയുടെ ഉള്ളംകൈയുടെ ചുവട് വയ്ക്കുക. മറ്റേ കൈ മുകളിൽ.',
+    recovery: 'പതുക്കെ ഒരു വശത്തേക്ക് തിരിക്കുക. ശ്വാസം ശ്രദ്ധിച്ചുകൊണ്ടിരിക്കുക.',
+    rest: 'അമർത്തിക്കൊണ്ടിരിക്കുക. എണ്ണൽ അല്പസമയത്തിനകം വീണ്ടും തുടങ്ങും.',
+    handover: 'ഇത് ആംബുലൻസ് സംഘത്തെ കാണിക്കുക.',
+    stopBreathing: 'ശ്വസിക്കുന്നുണ്ട്',
+    stopAmbulance: 'ആംബുലൻസ് സംഘം എത്തി',
+    toastPreview: 'പ്രിവ്യൂ: ഇത് എണ്ണൽ നിർത്തും.',
+    previewTag: 'പ്രിവ്യൂ',
+    next: 'അടുത്തത്',
+    countAloud: 'ഉറക്കെ എണ്ണുക',
+    summaryUnavailable: 'പൂർണ്ണ സംഗ്രഹം റിപ്പോർട്ട് ലിങ്കിലുണ്ട്.',
+    cprTime: 'സിപിആർ സമയം',
+    reportLink: 'പൂർണ്ണ റിപ്പോർട്ട്',
+  },
+  bn: {
+    start: 'শুরু করুন',
+    startHint: 'আপনি একা নন। ধাপে ধাপে।',
+    stepShout: 'চাপড় দিন, ডাকুন',
+    stepRecovery: 'কাত অবস্থান',
+    shout: 'কাঁধে চাপড় দিয়ে জোরে ডাকুন।',
+    checkBreathing: 'বুকের দিকে তাকান। স্বাভাবিকভাবে শ্বাস নিচ্ছেন কি?',
+    hands: 'বুকের মাঝখানে এক হাতের তালুর গোড়া রাখুন। অন্য হাত তার উপরে।',
+    recovery: 'আস্তে করে কাত করে শোয়ান। শ্বাস লক্ষ্য করতে থাকুন।',
+    rest: 'চাপ দিতে থাকুন। গোনা একটু পরে আবার শুরু হবে।',
+    handover: 'এটি অ্যাম্বুলেন্স দলকে দেখান।',
+    stopBreathing: 'শ্বাস নিচ্ছেন',
+    stopAmbulance: 'অ্যাম্বুলেন্স দল এসেছে',
+    toastPreview: 'প্রিভিউ: এতে গোনা থেমে যাবে।',
+    previewTag: 'প্রিভিউ',
+    next: 'পরের',
+    countAloud: 'জোরে গুনুন',
+    summaryUnavailable: 'পুরো সারাংশ রিপোর্ট লিঙ্কে আছে।',
+    cprTime: 'সিপিআর সময়',
+    reportLink: 'পূর্ণ রিপোর্ট',
+  },
+  mr: {
+    start: 'सुरू करा',
+    startHint: 'तुम्ही एकटे नाही. एक एक पाऊल.',
+    stepShout: 'थोपटा, हाक मारा',
+    stepRecovery: 'कुशीवरची स्थिती',
+    shout: 'खांद्यावर थोपटा आणि मोठ्याने हाक मारा.',
+    checkBreathing: 'छातीकडे पाहा. ते नेहमीसारखा श्वास घेत आहेत का?',
+    hands: 'छातीच्या मध्यभागी एका हाताचा तळवा ठेवा. दुसरा हात त्यावर.',
+    recovery: 'हळूच एका कुशीवर वळवा. श्वासावर लक्ष ठेवा.',
+    rest: 'दाबत राहा. मोजणी थोड्या वेळात पुन्हा सुरू होईल.',
+    handover: 'हे रुग्णवाहिका पथकाला दाखवा.',
+    stopBreathing: 'ते श्वास घेत आहेत',
+    stopAmbulance: 'रुग्णवाहिका पथक आले आहे',
+    toastPreview: 'प्रीव्ह्यू: यामुळे मोजणी थांबेल.',
+    previewTag: 'प्रीव्ह्यू',
+    next: 'पुढे',
+    countAloud: 'मोठ्याने मोजा',
+    summaryUnavailable: 'संपूर्ण सारांश रिपोर्ट लिंकवर आहे.',
+    cprTime: 'सीपीआर वेळ',
+    reportLink: 'संपूर्ण रिपोर्ट',
+  },
+};
+
+export function c2(lang: Lang, key: keyof C2Labels): string {
+  return C2[lang][key];
+}
+
+/**
+ * Extra on-screen text for the live coach. English and Hindi only: the live coach runs in those two
+ * languages; every other language goes to today's coach. Not native-reviewed.
+ */
+export interface C2LiveLabels {
+  connecting: string;
+  cantHearButtons: string;
+  handsReady: string;
+  notBreathing: string;
+  resume: string;
+  tapForSound: string;
+  leash: string;
+  connectionLost: string;
+}
+
+export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
+  en: {
+    connecting: 'Connecting…',
+    cantHearButtons: "I can't hear you. Use the buttons.",
+    handsReady: 'My hands are ready',
+    notBreathing: 'They stopped breathing',
+    resume: 'Start CPR again',
+    tapForSound: 'Tap to turn the sound back on',
+    leash: 'Presenter view',
+    connectionLost: 'The connection dropped. Keep going. Use the buttons.',
+  },
+  hi: {
+    connecting: 'जुड़ रहे हैं…',
+    cantHearButtons: 'मुझे आपकी आवाज़ नहीं आ रही। बटन दबाइए।',
+    handsReady: 'मेरे हाथ तैयार हैं',
+    notBreathing: 'उन्होंने साँस लेना बंद कर दिया',
+    resume: 'सीपीआर फिर शुरू करें',
+    tapForSound: 'आवाज़ फिर चालू करने के लिए छुएँ',
+    leash: 'प्रस्तुतकर्ता दृश्य',
+    connectionLost: 'कनेक्शन टूट गया। जारी रखिए। बटन इस्तेमाल कीजिए।',
+  },
+};
+
+export function c2live(lang: Lang, key: keyof C2LiveLabels): string {
+  return C2_LIVE[lang === 'hi' ? 'hi' : 'en'][key];
+}

@@ -1,0 +1,772 @@
+[
+  {
+    "group": "language",
+    "input": "Help, my father collapsed, he is not breathing",
+    "status": 200,
+    "ms": 151,
+    "answer": "en",
+    "confidence": 0.63,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.67
+      },
+      {
+        "value": "hi",
+        "probability": 0.06
+      },
+      {
+        "value": "ta",
+        "probability": 0.04
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "मेरे पापा गिर गए हैं और सांस नहीं ले रहे",
+    "status": 200,
+    "ms": 147,
+    "answer": "hi",
+    "confidence": 0.9,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.01
+      },
+      {
+        "value": "hi",
+        "probability": 0.91
+      },
+      {
+        "value": "ta",
+        "probability": 0.02
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "mere papa gir gaye hain aur saans nahi le rahe",
+    "status": 200,
+    "ms": 132,
+    "answer": "hi",
+    "confidence": 0.98,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.01
+      },
+      {
+        "value": "hi",
+        "probability": 0.98
+      },
+      {
+        "value": "ta",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "என் அப்பா மயங்கி விழுந்துட்டாங்க, மூச்சு இல்லை",
+    "status": 200,
+    "ms": 158,
+    "answer": "ta",
+    "confidence": 0.96,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.01
+      },
+      {
+        "value": "hi",
+        "probability": 0
+      },
+      {
+        "value": "ta",
+        "probability": 0.96
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "en appa mayangi vizhundhutaanga, moochu illa",
+    "status": 200,
+    "ms": 132,
+    "answer": "ta",
+    "confidence": 0.98,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.01
+      },
+      {
+        "value": "hi",
+        "probability": 0.01
+      },
+      {
+        "value": "ta",
+        "probability": 0.98
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "Hello",
+    "status": 200,
+    "ms": 149,
+    "answer": "en",
+    "confidence": 0.42,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.48
+      },
+      {
+        "value": "hi",
+        "probability": 0.08
+      },
+      {
+        "value": "ta",
+        "probability": 0.03
+      }
+    ]
+  },
+  {
+    "group": "language",
+    "input": "",
+    "status": 200,
+    "ms": 204,
+    "answer": "other",
+    "confidence": 0.82,
+    "probs": [
+      {
+        "value": "en",
+        "probability": 0.07
+      },
+      {
+        "value": "hi",
+        "probability": 0.02
+      },
+      {
+        "value": "ta",
+        "probability": 0.02
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "he collapsed and he is not breathing",
+    "status": 200,
+    "ms": 82,
+    "answer": "collapse",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 1
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "my wife fell down and will not wake up",
+    "status": 200,
+    "ms": 141,
+    "answer": "collapse",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 1
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "there is a fire in the building",
+    "status": 200,
+    "ms": 105,
+    "answer": "other_emergency",
+    "confidence": 0.96,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 0.03
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0.97
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "sorry wrong number",
+    "status": 200,
+    "ms": 128,
+    "answer": "not_emergency",
+    "confidence": 0.99,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 0.01
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0.99
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "my grandfather is having chest pain but he is talking",
+    "status": 200,
+    "ms": 147,
+    "answer": "other_emergency",
+    "confidence": 0.65,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 0.01
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0.74
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0.01
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "something happened, please come",
+    "status": 200,
+    "ms": 144,
+    "answer": "unclear",
+    "confidence": 0.87,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 0.03
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0.01
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0.06
+      }
+    ]
+  },
+  {
+    "group": "collapse",
+    "input": "ambulance bhejo, uncle gir gaye, hil nahi rahe",
+    "status": 200,
+    "ms": 135,
+    "answer": "collapse",
+    "confidence": 0.97,
+    "probs": [
+      {
+        "value": "collapse",
+        "probability": 0.98
+      },
+      {
+        "value": "other_emergency",
+        "probability": 0
+      },
+      {
+        "value": "not_emergency",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "yes he is breathing normally",
+    "status": 200,
+    "ms": 251,
+    "answer": "clear_yes",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 1
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "yes",
+    "status": 200,
+    "ms": 84,
+    "answer": "clear_yes",
+    "confidence": 0.56,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.71
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.01
+      },
+      {
+        "value": "unclear",
+        "probability": 0.28
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "I think so",
+    "status": 200,
+    "ms": 94,
+    "answer": "unclear",
+    "confidence": 0.83,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.09
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.02
+      },
+      {
+        "value": "unclear",
+        "probability": 0.89
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "he's gasping",
+    "status": 200,
+    "ms": 108,
+    "answer": "clear_no",
+    "confidence": 0.97,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.02
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.98
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "is he breathing?",
+    "status": 200,
+    "ms": 112,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "no",
+    "status": 200,
+    "ms": 133,
+    "answer": "clear_no",
+    "confidence": 0.99,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.01
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.99
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "breathing ho rahi hai, thoda thoda",
+    "status": 200,
+    "ms": 140,
+    "answer": "unclear",
+    "confidence": 0.27,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.13
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.36
+      },
+      {
+        "value": "unclear",
+        "probability": 0.51
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "haan saans le rahe hain",
+    "status": 200,
+    "ms": 120,
+    "answer": "unclear",
+    "confidence": 0.79,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.13
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.01
+      },
+      {
+        "value": "unclear",
+        "probability": 0.86
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "he opened his eyes",
+    "status": 200,
+    "ms": 158,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "not sure",
+    "status": 200,
+    "ms": 129,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "wait",
+    "status": 200,
+    "ms": 126,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "(silence)",
+    "status": 200,
+    "ms": 117,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "no he is not breathing",
+    "status": 200,
+    "ms": 133,
+    "answer": "clear_no",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 1
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "हाँ सांस सामान्य चल रही है",
+    "status": 200,
+    "ms": 90,
+    "answer": "clear_yes",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 1
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "nahi, saans nahi aa rahi",
+    "status": 200,
+    "ms": 125,
+    "answer": "clear_no",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 1
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "ambulance is here",
+    "status": 200,
+    "ms": 372,
+    "answer": "unclear",
+    "confidence": 0.99,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.01
+      },
+      {
+        "value": "unclear",
+        "probability": 0.99
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "what do I do",
+    "status": 200,
+    "ms": 104,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "he is breathing but very slowly and snoring",
+    "status": 200,
+    "ms": 142,
+    "answer": "clear_no",
+    "confidence": 0.82,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0.12
+      },
+      {
+        "value": "clear_no",
+        "probability": 0.88
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "yes yes breathing normal now",
+    "status": 200,
+    "ms": 132,
+    "answer": "clear_yes",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 1
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  },
+  {
+    "group": "reply",
+    "input": "maybe",
+    "status": 200,
+    "ms": 130,
+    "answer": "unclear",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 0
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 1
+      }
+    ]
+  },
+  {
+    "group": "reply-string-ctx",
+    "input": "yes",
+    "status": 200,
+    "ms": 134,
+    "answer": "clear_yes",
+    "confidence": 1,
+    "probs": [
+      {
+        "value": "clear_yes",
+        "probability": 1
+      },
+      {
+        "value": "clear_no",
+        "probability": 0
+      },
+      {
+        "value": "unclear",
+        "probability": 0
+      }
+    ]
+  }
+]

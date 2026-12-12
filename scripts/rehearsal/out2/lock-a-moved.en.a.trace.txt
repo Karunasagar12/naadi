@@ -1,0 +1,48 @@
+   0.00 session.started 
+   1.92 CALL  Hello
+   2.49 CALL  ? My
+   3.02 CALL  father
+   3.41 VOICE Tap his
+   3.59 CALL  collapsed
+   3.59 VOICE shoulders
+   4.41 CALL  . He has
+   4.60 CALL  not
+   5.13 CALL  responding and
+   5.33 CALL  he is
+   5.56 CALL  not
+   5.93 CALL  breathing
+   6.05 DECIDE clear_no 0.63
+   6.43 VOICE Mm-h
+   6.45 session.delegation.created 
+   6.63 VOICE mm.
+   7.34 TOOL  start_compressions {}
+   7.48 VOICE Compressions
+   7.88 VOICE are
+   8.43 VOICE starting now.
+  10.02 VOICE Put both hands on the center
+  10.44 VOICE of his
+  10.62 VOICE chest
+  10.65 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+  12.03 VOICE and push hard and
+  12.22 VOICE fast
+  12.25 BRAIN Have someone call 108 now. Push hard and fast in the centre of his chest.
+  13.03 VOICE with the count.
+  14.83 VOICE Have someone call 108
+  15.49 VOICE now.
+  18.32 CALL  I
+  18.54 CALL  think
+  18.69 CALL  he
+  19.30 CALL  moved
+  19.91 CALL  . Is he
+  20.64 CALL  breathing
+  20.83 VOICE Okay.
+  20.88 session.delegation.created 
+  21.73 TOOL  record {"fact":"Caller thinks their father moved and asks whether he is breathing."}
+  22.73 BRAIN Keep pushing.
+  23.42 VOICE Keep pushing.
+  25.83 VOICE You're doing well.
+  26.83 VOICE Keep going.
+  43.23 VOICE Push hard
+  44.82 VOICE , push fast, follow
+  45.41 VOICE the beat.
+  50.28 session.closed {"t":1797100146649,"event_id":"event_EuM8AxX3fNipQfDrbZ7Re","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u2_EuM7Mp3oMdvfwSKhrgTWrRKKZI

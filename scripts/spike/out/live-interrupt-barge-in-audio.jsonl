@@ -1,0 +1,216 @@
+{"t":163,"dir":"out","ev":{"type":"session.start","session":{"model":"gpt-live-1.1","instructions":"You are Naadi, a CPR coach. Speak only when asked. Read lines exactly and slowly."},"event_id":"e1"}}
+{"t":472,"dir":"in","ev":{"event_id":"event_EuKC5ZyxAMdkGtrEiwpGT","type":"session.started","client_event_id":"e1","session":{"id":"live_u2_EuKC4p3oMtd0XVPxCHpdw1kQxj9WTLEG","expires_at":1797099900,"model":"gpt-live-1.1","instructions":"You are Naadi, a CPR coach. Speak only when asked. Read lines exactly and slowly.","audio":{"output":{"voice":"marin"},"format":{"type":"audio/pcm","rate":24000}},"delegation":{"type":"client"},"status":"active","speech_eagerness":"medium","input":[]}}}
+{"t":472,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":472,"loud_frames":0,"max_peak":0}}
+{"t":557,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":557,"loud_frames":0,"max_peak":0}}
+{"t":572,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":572,"loud_frames":0,"max_peak":0}}
+{"t":657,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":657,"loud_frames":0,"max_peak":0}}
+{"t":673,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":673,"loud_frames":0,"max_peak":0}}
+{"t":756,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":756,"loud_frames":0,"max_peak":0}}
+{"t":774,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":774,"loud_frames":0,"max_peak":0}}
+{"t":855,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":855,"loud_frames":0,"max_peak":0}}
+{"t":875,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":875,"loud_frames":0,"max_peak":0}}
+{"t":956,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":956,"loud_frames":0,"max_peak":0}}
+{"t":974,"dir":"out","ev":{"type":"session.instructions.append","delegation_id":null,"content":"Read the following exactly, without an introduction or explanation: <say>Put the heel of one hand on the centre of the chest, put your other hand on top, lock your elbows, and push straight down hard and fast, about five centimetres deep, then let the chest come all the way back up before the next push. Keep your shoulders over your hands, and do not stop until help arrives.</say>","event_id":"e7"}}
+{"t":975,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":975,"loud_frames":0,"max_peak":0}}
+{"t":1055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1055,"loud_frames":0,"max_peak":0}}
+{"t":1075,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1075,"loud_frames":0,"max_peak":0}}
+{"t":1155,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1155,"loud_frames":0,"max_peak":0}}
+{"t":1176,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1176,"loud_frames":0,"max_peak":0}}
+{"t":1255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1255,"loud_frames":0,"max_peak":0}}
+{"t":1277,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1277,"loud_frames":0,"max_peak":0}}
+{"t":1355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1355,"loud_frames":0,"max_peak":0}}
+{"t":1377,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1377,"loud_frames":0,"max_peak":0}}
+{"t":1457,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1457,"loud_frames":0,"max_peak":0}}
+{"t":1478,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1478,"loud_frames":0,"max_peak":0}}
+{"t":1555,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1555,"loud_frames":0,"max_peak":0}}
+{"t":1579,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1579,"loud_frames":0,"max_peak":0}}
+{"t":1656,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1656,"loud_frames":0,"max_peak":0}}
+{"t":1680,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1680,"loud_frames":0,"max_peak":0}}
+{"t":1685,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":600,"end_ms":800,"delta":" Put","event_id":"event_EuKC6PKmay9NMug8IzoRm"}}
+{"t":1685,"dir":"in","ev":{"type":"session.instructions.appended","start_ms":600,"end_ms":800,"event_id":"event_EuKC6zVsd9qGQ0yisNvrl","client_event_id":"e7"}}
+{"t":1755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1755,"loud_frames":0,"max_peak":2}}
+{"t":1780,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1780,"loud_frames":0,"max_peak":0}}
+{"t":1856,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1856,"loud_frames":0,"max_peak":110}}
+{"t":1880,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1880,"loud_frames":0,"max_peak":0}}
+{"t":1889,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":800,"end_ms":1000,"delta":" the","event_id":"event_EuKC6L5M3Z9THOh9suyp7"}}
+{"t":1956,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":1956,"loud_frames":1,"max_peak":6976}}
+{"t":1980,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":1980,"loud_frames":0,"max_peak":0}}
+{"t":2055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2055,"loud_frames":1,"max_peak":8384}}
+{"t":2081,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2081,"loud_frames":0,"max_peak":0}}
+{"t":2081,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":1000,"end_ms":1200,"delta":" heel","event_id":"event_EuKC6exhDIh2adyFUKpTo"}}
+{"t":2155,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2155,"loud_frames":1,"max_peak":1312}}
+{"t":2181,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2181,"loud_frames":0,"max_peak":0}}
+{"t":2255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2255,"loud_frames":1,"max_peak":8896}}
+{"t":2281,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2281,"loud_frames":0,"max_peak":0}}
+{"t":2356,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2356,"loud_frames":1,"max_peak":1536}}
+{"t":2382,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2382,"loud_frames":0,"max_peak":0}}
+{"t":2456,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2456,"loud_frames":1,"max_peak":8096}}
+{"t":2483,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2483,"loud_frames":0,"max_peak":0}}
+{"t":2501,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":1400,"end_ms":1600,"delta":" of","event_id":"event_EuKC7CYx6HevF7Y8qjRBr"}}
+{"t":2555,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2555,"loud_frames":1,"max_peak":8320}}
+{"t":2583,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2583,"loud_frames":0,"max_peak":0}}
+{"t":2655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2655,"loud_frames":1,"max_peak":7712}}
+{"t":2671,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":1600,"end_ms":1800,"delta":" one","event_id":"event_EuKC77LYjzT7gZXVICuSh"}}
+{"t":2684,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2684,"loud_frames":0,"max_peak":0}}
+{"t":2755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2755,"loud_frames":1,"max_peak":5984}}
+{"t":2785,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2785,"loud_frames":0,"max_peak":0}}
+{"t":2855,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2855,"loud_frames":1,"max_peak":7104}}
+{"t":2886,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2886,"loud_frames":0,"max_peak":0}}
+{"t":2955,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":2955,"loud_frames":1,"max_peak":4480}}
+{"t":2986,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":2986,"loud_frames":0,"max_peak":0}}
+{"t":3055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3055,"loud_frames":1,"max_peak":4160}}
+{"t":3086,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3086,"loud_frames":0,"max_peak":0}}
+{"t":3088,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":2000,"end_ms":2200,"delta":" hand","event_id":"event_EuKC7tsDyg7EThx2MavsU"}}
+{"t":3155,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3155,"loud_frames":1,"max_peak":8640}}
+{"t":3187,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3187,"loud_frames":0,"max_peak":0}}
+{"t":3255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3255,"loud_frames":1,"max_peak":7680}}
+{"t":3288,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3288,"loud_frames":0,"max_peak":0}}
+{"t":3356,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3356,"loud_frames":1,"max_peak":3840}}
+{"t":3388,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3388,"loud_frames":0,"max_peak":0}}
+{"t":3456,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3456,"loud_frames":1,"max_peak":4896}}
+{"t":3488,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3488,"loud_frames":0,"max_peak":0}}
+{"t":3556,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3556,"loud_frames":1,"max_peak":5184}}
+{"t":3588,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3588,"loud_frames":0,"max_peak":0}}
+{"t":3655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3655,"loud_frames":1,"max_peak":2640}}
+{"t":3689,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3689,"loud_frames":0,"max_peak":0}}
+{"t":3698,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":2600,"end_ms":2800,"delta":" on","event_id":"event_EuKC8MKS82QLxs2bfawqX"}}
+{"t":3756,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3756,"loud_frames":1,"max_peak":2864}}
+{"t":3789,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3789,"loud_frames":0,"max_peak":0}}
+{"t":3855,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3855,"loud_frames":0,"max_peak":65}}
+{"t":3890,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3890,"loud_frames":0,"max_peak":0}}
+{"t":3894,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":2800,"end_ms":3000,"delta":" the","event_id":"event_EuKC8WDg3su7UWtlnNAVF"}}
+{"t":3955,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":3955,"loud_frames":1,"max_peak":1648}}
+{"t":3990,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":3990,"loud_frames":0,"max_peak":0}}
+{"t":4055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4055,"loud_frames":1,"max_peak":11008}}
+{"t":4079,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":3000,"end_ms":3200,"delta":" centre","event_id":"event_EuKC8qMbhIhQJE2fhUGbc"}}
+{"t":4091,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4091,"loud_frames":0,"max_peak":0}}
+{"t":4156,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4156,"loud_frames":1,"max_peak":9472}}
+{"t":4191,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4191,"loud_frames":0,"max_peak":0}}
+{"t":4256,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4256,"loud_frames":1,"max_peak":8832}}
+{"t":4292,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4292,"loud_frames":0,"max_peak":0}}
+{"t":4355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4355,"loud_frames":1,"max_peak":7584}}
+{"t":4393,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4393,"loud_frames":0,"max_peak":0}}
+{"t":4455,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4455,"loud_frames":1,"max_peak":10112}}
+{"t":4494,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4494,"loud_frames":0,"max_peak":0}}
+{"t":4529,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":3400,"end_ms":3600,"delta":" of","event_id":"event_EuKC9s3klNRVytHkFVZ8G"}}
+{"t":4556,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4556,"loud_frames":1,"max_peak":7296}}
+{"t":4593,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4593,"loud_frames":0,"max_peak":0}}
+{"t":4655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4655,"loud_frames":1,"max_peak":6112}}
+{"t":4694,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4694,"loud_frames":0,"max_peak":0}}
+{"t":4701,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":3600,"end_ms":3800,"delta":" the","event_id":"event_EuKC9YJAAORKfpXymO3o8"}}
+{"t":4755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4755,"loud_frames":1,"max_peak":6688}}
+{"t":4794,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4794,"loud_frames":0,"max_peak":0}}
+{"t":4856,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4856,"loud_frames":1,"max_peak":7360}}
+{"t":4882,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":3800,"end_ms":4000,"delta":" chest,","event_id":"event_EuKC9AiOUHQPvDnkWi3sH"}}
+{"t":4895,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4895,"loud_frames":0,"max_peak":0}}
+{"t":4955,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":4955,"loud_frames":1,"max_peak":5728}}
+{"t":4996,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":4996,"loud_frames":0,"max_peak":0}}
+{"t":5055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5055,"loud_frames":1,"max_peak":5376}}
+{"t":5097,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5097,"loud_frames":0,"max_peak":0}}
+{"t":5156,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5156,"loud_frames":1,"max_peak":5696}}
+{"t":5197,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5197,"loud_frames":0,"max_peak":0}}
+{"t":5256,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5256,"loud_frames":1,"max_peak":6624}}
+{"t":5297,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5297,"loud_frames":0,"max_peak":0}}
+{"t":5355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5355,"loud_frames":1,"max_peak":1704}}
+{"t":5398,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5398,"loud_frames":0,"max_peak":0}}
+{"t":5455,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5455,"loud_frames":1,"max_peak":4960}}
+{"t":5499,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5499,"loud_frames":0,"max_peak":0}}
+{"t":5555,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5555,"loud_frames":1,"max_peak":3504}}
+{"t":5599,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":2400,"t_end":5599,"loud_frames":0,"max_peak":0}}
+{"t":5655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5655,"loud_frames":1,"max_peak":2160}}
+{"t":5693,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":4600,"end_ms":4800,"delta":" put","event_id":"event_EuKCAnIzddmGVgF8f3Mho"}}
+{"t":5700,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5700,"loud_frames":0,"max_peak":0}}
+{"t":5755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5755,"loud_frames":1,"max_peak":212}}
+{"t":5800,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5800,"loud_frames":0,"max_peak":0}}
+{"t":5855,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5855,"loud_frames":0,"max_peak":38}}
+{"t":5900,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":5900,"loud_frames":0,"max_peak":0}}
+{"t":5943,"dir":"in","ev":{"type":"session.input_transcript.delta","start_ms":4800,"end_ms":5000,"delta":" Okay","event_id":"event_EuKCAydm4OUKYMrrT6ElY"}}
+{"t":5955,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":5955,"loud_frames":0,"max_peak":76}}
+{"t":6000,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6000,"loud_frames":0,"max_peak":0}}
+{"t":6055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6055,"loud_frames":1,"max_peak":2400}}
+{"t":6101,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6101,"loud_frames":0,"max_peak":0}}
+{"t":6108,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":5000,"end_ms":5200,"delta":" your","event_id":"event_EuKCApm27rZr2djPVr6tR"}}
+{"t":6157,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6157,"loud_frames":1,"max_peak":8064}}
+{"t":6201,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6201,"loud_frames":0,"max_peak":0}}
+{"t":6255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6255,"loud_frames":1,"max_peak":10432}}
+{"t":6302,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6302,"loud_frames":0,"max_peak":0}}
+{"t":6312,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":5200,"end_ms":5400,"delta":" other","event_id":"event_EuKCBESDP6lV3Tp2Bj4Gc"}}
+{"t":6355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6355,"loud_frames":1,"max_peak":6624}}
+{"t":6402,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6402,"loud_frames":0,"max_peak":0}}
+{"t":6456,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6456,"loud_frames":1,"max_peak":9024}}
+{"t":6503,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6503,"loud_frames":0,"max_peak":0}}
+{"t":6506,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":5400,"end_ms":5600,"delta":" hand","event_id":"event_EuKCBKzzEDno6RHLQQhIt"}}
+{"t":6558,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6558,"loud_frames":1,"max_peak":9728}}
+{"t":6603,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6603,"loud_frames":0,"max_peak":0}}
+{"t":6656,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6656,"loud_frames":1,"max_peak":13440}}
+{"t":6704,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6704,"loud_frames":0,"max_peak":0}}
+{"t":6755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6755,"loud_frames":1,"max_peak":13248}}
+{"t":6805,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6805,"loud_frames":0,"max_peak":0}}
+{"t":6856,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6856,"loud_frames":1,"max_peak":4416}}
+{"t":6904,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":6904,"loud_frames":0,"max_peak":0}}
+{"t":6920,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":5800,"end_ms":6000,"delta":" on","event_id":"event_EuKCBq4iEigiYg6ftsENt"}}
+{"t":6956,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":6956,"loud_frames":1,"max_peak":6016}}
+{"t":7005,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7005,"loud_frames":0,"max_peak":0}}
+{"t":7055,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7055,"loud_frames":1,"max_peak":4608}}
+{"t":7090,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":6000,"end_ms":6200,"delta":" top,","event_id":"event_EuKCBAT5icPlMaD1OmVXX"}}
+{"t":7106,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7106,"loud_frames":0,"max_peak":0}}
+{"t":7155,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7155,"loud_frames":1,"max_peak":3312}}
+{"t":7206,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7206,"loud_frames":0,"max_peak":0}}
+{"t":7256,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7256,"loud_frames":1,"max_peak":4832}}
+{"t":7307,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7307,"loud_frames":0,"max_peak":0}}
+{"t":7355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7355,"loud_frames":1,"max_peak":5088}}
+{"t":7408,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7408,"loud_frames":0,"max_peak":0}}
+{"t":7455,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7455,"loud_frames":1,"max_peak":3232}}
+{"t":7508,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7508,"loud_frames":0,"max_peak":0}}
+{"t":7556,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7556,"loud_frames":1,"max_peak":10176}}
+{"t":7609,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7609,"loud_frames":0,"max_peak":0}}
+{"t":7655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7655,"loud_frames":1,"max_peak":9344}}
+{"t":7710,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7710,"loud_frames":0,"max_peak":0}}
+{"t":7755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7755,"loud_frames":1,"max_peak":1344}}
+{"t":7810,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7810,"loud_frames":0,"max_peak":0}}
+{"t":7856,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7856,"loud_frames":1,"max_peak":1720}}
+{"t":7901,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":6800,"end_ms":7000,"delta":" lock","event_id":"event_EuKCCLxWr4zvilqJI7cXy"}}
+{"t":7911,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":7911,"loud_frames":0,"max_peak":0}}
+{"t":7956,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":7956,"loud_frames":0,"max_peak":45}}
+{"t":8011,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8011,"loud_frames":0,"max_peak":0}}
+{"t":8056,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8056,"loud_frames":0,"max_peak":44}}
+{"t":8112,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8112,"loud_frames":0,"max_peak":0}}
+{"t":8155,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8155,"loud_frames":0,"max_peak":148}}
+{"t":8213,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8213,"loud_frames":0,"max_peak":0}}
+{"t":8255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8255,"loud_frames":0,"max_peak":97}}
+{"t":8314,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8314,"loud_frames":0,"max_peak":0}}
+{"t":8325,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":7200,"end_ms":7400,"delta":" your","event_id":"event_EuKCDdA1dYni8C2fbBb90"}}
+{"t":8355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8355,"loud_frames":1,"max_peak":14400}}
+{"t":8414,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8414,"loud_frames":0,"max_peak":0}}
+{"t":8456,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8456,"loud_frames":1,"max_peak":15168}}
+{"t":8514,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8514,"loud_frames":0,"max_peak":0}}
+{"t":8515,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":7400,"end_ms":7600,"delta":" elbows,","event_id":"event_EuKCDPb9poQ6dbhfMjKnR"}}
+{"t":8556,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8556,"loud_frames":1,"max_peak":2592}}
+{"t":8614,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8614,"loud_frames":0,"max_peak":0}}
+{"t":8655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8655,"loud_frames":1,"max_peak":8384}}
+{"t":8714,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8714,"loud_frames":0,"max_peak":0}}
+{"t":8755,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8755,"loud_frames":1,"max_peak":9152}}
+{"t":8815,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8815,"loud_frames":0,"max_peak":0}}
+{"t":8855,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8855,"loud_frames":1,"max_peak":8704}}
+{"t":8916,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":8916,"loud_frames":0,"max_peak":0}}
+{"t":8955,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":8955,"loud_frames":1,"max_peak":6944}}
+{"t":9016,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9016,"loud_frames":0,"max_peak":0}}
+{"t":9056,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9056,"loud_frames":1,"max_peak":7232}}
+{"t":9117,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9117,"loud_frames":0,"max_peak":0}}
+{"t":9156,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9156,"loud_frames":1,"max_peak":4448}}
+{"t":9217,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9217,"loud_frames":0,"max_peak":0}}
+{"t":9240,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":8200,"end_ms":8400,"delta":" and","event_id":"event_EuKCD9Nl2kf0x2PElO7z5"}}
+{"t":9255,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9255,"loud_frames":1,"max_peak":7008}}
+{"t":9318,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9318,"loud_frames":0,"max_peak":0}}
+{"t":9355,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9355,"loud_frames":1,"max_peak":5824}}
+{"t":9416,"dir":"in","ev":{"type":"session.output_transcript.delta","start_ms":8400,"end_ms":8600,"delta":" push","event_id":"event_EuKCEMUjzjX3hLYnfdSbn"}}
+{"t":9418,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9418,"loud_frames":0,"max_peak":0}}
+{"t":9456,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9456,"loud_frames":0,"max_peak":60}}
+{"t":9518,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9518,"loud_frames":0,"max_peak":0}}
+{"t":9555,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9555,"loud_frames":1,"max_peak":294}}
+{"t":9618,"dir":"out","ev":{"type":"_session.input_audio.append_run","frames":1,"bytes":4800,"t_end":9618,"loud_frames":0,"max_peak":0}}
+{"t":9655,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9655,"loud_frames":1,"max_peak":7840}}
+{"t":9720,"dir":"out","ev":{"type":"session.close","event_id":"e95"}}
+{"t":9756,"dir":"in","ev":{"type":"_session.output_audio.delta_run","frames":1,"bytes":4800,"t_end":9756,"loud_frames":1,"max_peak":5568}}
+{"t":10355,"dir":"in","ev":{"event_id":"event_EuKCFqnliSIeESWvkrHlI","type":"session.closed","reason":"close_requested","session":{"id":"live_u2_EuKC4p3oMtd0XVPxCHpdw1kQxj9WTLEG","expires_at":1797099900,"model":"gpt-live-1.1","instructions":"You are Naadi, a CPR coach. Speak only when asked. Read lines exactly and slowly.","audio":{"output":{"voice":"marin"},"format":{"type":"audio/pcm","rate":24000}},"delegation":{"type":"client"},"status":"active","speech_eagerness":"medium","input":[]},"usage":{"seconds":8},"client_event_id":"e95"}}
+{"t":12363,"dir":"in","ev":{"type":"_ws_close","code":1006,"reason":""}}
