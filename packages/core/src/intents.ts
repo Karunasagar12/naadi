@@ -538,6 +538,106 @@ function cancelled(norm: string, intent: Intent, langs: Lang[]): boolean {
   return false;
 }
 
+/**
+ * English loanwords inside Hindi, Tamil and Telugu sentences ("Ambulance aa gayi hai",
+ * "ambulance வந்துடுச்சு", "ఆంబులెన్స్ వచ్చింది"). The listener writes them in Latin letters, in the
+ * native script, misspelt, or mixed with the other script, so the exact phrases above miss them.
+ * Instead of listing every combination, a loanword counts when the word itself (any spelling)
+ * is followed within a few words by that language's "has come" verb. The ordinary guards
+ * (negation, questions, "not yet") still apply, and the state machine still confirms
+ * before anything stops the beat.
+ */
+type LoanLang = 'hi' | 'ta' | 'te';
+const LOAN_LANGS: LoanLang[] = ['hi', 'ta', 'te'];
+
+interface Loanwords {
+  /** Native-script stems for the word, matched anywhere inside a word so suffixes still count. */
+  ambulance: string[];
+  breathing: string[];
+  /** "has come": plain phrases (native or romanised, word-bounded) and a pattern for spelling variants. */
+  arrived: string[];
+  arrivedWord?: RegExp;
+  /** "is on / is happening / is normal". */
+  breathes: string[];
+  /** "not / no" for breathing. A negation anywhere in the sentence turns breathing round. */
+  negation: string[];
+  /** "I think / it seems / looks like": a guess, never a confirmation. */
+  doubt: string[];
+}
+
+const LOANWORDS: Record<LoanLang, Loanwords> = {
+  hi: {
+    ambulance: ['बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस'],
+    breathing: ['ब्रीदिंग', 'ब्रीथिंग', 'ब्रिदिंग', 'ब्रीदींग'],
+    arrived: [
+      'aa gayi', 'aa gai', 'aa gaya', 'aa gaye', 'aa gyi', 'aa gye', 'aagayi', 'aagai', 'aagaya', 'aagaye', 'a gayi', 'a gai', 'a gaya',
+      'aayi', 'aai', 'aaya', 'ayi', 'pahunch', 'pahunchi', 'pahuch', 'pahonch', 'pohonch', 'aa chuki', 'aa chuka',
+      'आ गई', 'आ गयी', 'आ गया', 'आ गए', 'आ गये', 'आई', 'आयी', 'आया', 'पहुँच', 'पहुंच', 'पहुच', 'पहुंची', 'आ चुकी', 'आ चुका',
+    ],
+    breathes: ['ho rahi', 'chal rahi', 'chal raha', 'aa gayi', 'aa gai', 'le rahe', 'le raha', 'le rahi', 'shuru ho', 'हो रही', 'चल रही', 'चल रहा', 'आ गई', 'आ गयी', 'ले रहे', 'ले रहा', 'ले रही', 'शुरू हो'],
+    negation: ['nahi', 'nahin', 'band', 'ruk', 'नहीं', 'नही', 'बंद', 'रुक'],
+    doubt: ['lagta', 'lag raha', 'lag rahi', 'jaise', 'लगता', 'लग रहा', 'लग रही', 'जैसे'],
+  },
+  ta: {
+    ambulance: ['ம்புலன்', 'ம்புலென்', 'ம்புலேன்'],
+    breathing: ['ரீத்திங்', 'ரீதிங்', 'ரீத்தின்'],
+    arrived: [
+      'வந்துடுச்சு', 'வந்துருச்சு', 'வந்திருச்சு', 'வந்துடுச்சி', 'வந்துடிச்சு', 'வந்திடுச்சு', 'வந்துச்சு', 'வந்தாச்சு', 'வந்துவிட்டது', 'வந்தது', 'வந்துட்டாங்க',
+    ],
+    arrivedWord: /^van[dt]h?(uchu|uchi|uduchu|uduchi|uruchu|uruchi|aachu|aachi|achu|achi|utu|uttu|iruchu|irukku|iruku|utaanga|uttaanga|utanga|uttanga)$/,
+    breathes: ['irukku', 'iruku', 'varudhu', 'varuthu', 'vidraanga', 'vidurar', 'இருக்கு', 'வருது', 'விடுறாங்க', 'விடுது'],
+    negation: ['illa', 'illai', 'vidala', 'இல்ல', 'இல்லை', 'விடல', 'விடவில்லை'],
+    doubt: ['maadhiri', 'madhiri', 'maathiri', 'மாதிரி', 'தெரியுது'],
+  },
+  te: {
+    ambulance: ['బులెన్స', 'బులేన్స', 'బులన్స'],
+    breathing: ['బ్రీతింగ్', 'బ్రీథింగ్', 'బ్రీదింగ్'],
+    arrived: ['వచ్చింది', 'వచ్చేసింది', 'వచ్చిందండి'],
+    arrivedWord: /^vac{1,2}h{0,2}(es|esh|ey)?indh?i$/,
+    breathes: ['undi', 'vastondi', 'vastundi', 'vachindi', 'vachesindi', 'ఉంది', 'వస్తోంది', 'వచ్చింది', 'తీసుకుంటున్నారు'],
+    negation: ['ledu', 'ledhu', 'లేదు'],
+    doubt: ['anipistondi', 'anipistundi', 'అనిపిస్తోంది', 'అనిపిస్తుంది'],
+  },
+};
+
+const AMBULANCE_LATIN = ['ambulance', 'ambulans'];
+const BREATHING_LATIN = ['breathing', 'breathe', 'brething'];
+
+function nearLatin(word: string, targets: string[], minLen: number, maxEdits: number): boolean {
+  if (!/^[a-z]+$/.test(word) || word.length < minLen) return false;
+  return targets.some((t) => levenshtein(word, t) <= maxEdits);
+}
+
+/** Position of the first word that is the loanword in any spelling, or -1. */
+function loanwordAt(words: string[], native: string[], latin: string[], minLen: number, maxEdits: number): number {
+  return words.findIndex((w) => nearLatin(w, latin, minLen, maxEdits) || native.some((n) => w.includes(n)));
+}
+
+/** True for a loanword "ambulance + has come" in this language, however the pieces are spelt. */
+function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
+  const words = norm.split(' ');
+  const lw = LOANWORDS[lang];
+  const at = loanwordAt(words, lw.ambulance, AMBULANCE_LATIN, 7, 2);
+  if (at < 0) return null;
+  const after = words.slice(at + 1, at + 5);
+  const afterText = after.join(' ');
+  const verb = lw.arrived.find((v) => containsPhrase(afterText, v)) ?? after.find((w) => lw.arrivedWord?.test(w));
+  return verb ? `${words[at]} ${verb}` : null;
+}
+
+/** Loanword breathing: "breathing nahi hai" (NOT_BREATHING) or "breathing chal rahi hai" (BREATHING). */
+function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' | 'BREATHING' | 'UNSURE'; phrase: string } | null {
+  const words = norm.split(' ');
+  const lw = LOANWORDS[lang];
+  const at = loanwordAt(words, lw.breathing, BREATHING_LATIN, 6, 2);
+  if (at < 0) return null;
+  const phrase = words[at]!;
+  if (lw.negation.some((n) => containsPhrase(norm, n))) return { intent: 'NOT_BREATHING', phrase };
+  if (lw.doubt.some((d) => containsPhrase(norm, d))) return { intent: 'UNSURE', phrase };
+  if (lw.breathes.some((b) => containsPhrase(norm, b))) return { intent: 'BREATHING', phrase };
+  return null;
+}
+
 /** Intents that can stop the beat or would be wrong to act on when negated or asked about. */
 const GUARDED: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED', 'TIRED', 'SCARED', 'YES'];
 /** Intents that a question can never be: "is the ambulance here yet?", "saans le rahe hai kya?". */
@@ -560,6 +660,10 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
   // Speech recognition writes a question mark in every script; normalize() drops it, so look first.
   const asked = /[?？]/.test(text);
   const enQuestion = EN_QUESTION.test(norm);
+
+  // Loanwords only for the languages that borrow them; with no language known, try all three.
+  const loanLangs: LoanLang[] = lang === null ? LOAN_LANGS : LOAN_LANGS.filter((l) => l === lang);
+  const loanBreath = loanLangs.map((l) => ({ l, r: loanBreathing(norm, l) })).find((x) => x.r);
 
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
@@ -585,6 +689,15 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
           return { intent, phrase };
         }
       }
+    }
+    if (intent === 'AMBULANCE') {
+      for (const l of loanLangs) {
+        const phrase = loanAmbulanceArrival(norm, l);
+        if (phrase && allowed(intent, phrase, PHRASES[l])) return { intent, phrase };
+      }
+    }
+    if (loanBreath && loanBreath.r!.intent === intent && (intent !== 'BREATHING' || allowed(intent, loanBreath.r!.phrase, PHRASES[loanBreath.l]))) {
+      return { intent, phrase: `${loanBreath.r!.phrase} (loanword)` };
     }
     if (intent === 'UNSURE' && enBreath === 'UNSURE') return { intent, phrase: 'breathing (a guess)' };
     if (intent === 'BREATHING' && enBreath === 'BREATHING' && !asked && !cancelled(norm, 'BREATHING', cancelLangs)) return { intent, phrase: 'breathing' };
