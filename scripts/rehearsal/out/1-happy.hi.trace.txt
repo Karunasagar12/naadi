@@ -1,0 +1,46 @@
+   0.00 session.started 
+   1.78 VOICE उनके क
+   1.99 CALL  हेलो
+   2.00 VOICE ंधे
+   3.29 VOICE थपथपाइए और ज़ोर से
+   3.49 CALL  मेरे पित
+   3.51 VOICE उनका
+   3.68 CALL  ाजी गिर
+   3.68 VOICE नाम
+   4.09 CALL  गए
+   4.09 VOICE पुकार
+   4.27 CALL  हैं
+   4.27 VOICE िए।
+   4.87 CALL  । वो
+   5.27 CALL  जवाब
+   5.49 CALL  नहीं
+   5.68 CALL  दे
+   5.68 VOICE बताइ
+   5.90 VOICE ए,
+   6.09 CALL  रहे
+   6.09 VOICE क्या
+   6.29 VOICE वे
+   6.48 CALL  और
+   6.48 VOICE जवाब
+   6.87 CALL  साँस
+   6.88 VOICE दे रहे
+   7.29 CALL  नहीं ले
+   7.30 VOICE हैं
+   7.40 DECIDE clear_no 0.55
+   7.48 CALL  रहे
+   7.48 VOICE ?
+   7.60 DECIDE clear_no 0.86
+   7.66 CALL  ।
+   7.76 DECIDE clear_no 0.85
+   9.51 VOICE समझ गई।
+  11.32 VOICE अभी किसी से 108 पर
+  14.48 VOICE कॉल करवाइए और उनके कंधे थपथपाकर ज़ोर
+  17.28 VOICE से उनका नाम पुकारिए, क्या कोई जवाब मिल रहा है?
+  22.50 VOICE उनकी छ
+  25.09 VOICE ाती देखिए, क्या वे ठीक से साँस ले रहे हैं?
+  29.74 VOICE अगर पक्का नहीं पता, तो “पता नहीं” बोलिए, और हाँफना ठीक से
+  30.72 VOICE साँस लेना नहीं होता।
+  33.54 VOICE एक
+  39.52 VOICE बार फिर देख लीजिए, उनकी छाती उठ-गिर रही है और क्या वे ठीक से साँस ले रहे हैं?
+  42.12 VOICE नहीं पता तो साफ़-साफ़ कहिए, “पता नहीं।”
+  44.70 session.closed {"t":1797098107410,"event_id":"event_EuLbHbW3fHi9LAGM2DtyD","type":"session.closed","reason":"connection_lost","session":{"id":"live_u1_EuLaYp3oMcsxthsajHZH6OlV

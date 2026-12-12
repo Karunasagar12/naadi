@@ -1,0 +1,55 @@
+   0.00 session.started 
+   1.88 VOICE Tap
+   2.04 CALL  Hello
+   2.07 VOICE their
+   2.54 CALL  My
+   2.76 CALL  father
+   2.94 VOICE Tap
+   3.59 CALL  collapsed
+   3.59 VOICE their
+   3.77 VOICE shoulders
+   4.33 CALL  He has
+   4.52 CALL  not
+   5.10 CALL  responding and
+   5.34 CALL  he is
+   5.55 CALL  not
+   5.55 VOICE Mm-h
+   5.78 VOICE mm.
+   5.94 VOICE 
+   6.16 CALL  breathing
+   6.16 VOICE Tap
+   6.28 DECIDE clear_no 0.76
+   7.76 VOICE their shoulders and shout their name.
+   8.53 VOICE Are they responding?
+  11.52 VOICE Tap their shoulders
+  12.95 VOICE and shout their name.
+  13.95 VOICE Are they responding?
+  22.50 VOICE Look
+  23.12 VOICE at their chest.
+  24.47 VOICE Are they breathing normally?
+  27.07 VOICE If you’re not sure, say not sure.
+  29.66 VOICE Gasping is not normal breathing.
+  33.50 VOICE Look
+  33.91 VOICE at their chest.
+  34.90 VOICE Are they breathing normally?
+  36.89 VOICE If you’re not sure, say not sure.
+  39.08 VOICE Gasping is not normal breathing.
+  57.05 CALL  I
+  57.16 CALL  think
+  57.34 CALL  he
+  57.93 CALL  moved
+  58.73 CALL  . Is he
+  59.35 CALL  breathing
+  59.83 VOICE Okay.
+  59.91 session.delegation.created 
+  60.64 TOOL  start_compressions {}
+  61.52 TOOL  report_breathing {"answer":"unsure"}
+  63.08 TOOL  record {"fact":"Caller reported their father collapsed, was not responding and was not breathing. Caller now thinks he moved and is unsure whether he is breathing."}
+  64.17 BRAIN Keep pushing.
+  64.84 VOICE Keep pushing.
+  66.45 VOICE You’re
+  66.85 VOICE doing well.
+  67.43 VOICE Keep going.
+  84.41 VOICE Push
+  84.81 VOICE hard,
+  85.29 session.closed {"t":1797098595745,"event_id":"event_EuLj9rKBIGSx6PDncdhzy","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLhmp3oMdvfCF3UGYhB6xwu

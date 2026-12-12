@@ -1,0 +1,38 @@
+   0.00 session.started 
+   2.66 CALL  Hello? My
+   2.78 CALL  father
+   3.48 VOICE Mm-hm.
+   3.60 CALL  collapsed.
+   4.42 CALL  He is
+   4.58 CALL  not
+   5.22 CALL  responding and
+   5.42 CALL  he is
+   5.77 CALL  not breathing
+   5.85 DECIDE clear_no 0.86
+   6.01 session.delegation.created 
+   6.48 VOICE I've got you.
+   7.24 TOOL  start_compressions {}
+   8.65 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.74 BRAIN Get someone to call 108 now. Put both hands in the centre of his chest and push hard and fast with the count.
+  12.52 VOICE Get someone to call a hundred and eight now.
+  14.50 VOICE Put both hands in the centre
+  17.37 VOICE of his chest and push hard and fast with the count.
+  19.48 VOICE Tell me when you're
+  20.09 CALL  Okay
+  20.68 CALL  stop
+  21.09 CALL  . Can I
+  21.41 CALL  stop
+  21.81 CALL  now
+  22.22 session.delegation.created 
+  22.91 VOICE Let me check that
+  23.11 VOICE for you
+  23.15 TOOL  record {"fact":"Caller asked whether they can stop pushing now."}
+  23.29 VOICE .
+  23.93 BRAIN Keep pushing.
+  24.69 VOICE Keep pushing.
+  26.32 VOICE You're doing well.
+  27.32 VOICE Keep going.
+  43.90 VOICE Push hard
+  44.68 VOICE , push fast,
+  45.69 VOICE follow the beat.
+  60.08 session.closed {"t":1797097500056,"event_id":"event_EuLRUwePRTwzJNzfYfXL8","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLQVp3oMhawY77zKUnlKTeS

@@ -442,6 +442,18 @@ describe('voice guard', () => {
     expect(lastState().counting).toBe(true);
   });
 
+  it('a whitespace-only voice delta (real Live sends one at the start of a sentence) is not a violation', async () => {
+    await toCpr();
+    const before = events.length;
+    fake.sideband.emit({ type: 'session.output_transcript.delta', delta: ' ', event_id: `o${++dn}` });
+    voice('Keep going.');
+    const fresh = events.slice(before);
+    expect(fresh.some((e) => e.event === 'mute')).toBe(false);
+    expect(fresh.some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(false);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && m.content === STOP_NOW_INSTRUCTION)).toBe(false);
+    expect(fresh.filter((e) => e.event === 'ledger').length).toBe(0);
+  });
+
   it('a quiet unterminated sentence is checked too', async () => {
     await toCpr();
     voice('you can rest');
@@ -1258,5 +1270,48 @@ describe('stop version when the delegation predates the reply', () => {
     await say('breathing normally');
     await tool('stop_cpr', { kind: 'breathing' }, 'dOld');
     expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+  });
+
+  describe('real timers (found in the first live rehearsal)', () => {
+    it('closes a caller utterance even when its 700 ms timer fires 1 ms early against Date.now()', async () => {
+      s.close();
+      clock = makeClock();
+      fake = fakeOpenAI();
+      incidentId = store.create('practice', 'en').id;
+      // Node can run a setTimeout(700) when Date.now() has moved only 699 ms.
+      const early = { set: (fn: () => void, ms: number) => clock.timers.set(fn, ms === 700 ? 699 : ms), clear: clock.timers.clear };
+      s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: early, fixedLines: 'clip' });
+      await s.start('OFFER_SDP');
+      fake.sideband.emit({ type: 'session.started' });
+      for (const w of ['yes', 'he', 'is', 'breathing', 'normally']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `e${++dn}` });
+        clock.advance(100);
+      }
+      clock.advance(1500);
+      expect(store.get(incidentId)!.events.filter((e) => e.kind === 'utterance').map((e: any) => e.text)).toEqual(['yes he is breathing normally']);
+    });
+  });
+
+  describe('trace (opt-in, for rehearsals)', () => {
+    it('hands each Live event to the trace hook and nothing when there is none', async () => {
+      const lines: any[] = [];
+      s.close();
+      clock = makeClock();
+      fake = fakeOpenAI();
+      incidentId = store.create('practice', 'en').id;
+      s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip', trace: (l) => void lines.push(l) });
+      await s.start('OFFER_SDP');
+      fake.sideband.emit({ type: 'session.started' });
+      voice('keep pushing');
+      fake.sideband.emit({ type: 'session.output_audio.delta', delta: 'AAAA' });
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' hello', event_id: 'x1' });
+      const types = lines.map((l) => l.type);
+      expect(types).toContain('session.output_transcript.delta');
+      expect(types).toContain('session.input_transcript.delta');
+      expect(types.some((t) => /audio\.(append|delta)$/.test(t))).toBe(false);
+      const out = lines.find((l) => l.type === 'session.output_transcript.delta');
+      expect(out.delta).toBe(' keep');
+      expect(typeof out.t).toBe('number');
+    });
   });
 });

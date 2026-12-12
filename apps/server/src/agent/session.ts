@@ -105,6 +105,8 @@ export interface AgentSessionDeps {
   brainModel?: string;
   /** Hard length of the Live session in ms. */
   maxMs?: number;
+  /** Opt-in debug hook (AGENT_TRACE=1): every Live event, with the server clock. Off in production. */
+  trace?: (line: Record<string, unknown>) => void;
 }
 
 export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
@@ -543,6 +545,7 @@ export class AgentSession {
     if (this.closed || this.liveEnded) return;
     try {
       const type = ev && typeof ev === 'object' ? ev.type : null;
+      if (this.d.trace && !(typeof type === 'string' && /audio\.(append|delta)$/.test(type))) this.d.trace({ t: this.d.now(), ...(ev && typeof ev === 'object' ? ev : { ev }) });
       if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
       else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
       else if (type === 'decision.event') this.onDecision(ev);
@@ -608,13 +611,22 @@ export class AgentSession {
       if (cut) this.onUtteranceDone(cut);
     }
     if (this.flushH != null) this.d.timers.clear(this.flushH);
-    this.flushH = this.utter.pending
-      ? this.setT(() => {
-          this.flushH = null;
-          const u = this.utter.flush(this.d.now());
-          if (u) this.onUtteranceDone(u);
-        }, 700)
-      : null;
+    this.flushH = null;
+    if (this.utter.pending) this.armFlush(700);
+  }
+
+  /**
+   * Close the open utterance once it has been quiet for 700 ms. A real `setTimeout(700)` can run when `Date.now()`
+   * has moved only 699 ms, so a timer that finds it is not quite quiet yet looks again shortly instead of leaving
+   * the utterance open until the next word (found in the first live rehearsal: a stop waited its whole 2 s for it).
+   */
+  private armFlush(ms: number): void {
+    this.flushH = this.setT(() => {
+      this.flushH = null;
+      const u = this.utter.flush(this.d.now());
+      if (u) this.onUtteranceDone(u);
+      else if (this.utter.pending) this.armFlush(25);
+    }, ms);
   }
 
   private recentCoach(at: number): string[] {
@@ -745,6 +757,9 @@ export class AgentSession {
   }
 
   private guard(text: string, phase: Phase): void {
+    // Real Live sends a whitespace-only delta ahead of a sentence's first word. Nothing was said yet, so there is
+    // nothing to check (the gate's own guardSpeech fails closed on blank text, which muted the voice for no reason).
+    if (text.trim() === '') return;
     if (this.readExactly(text)) return; // the server chose these words
     const v = guardSpeech(text.trim(), this.d.lang, phase);
     if (v.ok) return;
