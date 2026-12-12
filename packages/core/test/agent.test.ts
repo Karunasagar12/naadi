@@ -897,7 +897,7 @@ describe('agent gate: round 7 (clock freeze and evidence binding)', () => {
       expect(back.state.lastNow).toBe(5000);
       const far = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 1e15 }, 'user');
       expect(far.state.coach.phase).toBe('RECOVERY');
-      expect(far.state.lastNow).toBe(5000 + 10 * 60 * 1000);
+      expect(far.state.lastNow).toBe(1e15); // no upper clamp: the server's clock is trusted
       const junk = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 'x' } as never, 'user');
       expect(junk.state.coach.phase).toBe('RECOVERY');
       a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 1 }, 'timer').state;
@@ -910,18 +910,20 @@ describe('agent gate: round 7 (clock freeze and evidence binding)', () => {
     });
   });
 
-  describe('tool calls, network events and fallback intents are bounded', () => {
+  describe('tool calls, network events and fallback intents: only going backwards is refused', () => {
     const TEN_MIN = 10 * 60 * 1000;
-    it('a tool call more than 10 minutes ahead is refused and does not move the clock', () => {
+    it('a tool call far ahead is accepted; only a time before lastNow is refused', () => {
       const a = inCpr();
-      const r = rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow + TEN_MIN + 1, version: a.version });
-      expect(r.outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
-      expect(r.state.lastNow).toBe(a.lastNow);
-      expect(rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow + TEN_MIN, version: a.version }).outcome.accepted).toBe(true);
+      expect(rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow + TEN_MIN + 1, version: a.version }).outcome.accepted).toBe(true);
+      const back = rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow - 1, version: a.version });
+      expect(back.outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
+      expect(back.state.lastNow).toBe(a.lastNow);
     });
-    it('a network event is refused when behind or more than 10 minutes ahead', () => {
+    it('a network event is refused only when behind', () => {
       const a = inCpr();
-      for (const now of [a.lastNow - 1, a.lastNow + TEN_MIN + 1]) {
+      const ahead = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: a.lastNow + TEN_MIN + 1 }, 'network');
+      expect(ahead.state.coach.phase).toBe('CONFIRM_AMBULANCE');
+      for (const now of [a.lastNow - 1]) {
         const r = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now }, 'network');
         expect(r.state.coach).toEqual(a.coach);
         expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
@@ -930,16 +932,17 @@ describe('agent gate: round 7 (clock freeze and evidence binding)', () => {
     });
     it('a fallback intent follows the same rules', () => {
       const a = inCpr();
-      for (const now of [a.lastNow - 1, a.lastNow + TEN_MIN + 1]) {
+      expect(applyFallbackIntent(a, 'TIRED', a.lastNow + TEN_MIN + 1).state.ledger.at(-1)).toMatchObject({ accepted: true });
+      for (const now of [a.lastNow - 1]) {
         const r = applyFallbackIntent(a, 'TIRED', now);
         expect(r.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'bad_arguments' });
         expect(r.state.lastNow).toBe(a.lastNow);
       }
     });
-    it('notePlayed ignores a time more than 10 minutes ahead', () => {
+    it('notePlayed accepts any forward jump', () => {
       const a = inCpr();
       const q = rawApplyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version }).state;
-      expect(notePlayed(q, q.confirmation!.id, q.lastNow + TEN_MIN + 1)).toBe(q);
+      expect(notePlayed(q, q.confirmation!.id, q.lastNow + TEN_MIN + 1).confirmation!.playedAt).toBe(q.lastNow + TEN_MIN + 1);
     });
   });
 
@@ -972,3 +975,86 @@ describe('agent gate: round 7 (clock freeze and evidence binding)', () => {
 });
 
 type CoachEventLike = Parameters<typeof applyCoachEvent>[1];
+
+describe('agent gate: round 8 (long idle, field validation)', () => {
+  const reachRecovery = () => {
+    let a = started();
+    a = rawApplyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+    a = rawApplyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version }).state;
+    a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 3000 }, 'user').state;
+    expect(a.coach.phase).toBe('RECOVERY');
+    return a;
+  };
+  const MIN = 60_000;
+
+  it.each([11, 25])('after %i idle minutes in RECOVERY, restart_cpr by tool works and start_compressions follows', (minutes) => {
+    const a = reachRecovery();
+    const t = a.lastNow + minutes * MIN;
+    const r = rawApplyTool(a, { tool: 'restart_cpr' }, { now: t, version: a.version });
+    expect(r.outcome).toEqual({ accepted: true });
+    expect(r.state.coach.phase).toBe('POSITION');
+    const c = rawApplyTool(r.state, { tool: 'start_compressions' }, { now: t + 100, version: r.state.version });
+    expect(c.outcome).toEqual({ accepted: true });
+    expect(c.state.coach.phase).toBe('CPR');
+  });
+  it.each([11, 25])('after %i idle minutes, record and the fallback NOT_BREATHING work, then start_compressions', (minutes) => {
+    const a = reachRecovery();
+    const t = a.lastNow + minutes * MIN;
+    expect(rawApplyTool(a, { tool: 'record', fact: 'still waiting' }, { now: t, version: a.version }).outcome.accepted).toBe(true);
+    const f = applyFallbackIntent(a, 'NOT_BREATHING', t);
+    expect(f.state.coach.phase).toBe('POSITION');
+    expect(rawApplyTool(f.state, { tool: 'start_compressions' }, { now: t + 100, version: f.state.version }).state.coach.phase).toBe('CPR');
+  });
+  it('a human action with an earlier now is applied at max(now, lastNow)', () => {
+    let a = started();
+    a = rawApplyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+    a = rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: 5000, version: a.version }).state;
+    a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 10 }, 'user').state;
+    a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 10 }, 'user').state;
+    expect(a.coach.phase).toBe('RECOVERY');
+    expect(a.coach.cprMs).toBe(4000); // 5000 (effective) - 1000 (beat start), not 0
+  });
+  it('a REFUSED call with now = 1e15 changes nothing, and buttons keep working', () => {
+    const a = reachRecovery();
+    const r = rawApplyTool(a, { tool: 'give_drugs' } as never, { now: 1e15, version: a.version });
+    expect(r.state.lastNow).toBe(a.lastNow);
+    expect(rawApplyTool(r.state, { tool: 'restart_cpr' }, { now: a.lastNow + 100, version: r.state.version }).outcome.accepted).toBe(true);
+  });
+  it('a wrongly huge ACCEPTED now makes later tool calls look like rollbacks, but buttons keep working', () => {
+    const a = reachRecovery();
+    const huge = rawApplyTool(a, { tool: 'record', fact: 'bad clock' }, { now: 1e15, version: a.version }).state;
+    expect(rawApplyTool(huge, { tool: 'restart_cpr' }, { now: a.lastNow + 100, version: huge.version }).outcome.reason).toBe('bad_arguments');
+    const btn = applyCoachEvent(huge, { type: 'RESUME', now: 5000 }, 'user');
+    expect(btn.state.coach.phase).toBe('POSITION');
+  });
+
+  describe('applyCoachEvent validates fields', () => {
+    const a = () => started();
+    it('LANG must carry a known language', () => {
+      for (const lang of [undefined, null, 'xx', 5, {}]) {
+        const r = applyCoachEvent(a(), { type: 'LANG', lang, now: 5 } as never, 'user');
+        expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
+        expect(r.state.coach.lang).toBe('en');
+      }
+      expect(applyCoachEvent(a(), { type: 'LANG', lang: 'hi', now: 5 }, 'user').state.coach.lang).toBe('hi');
+    });
+    it('NEWS must carry a known line', () => {
+      const c = rawApplyTool(a(), { tool: 'start_compressions' }, { now: 1, version: 0 }).state;
+      for (const line of [undefined, null, 'GOSSIP', 5]) {
+        const r = applyCoachEvent(c, { type: 'NEWS', line, now: 5 } as never, 'network');
+        expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
+        expect(r.effects).toEqual([]);
+      }
+      expect(applyCoachEvent(c, { type: 'NEWS', line: 'HOSPITAL_READY', now: 5 }, 'network').effects.length).toBe(1);
+    });
+  });
+
+  it('a state whose ledger is not an array is not a state', () => {
+    const a = started();
+    const bad = { ...a, ledger: null } as never;
+    expect(() => applyTool(bad, { tool: 'record', fact: 'x' }, { now: 1, version: 0 })).not.toThrow();
+    expect(() => applyCoachEvent(bad, { type: 'RESET' }, 'user')).not.toThrow();
+    expect(applyTool(bad, { tool: 'record', fact: 'x' }, { now: 1, version: 0 }).outcome.reason).toBe('bad_arguments');
+    expect(noteCallerSpoke(bad, 1)).toBe(bad);
+  });
+});

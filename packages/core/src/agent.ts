@@ -3,6 +3,7 @@ import type { CoachEvent, CoachState, Effect, Phase } from './machine.js';
 import { INTENTS, LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
 import { matchIntent } from './intents.js';
+import { NEWS_LINES } from './network.js';
 
 /**
  * The agent gate. Every tool call from the AI agent passes through `applyTool`, a reducer around the
@@ -27,8 +28,6 @@ export const CONFIRM_TTL_MS = 12000;
 export const STOP_MIN_CONFIDENCE = 0.85;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
 export const MAX_STOP_REFUSALS = 4;
-/** The most a non-human clock may jump ahead of the high-water mark in one call. */
-export const MAX_CLOCK_JUMP_MS = 10 * 60 * 1000;
 
 export type StopKind = 'breathing' | 'crew';
 
@@ -119,17 +118,20 @@ export interface AgentState {
   stopRefusalsThisCpr: number;
   /**
    * High-water mark of the clock, so expired evidence cannot be revived by sending an earlier `now`.
+   * Every `now` and every utterance time must come from the SERVER's clock: convert browser or provider
+   * timestamps before calling. A wrongly huge accepted `now` makes later tool calls look like rollbacks
+   * until real time catches up; the buttons keep working throughout.
    * Rules (all tested):
    * - Only ACCEPTED work moves it: an accepted tool call, a machine event the gate let through,
    *   `applyFallbackIntent`, or a successful `notePlayed`. A refused call never moves it, so one bad call
    *   with a huge `now` cannot lock the session.
    * - `noteCallerSpoke` never moves it: its `at` is an utterance time and may come from another clock;
    *   it is stored in `callerAt` only.
-   * - Tool calls, network events, fallback intents and `notePlayed` are refused (ignored) when `now` is
-   *   before it or more than 10 minutes ahead of it (once it is above 0): `bad_arguments`.
+   * - Tool calls, network events, fallback intents and `notePlayed` are refused (ignored) only when `now`
+   *   is before it (`bad_arguments`). A forward jump of any size is accepted: a long idle (a breathing
+   *   patient waiting for the ambulance) must not stop voice from restarting CPR.
    * - Human actions (origin 'user') and timers (origin 'timer') are NEVER refused for clock reasons: the
-   *   machine gets the effective time, clamped into [lastNow, lastNow + 10 min], so the stop buttons can
-   *   never be dead.
+   *   machine gets the effective time `Math.max(now, lastNow)`, so the stop buttons can never be dead.
    */
   lastNow: number;
   facts: string[];
@@ -161,19 +163,17 @@ export function noteCallerSpoke(s: AgentState, at: number): AgentState {
 
 /** Defensive: a state the caller passed may be null or the wrong type; the pure functions never throw. */
 function isState(s: unknown): s is AgentState {
-  return typeof s === 'object' && s !== null && typeof (s as AgentState).version === 'number' && typeof (s as AgentState).coach === 'object' && (s as AgentState).coach !== null;
+  return typeof s === 'object' && s !== null && typeof (s as AgentState).version === 'number' && Array.isArray((s as AgentState).ledger) && typeof (s as AgentState).coach === 'object' && (s as AgentState).coach !== null;
 }
 
-/** A non-human `now` is usable when finite, not before the high-water mark and not absurdly far ahead. */
+/** A non-human `now` is usable when finite and not before the high-water mark. */
 function clockOk(lastNow: number, now: unknown): now is number {
-  return typeof now === 'number' && Number.isFinite(now) && now >= lastNow && (lastNow === 0 || now <= lastNow + MAX_CLOCK_JUMP_MS);
+  return typeof now === 'number' && Number.isFinite(now) && now >= lastNow;
 }
 
-/** The time a human action or timer is applied at: never refused, clamped into [lastNow, lastNow + 10 min]. */
+/** The time a human action or timer is applied at: never refused, `Math.max(now, lastNow)`. */
 function effectiveTime(lastNow: number, now: unknown): number {
-  let n = typeof now === 'number' && Number.isFinite(now) ? now : lastNow;
-  n = Math.max(n, lastNow);
-  return lastNow > 0 ? Math.min(n, lastNow + MAX_CLOCK_JUMP_MS) : n;
+  return Math.max(typeof now === 'number' && Number.isFinite(now) ? now : lastNow, lastNow);
 }
 
 /** The high-water mark after seeing `now`; unusable values leave it alone. */
@@ -338,7 +338,7 @@ function originAllowed(e: CoachEvent, origin: EventOrigin): boolean {
  * or 'network' (the simulated network and news). An event from the wrong origin is ignored and written
  * to the ledger as refused (`origin_not_allowed`). Voice-sourced INTENT events are ignored: speech only
  * counts through `applyTool`; the drop is written to the ledger as refused (`origin_not_allowed`).
- * Clock: origin 'network' with a `now` before the high-water mark or over 10 minutes ahead is ignored
+ * Clock: origin 'network' with a `now` before the high-water mark is ignored
  * (`bad_arguments`); origins 'user' and 'timer' are never refused for the clock (see `AgentState.lastNow`).
  * It runs the machine, bumps the version, and ends any open confirmation whenever the phase enters or
  * leaves a CONFIRM_* phase, so a reply that answered an earlier question can never answer a new one.
@@ -367,6 +367,8 @@ export function applyCoachEvent(s: AgentState, rawEvent: CoachEvent, origin: Eve
   if (e.type === 'INTENT' && e.source === 'voice') return refused('origin_not_allowed', rawAt, e.type);
   if (!originAllowed(e, origin)) return refused('origin_not_allowed', rawAt, e.type);
   if (e.type === 'INTENT' && !(INTENTS as unknown[]).includes(e.intent)) return refused('bad_arguments', rawAt, e.type);
+  if (e.type === 'LANG' && !(LANGS as readonly unknown[]).includes(e.lang)) return refused('bad_arguments', rawAt, e.type);
+  if (e.type === 'NEWS' && !(NEWS_LINES as unknown[]).includes(e.line)) return refused('bad_arguments', rawAt, e.type);
   let stamp: number;
   if (origin === 'user' || origin === 'timer') {
     // Human actions and timers are never refused for clock reasons.
@@ -410,7 +412,7 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
 /**
  * The keyword coach's route, for a turn the agent cannot handle (it is down). The server may call this
  * ONLY while the agent is unavailable for that turn; it is not a second way for the agent to act. Every
- * call is written to the ledger (tool name 'fallback_intent'). It sends the intent sends the intent to the
+ * call is written to the ledger (tool name 'fallback_intent'). It sends the intent to the
  * machine as a voice event under the machine's own rules, which already require the thing itself
  * ("breathing normally", "the ambulance is here"), never a bare yes. Confirmation clearing, the clock and
  * the ledger work as in `applyCoachEvent`; the clock rules are those of a tool call.

@@ -74,7 +74,6 @@ describe('agent gate invariant (randomised)', () => {
         let ctxNow = now;
         let version = a.version;
         let userAction = false;
-        let farAhead = false;
         let defect: Defect | null = null;
         let stopState: AgentState = a; // the state the gate is called with
 
@@ -206,7 +205,6 @@ describe('agent gate invariant (randomised)', () => {
           }
           if (r() < 0.15) version = a.version - 1; // stale
           if (r() < 0.08 && a.lastNow > 0) ctxNow = a.lastNow - 1 - Math.floor(r() * 5000); // a true rollback across calls
-          if (r() < 0.05 && a.lastNow > 0) { ctxNow = a.lastNow + 600_001 + Math.floor(r() * 1e12); farAhead = true; } // far ahead
         } else if (p < 0.76) {
           a = noteCallerSpoke(a, now);
           expect(a.callerSeq).toBe(before.callerSeq + 1);
@@ -269,17 +267,23 @@ describe('agent gate invariant (randomised)', () => {
             count('origin_not_allowed');
             a = res.state;
           } else if (mode < 0.4 && 'now' in ev && a.lastNow > 0) {
-            const odd = r() < 0.5 ? a.lastNow - 1 - Math.floor(r() * 2000) : a.lastNow + 600_001 + Math.floor(r() * 1e12);
+            const odd = r() < 0.6 ? a.lastNow - 1 - Math.floor(r() * 2000) : a.lastNow + 600_001 + Math.floor(r() * 3_600_000);
             const res = applyCoachEvent(a, { ...ev, now: odd } as CoachEvent, right);
-            if (right === 'network' || isVoice) {
-              // The network is bounded by the clock rules; a raw voice event is dropped anyway.
+            if (isVoice) {
               expect({ ...res.state, ledger: null }).toEqual({ ...a, ledger: null });
-              expect(res.state.ledger.at(-1)!.reason).toBe(isVoice ? 'origin_not_allowed' : 'bad_arguments');
+              expect(res.state.ledger.at(-1)!.reason).toBe('origin_not_allowed');
+            } else if (right === 'network' && odd < a.lastNow) {
+              // The network is refused only when the clock goes backwards.
+              expect({ ...res.state, ledger: null }).toEqual({ ...a, ledger: null });
+              expect(res.state.ledger.at(-1)!.reason).toBe('bad_arguments');
+            } else if (right === 'network') {
+              expect(res.state.ledger.length).toBe(a.ledger.length);
+              expect(res.state.lastNow).toBe(odd);
             } else {
               // Humans and timers are never refused for the clock: no ledger entry, and the clock stays bounded.
               expect(res.state.ledger.length).toBe(a.ledger.length);
               expect(res.state.lastNow).toBeGreaterThanOrEqual(a.lastNow);
-              expect(res.state.lastNow).toBeLessThanOrEqual(a.lastNow + 600_000);
+              expect(res.state.lastNow).toBe(Math.max(a.lastNow, odd));
               userAction = right === 'user';
             }
             a = res.state;
@@ -311,7 +315,6 @@ describe('agent gate invariant (randomised)', () => {
             // A refused call never moves the clock.
             expect(res.state.lastNow).toBe(callState.lastNow);
           } else expect(res.state.lastNow).toBeGreaterThanOrEqual(callState.lastNow);
-          if (farAhead) expect(res.outcome).toMatchObject({ accepted: false, reason: 'bad_arguments' });
           if (call.tool === 'stop_cpr' && !res.outcome.accepted) {
             expect(res.state.stopRefusalsThisCpr).toBeGreaterThanOrEqual(callState.stopRefusalsThisCpr);
             if (res.state.stopRefusalsThisCpr >= 4) expect(res.outcome.pointToButtons, 'never loop').toBe(true);
