@@ -123,4 +123,14 @@ describe('guardSpeech', () => {
   ] as const)('does not flag (round 5): %s', (text, lang) => {
     expect(guardSpeech(text, lang, 'CPR')).toEqual({ ok: true });
   });
+
+  it('text that is not a string is never ok during a guarded phase', () => {
+    for (const bad of [null, undefined, 5, {}, [], '', '   ']) {
+      for (const phase of ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'] as const) {
+        expect(guardSpeech(bad as never, 'en', phase)).toEqual({ ok: false, hit: 'not_text' });
+      }
+      expect(guardSpeech(bad as never, 'en', 'RECOVERY')).toEqual({ ok: true });
+      expect(guardSpeech(bad as never, 'ta', 'CPR')).toEqual({ ok: false, hit: 'not_text' });
+    }
+  });
 });

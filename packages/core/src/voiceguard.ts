@@ -114,6 +114,8 @@ const CROSS = [/(?<![a-z])bas ho gaya(?![a-z])/i, /बस हो गया/];
  */
 export function guardSpeech(text: string, lang: Lang, phase: Phase): SpeechVerdict {
   if (!guardedPhase(phase)) return { ok: true };
+  // Nothing is spoken unchecked: text that is not a non-empty string cannot be verified.
+  if (typeof text !== 'string' || text.trim() === '') return { ok: false, hit: 'not_text' };
   // Hindi callers mix in English ("stop"), so Hindi checks both lists.
   const res = lang === 'en' ? EN : lang === 'hi' ? [...HI, ...EN] : [];
   for (const { text: clause, prev } of clauses(text)) {

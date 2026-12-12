@@ -1,6 +1,6 @@
 import { step, TIMINGS } from './machine.js';
 import type { CoachEvent, CoachState, Effect, Phase } from './machine.js';
-import { LANGS } from './types.js';
+import { INTENTS, LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
 import { matchIntent } from './intents.js';
 
@@ -134,7 +134,13 @@ export function initialAgentState(coach: CoachState): AgentState {
  * An unusable or backwards `at` still counts as an utterance; it just does not move the clock.
  */
 export function noteCallerSpoke(s: AgentState, at: number): AgentState {
+  if (!isState(s)) return s;
   return { ...s, version: s.version + 1, callerSeq: s.callerSeq + 1, lastNow: advance(s.lastNow, at) };
+}
+
+/** Defensive: a state the caller passed may be null or the wrong type; the pure functions never throw. */
+function isState(s: unknown): s is AgentState {
+  return typeof s === 'object' && s !== null && typeof (s as AgentState).version === 'number' && typeof (s as AgentState).coach === 'object' && (s as AgentState).coach !== null;
 }
 
 /** The high-water mark after seeing `now`; unusable values leave it alone. */
@@ -144,6 +150,7 @@ function advance(lastNow: number, now: unknown): number {
 
 /** The confirming question with this id finished playing at `now`. */
 export function notePlayed(s: AgentState, confirmationId: number, now: number): AgentState {
+  if (!isState(s)) return s;
   const c = s.confirmation;
   if (!Number.isFinite(now) || now < s.lastNow || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
   return { ...s, lastNow: now, confirmation: { ...c, playedAt: now } };
@@ -300,21 +307,34 @@ function originAllowed(e: CoachEvent, origin: EventOrigin): boolean {
  * It runs the machine, bumps the version, and ends any open confirmation whenever the phase enters or
  * leaves a CONFIRM_* phase, so a reply that answered an earlier question can never answer a new one.
  */
-export function applyCoachEvent(s: AgentState, e: CoachEvent, origin: EventOrigin): { state: AgentState; effects: Effect[] } {
-  // What the caller says reaches the machine only as a tool call, never as a raw voice event.
-  if (e.type === 'INTENT' && e.source === 'voice') return { state: s, effects: [] };
-  const refused = (reason: RefusalReason, at: number) => {
+export function applyCoachEvent(s: AgentState, rawEvent: CoachEvent, origin: EventOrigin): { state: AgentState; effects: Effect[] } {
+  if (!isState(s)) return { state: s, effects: [] };
+  const refused = (reason: RefusalReason, at: number, name: string) => {
     const entry: LedgerEntry = {
-      at, version: s.version, tool: `event:${e.type}`, accepted: false, reason,
+      at: Number.isFinite(at) ? at : s.lastNow, version: s.version, tool: `event:${name}`, accepted: false, reason,
       phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
     };
     return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] as Effect[] };
   };
+  // Copy the event once, in a guard: null, wrong types and throwing getters are malformed, not crashes.
+  let e: CoachEvent;
+  try {
+    if (!isObj(rawEvent)) return refused('bad_arguments', s.lastNow, 'unknown');
+    e = { ...rawEvent } as CoachEvent;
+  } catch {
+    return refused('bad_arguments', s.lastNow, 'unknown');
+  }
+  if (typeof e.type !== 'string' || !EVENT_TYPES.includes(e.type)) return refused('bad_arguments', s.lastNow, 'unknown');
+  // What the caller says reaches the machine only as a tool call, never as a raw voice event.
+  if (e.type === 'INTENT' && e.source === 'voice') return { state: s, effects: [] };
   const stamp = 'now' in e ? e.now : s.lastNow;
-  if (!originAllowed(e, origin)) return refused('origin_not_allowed', Number.isFinite(stamp) ? stamp : s.lastNow);
-  if (!Number.isFinite(stamp) || stamp < s.lastNow) return refused('bad_arguments', Number.isFinite(stamp) ? stamp : s.lastNow);
+  if (!originAllowed(e, origin)) return refused('origin_not_allowed', typeof stamp === 'number' ? stamp : s.lastNow, e.type);
+  if (typeof stamp !== 'number' || !Number.isFinite(stamp) || stamp < s.lastNow) return refused('bad_arguments', typeof stamp === 'number' ? stamp : s.lastNow, e.type);
+  if (e.type === 'INTENT' && !(INTENTS as unknown[]).includes(e.intent)) return refused('bad_arguments', stamp, e.type);
   return runMachineEvent(s, e, stamp);
 }
+
+const EVENT_TYPES: string[] = ['START', 'INTENT', 'NEWS', 'LANG', 'TIMER', 'READY', 'RESUME', 'RESET'];
 
 /** Runs one machine event and keeps version, episode, confirmation, counters and the clock in step. */
 function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string): { state: AgentState; effects: Effect[] } {
@@ -349,6 +369,14 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
  * the ledger (tool name 'fallback_intent') work as in `applyCoachEvent`.
  */
 export function applyFallbackIntent(s: AgentState, intent: Intent, now: number): { state: AgentState; effects: Effect[] } {
+  if (!isState(s)) return { state: s, effects: [] };
+  if (!(INTENTS as unknown[]).includes(intent)) {
+    const entry: LedgerEntry = {
+      at: s.lastNow, version: s.version, tool: 'fallback_intent', accepted: false, reason: 'bad_arguments',
+      phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
+    };
+    return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] };
+  }
   if (typeof now !== 'number' || !Number.isFinite(now) || now < s.lastNow) {
     const entry: LedgerEntry = {
       at: typeof now === 'number' && Number.isFinite(now) ? now : s.lastNow, version: s.version, tool: 'fallback_intent', accepted: false,
@@ -397,6 +425,7 @@ function skipQuestions(effects: Effect[]): Effect[] {
 
 /** Counts refused stops in one run of compressions and, from the fourth, points every refusal to the buttons. */
 export function applyTool(s: AgentState, call: ToolCall, rawCtx: ToolContext): Result {
+  if (!isState(s)) return { state: s, effects: [], outcome: { accepted: false, reason: 'bad_arguments' } };
   const r = applyToolInner(s, call, rawCtx);
   if (r.outcome.accepted) return r;
   const tool = r.state.ledger.at(-1)?.tool;
@@ -416,7 +445,7 @@ function applyToolInner(s: AgentState, call: ToolCall, rawCtx: ToolContext): Res
   } catch {
     return refuse(s, { tool: 'unknown' }, { now: s.lastNow, version: NaN }, 'bad_arguments');
   }
-  if (!Number.isFinite(ctx.now) || ctx.now < s.lastNow) {
+  if (!Number.isFinite(ctx.now) || !Number.isFinite(ctx.version) || ctx.now < s.lastNow) {
     // Unusable or rolled-back clock: expiry is measured in real elapsed time, so never go backwards.
     const name = (() => { try { const t = (call as { tool?: unknown } | null)?.tool; return typeof t === 'string' ? t.slice(0, 64) : 'unknown'; } catch { return 'unknown'; } })();
     return refuse(s, { tool: name }, { now: Number.isFinite(ctx.now) ? ctx.now : s.lastNow, version: ctx.version }, 'bad_arguments');

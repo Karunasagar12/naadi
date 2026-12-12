@@ -759,3 +759,64 @@ describe('agent gate: round 5', () => {
     });
   });
 });
+
+describe('agent gate: never throws on malformed input', () => {
+  const inCpr = (): ReturnType<typeof started> => {
+    const a = started();
+    return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const junk: unknown[] = [null, undefined, 0, 1, 'x', true, [], {}, { type: 5 }, { type: 'NOPE' }, { type: 'INTENT' }, { type: 'TIMER', now: 'x' }];
+
+  it('applyCoachEvent refuses a malformed event and ledgers it', () => {
+    for (const e of junk) {
+      const a = inCpr();
+      const r = applyCoachEvent(a, e as never, 'network');
+      expect(r.state.coach).toEqual(a.coach);
+      expect(r.state.version).toBe(a.version);
+      expect(r.effects).toEqual([]);
+      expect(r.state.ledger.at(-1), JSON.stringify(e)).toMatchObject({ accepted: false });
+    }
+    const a = inCpr();
+    expect(applyCoachEvent(a, null as never, 'network').state.ledger.at(-1)).toMatchObject({ reason: 'bad_arguments' });
+  });
+  it('applyCoachEvent survives a throwing getter and a bad origin', () => {
+    const a = inCpr();
+    const boom = { type: 'TIMER', id: 'encourage', get now(): number { throw new Error('boom'); } };
+    expect(applyCoachEvent(a, boom as never, 'timer').state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
+    for (const o of [null, undefined, 'root', 5]) {
+      const r = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 2000 }, o as never);
+      expect(r.state.coach).toEqual(a.coach);
+    }
+  });
+  it('applyFallbackIntent refuses a bad intent or time and ledgers it', () => {
+    const a = inCpr();
+    for (const [intent, now] of [[null, 2000], ['NOPE', 2000], [5, 2000], ['YES', 'x'], ['YES', null], ['YES', NaN]] as const) {
+      const r = applyFallbackIntent(a, intent as never, now as never);
+      expect(r.state.coach).toEqual(a.coach);
+      expect(r.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'bad_arguments' });
+    }
+  });
+  it('notePlayed and noteCallerSpoke never throw', () => {
+    const a = inCpr();
+    for (const bad of [null, undefined, 'x', {}, NaN]) {
+      expect(notePlayed(a, bad as never, 2000)).toBe(a);
+      expect(notePlayed(a, 1, bad as never)).toBe(a);
+      expect(notePlayed(bad as never, 1, 2000)).toBe(bad);
+      expect(noteCallerSpoke(bad as never, 2000)).toBe(bad);
+    }
+    // a caller utterance with an unusable time still counts, so earlier replies are superseded (fails safe)
+    const b = noteCallerSpoke(a, 'x' as never);
+    expect(b.callerSeq).toBe(a.callerSeq + 1);
+    expect(b.lastNow).toBe(a.lastNow);
+  });
+  it('applyTool with no state at all does not throw', () => {
+    expect(applyTool(null as never, { tool: 'record', fact: 'x' }, { now: 1, version: 0 }).outcome.reason).toBe('bad_arguments');
+  });
+  it('a non-numeric ctx.version is bad_arguments, not stale', () => {
+    const a = started();
+    for (const v of ['0', null, undefined, NaN, {}]) {
+      expect(applyTool(a, { tool: 'record', fact: 'x' }, { now: 5, version: v } as never).outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
+    }
+    expect(applyTool(a, { tool: 'record', fact: 'x' }, { now: 5, version: a.version + 7 }).outcome.reason).toBe('stale');
+  });
+});
