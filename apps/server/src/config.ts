@@ -24,6 +24,12 @@ export interface Config {
   netMinuteMs: number;
   /** Requests allowed per minute from one address, per route group. */
   rate: RateConfig;
+  /** OpenAI key for the live coach (OPENAI_API_KEY). Server only: never in a response, log or error. */
+  openaiKey: string | null;
+  /** Reasoning model behind GPT-Live (AGENT_BRAIN_MODEL). */
+  agentBrainModel: string;
+  /** Fixed lines as browser clips (default) or read by the Live voice (AGENT_FIXED_LINES=live). */
+  agentFixedLines: 'clip' | 'live';
 }
 
 export interface RateConfig {
@@ -71,6 +77,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     retentionMs: Number(env.RETENTION_HOURS ?? 24) * 3600_000,
     secureCookies: publicUrl?.startsWith('https://') ?? false,
     netMinuteMs: Math.max(100, Number(env.NET_MINUTE_MS ?? 10_000)),
+    openaiKey: blank(env.OPENAI_API_KEY),
+    agentBrainModel: blank(env.AGENT_BRAIN_MODEL) ?? 'gpt-6.3-astra',
+    agentFixedLines: env.AGENT_FIXED_LINES?.trim() === 'live' ? 'live' : 'clip',
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),

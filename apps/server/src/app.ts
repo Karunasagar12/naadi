@@ -23,6 +23,7 @@ import {
 import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
+import { registerAgentRoutes, type AgentDeps } from './agent/routes.js';
 import { Store, consoleView, reportTokenOf, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
 const LangZ = z.enum(LANGS);
@@ -54,6 +55,8 @@ export interface AppDeps {
   /** Speak every line in the background at start (off in tests). */
   warmVoices?: boolean;
   logger?: boolean;
+  /** Injected in tests so nothing calls OpenAI. Without `openai`, a key in the config turns the real client on. */
+  agent?: AgentDeps;
 }
 
 function bearer(req: FastifyRequest): string | undefined {
@@ -194,6 +197,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     upstreamErrors: { ...sarvamErrors, ...Object.fromEntries(Object.entries(elevenErrors).map(([k, v]) => [`elevenlabs/${k}`, v])) },
   }));
 
+  const agentAvailable = Boolean(deps.agent?.openai ?? config.openaiKey);
+
   app.get('/api/config', async () => ({
     stt: Boolean(config.sttProvider),
     translate: Boolean(translate),
@@ -201,6 +206,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     voices: Boolean(voices),
     /** Length of one simulated network minute, so ETAs can be labelled as demo time. */
     netMinuteMs: config.netMinuteMs,
+    /** Whether the live coach can start. Says nothing else about the key. */
+    agent: agentAvailable,
   }));
 
   app.post('/api/incidents', async (req, reply) => {
@@ -692,6 +699,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       clearInterval(beat);
     });
   });
+
+  // ---------- live coach (agent) ----------
+
+  const agentRoutes = registerAgentRoutes({
+    app,
+    config,
+    store,
+    deps: deps.agent ?? {},
+    incidentFor,
+    limitedCreate: (req, reply) => limited(limits.create, req, reply, 'create'),
+    limitedEvents: (req, reply) => limited(limits.events, req, reply, 'events'),
+  });
+  app.addHook('onClose', async () => agentRoutes.closeAll());
 
   // ---------- the web app ----------
 
