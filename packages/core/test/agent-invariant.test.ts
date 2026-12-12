@@ -337,6 +337,11 @@ describe('agent gate invariant (randomised)', () => {
             }
             // An event the machine ignored must not make in-flight tool calls stale.
             if (JSON.stringify(a.coach) === JSON.stringify(prev.coach)) expect(a.version).toBe(prev.version);
+            // A timer tick is not new information from the caller: it moves the version only when it crosses a CONFIRM phase.
+            if (right === 'timer' && !isVoice) {
+              const crossed = prev.coach.phase !== a.coach.phase && (prev.coach.phase.startsWith('CONFIRM_') || a.coach.phase.startsWith('CONFIRM_'));
+              expect(a.version).toBe(crossed ? prev.version + 1 : prev.version);
+            }
           }
         }
 

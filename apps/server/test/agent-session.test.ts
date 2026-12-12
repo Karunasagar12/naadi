@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { line } from '@naadi/core';
 import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
-import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
+import { AGENT_TIMEOUT_MS, AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
 import { STOP_NOW_INSTRUCTION } from '../src/agent/prompts.js';
 import { Store } from '../src/store.js';
 
@@ -48,14 +48,17 @@ let incidentId: string;
 let dn = 0;
 let lastDeltaId = '';
 let cn = 0;
+/** `say` also creates the delegation Live would make for the utterance. Tests of the keyword fallback turn it off (a delegation cancels the fallback). */
+let autoDelegate = true;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number } = {}) {
+function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number } = {}) {
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
   cn = 0;
+  autoDelegate = true;
   currentDelegation = 'item_1';
   incidentId = store.create('practice', opts.lang ?? 'en').id;
   s = new AgentSession({
@@ -67,6 +70,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
     now: clock.now,
     timers: clock.timers,
     fixedLines: opts.fixedLines ?? 'clip',
+    agentTimeoutMs: opts.agentTimeoutMs ?? 2500,
     ...(opts.maxMs ? { maxMs: opts.maxMs } : {}),
   });
 }
@@ -96,8 +100,10 @@ async function say(text: string) {
     clock.advance(100);
   }
   clock.advance(700);
-  currentDelegation = `deleg_${++dn}`;
-  delegationCreated(currentDelegation);
+  if (autoDelegate) {
+    currentDelegation = `deleg_${++dn}`;
+    delegationCreated(currentDelegation);
+  }
   await flush();
 }
 /** The voice speaks (output transcript). */
@@ -366,21 +372,15 @@ describe('stop_cpr evidence is built by the server', () => {
     expect(lastState().counting).toBe(true);
   });
 
-  it('uses a Decisions trigger answer for the same utterance instead of calling decide', async () => {
+  it('the server evaluates the reply with its own Decisions call, the question as the assistant turn (a clip is not in the Live conversation)', async () => {
     await toQuestion('crew');
+    fake.decisions.length = 0;
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.95 });
     await say('the ambulance is here');
-    const lastDelta = lastDeltaId;
-    fake.sideband.emit({
-      type: 'decision.event',
-      delegation_id: null,
-      source_event_id: lastDelta,
-      source_event_type: 'session.input_transcript.delta',
-      event: { type: 'decision.completed', decision: { answers: [{ type: 'choice', name: 'reply', choice: 'clear_yes', confidence: 0.95 }] } },
-    });
-    const calls = fake.decideCalls.length;
-    await tool('stop_cpr', { kind: 'crew' });
-    expect(outputs().at(-1)).toEqual({ ok: true });
-    expect(fake.decideCalls.length).toBe(calls);
+    await flush();
+    expect(lastState().phase).toBe('HANDOVER');
+    const call = fake.decideCalls.at(-1)!;
+    expect(call.input[0]).toEqual({ role: 'assistant', content: line('en', 'CONFIRM_AMBULANCE') });
   });
 
   it('a Decisions failure refuses the stop and keeps compressing', async () => {
@@ -535,6 +535,7 @@ describe('the agent is down', () => {
 
   it('an utterance with no tool call and no speech within 2.5 s goes to the keyword fallback; compressions continue and the ambulance twice hands over', async () => {
     await toCpr();
+    autoDelegate = false;
     await say('the ambulance is here');
     expect(lastState().phase).toBe('CPR');
     clock.advance(2500);
@@ -551,6 +552,7 @@ describe('the agent is down', () => {
 
   it('a hedged utterance is not fed to the keyword fallback: said twice, compressions keep running and the refusal is ledgered', async () => {
     await toCpr();
+    autoDelegate = false;
     // each reads as AMBULANCE to the keyword matcher, so without the rule the fallback would raise the stop question
     for (const text of ['I think the ambulance is here', 'I think the ambulance is here', 'I-think the ambulance is here']) {
       await say(text);
@@ -568,6 +570,7 @@ describe('the agent is down', () => {
 
   it('after hedged utterances, the plain sentence twice still hands over', async () => {
     await toCpr();
+    autoDelegate = false;
     await say('I think the ambulance is here');
     clock.advance(2500);
     expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
@@ -593,6 +596,7 @@ describe('the agent is down', () => {
 
   it('listening returns to on when the agent answers again', async () => {
     await toCpr();
+    autoDelegate = false;
     await say('um');
     clock.advance(2500);
     expect(of('listening').at(-1)!.data.status).toBe('agent_down');
@@ -861,6 +865,7 @@ describe('review findings', () => {
 
     it('writes a ledger entry "keyword fallback: <intent>"', async () => {
       await toCpr();
+      autoDelegate = false;
       await say('the ambulance is here');
       clock.advance(2500);
       const led = of('ledger').map((e) => e.data).filter((l) => l.tool === 'fallback_intent');
@@ -870,10 +875,12 @@ describe('review findings', () => {
 
     it('refuses a late tool call from a delegation whose utterance the fallback took', async () => {
       await toCpr();
+      autoDelegate = false;
       await say('the ambulance is here');
-      delegationCreated('dLate');
       clock.advance(2500);
+      delegationCreated('dLate');
       expect(lastState().phase).toBe('CONFIRM_AMBULANCE');
+      autoDelegate = true;
       await tool('ask_stop_confirmation', { kind: 'crew' }, 'dLate');
       expect(outputs().at(-1)).toEqual({ ok: false, reason: 'handled_by_fallback' });
       expect(of('ledger').at(-1)!.data).toMatchObject({ accepted: false, reason: 'handled_by_fallback' });
@@ -1138,6 +1145,7 @@ describe('second review', () => {
     });
     it('a response only cancels the fallback timer of its own utterance', async () => {
       await toCpr();
+      autoDelegate = false;
       await say('the ambulance is here'); // utterance A (delegation created for A)
       const delegA = currentDelegation;
       await say('he is breathing now'); // utterance B, its delegation answers B
@@ -1302,6 +1310,199 @@ describe('stop version when the delegation predates the reply', () => {
     await say('breathing normally');
     await tool('stop_cpr', { kind: 'breathing' }, 'dOld');
     expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+  });
+
+  describe('server-driven start and stop (rehearsal 2)', () => {
+    const SIT = (choice: string, confidence: number) => ({ name: 'situation', choice, confidence });
+    const ledgerTools = () => s.ledgerLog.map((l) => `${l.tool}:${l.accepted ? 'ok' : l.reason}`);
+    const thinking = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+
+    it('starts compressions itself on collapse_not_breathing at 0.8 or more, with no backend tool call', async () => {
+      await begin();
+      fake.decisions.push(SIT('collapse_not_breathing', 0.9));
+      await say('my father collapsed he is not breathing');
+      await flush();
+      expect(lastState().phase).toBe('CPR');
+      expect(lastState().counting).toBe(true);
+      const start = s.ledgerLog.find((l) => l.tool === 'start_compressions');
+      expect(start?.accepted).toBe(true);
+      expect(start?.summary).toBe('server check: collapse, not breathing');
+      expect(thinking().some((t) => /push/i.test(t))).toBe(true);
+    });
+
+    it('uses the situation answer the Live trigger already gave for that utterance (no extra Decisions call)', async () => {
+      await begin();
+      const words = ['my', 'father', 'collapsed', 'not', 'breathing'];
+      for (const w of words) {
+        lastDeltaId = `d${++dn}`;
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: lastDeltaId });
+        clock.advance(100);
+      }
+      fake.sideband.emit({ type: 'decision.event', source_event_id: lastDeltaId, event: { decision: { answers: [SIT('collapse_not_breathing', 0.92)] } } });
+      clock.advance(800);
+      await flush();
+      expect(lastState().phase).toBe('CPR');
+      expect(fake.decideCalls.length).toBe(0);
+    });
+
+    it('does not start below 0.8', async () => {
+      await begin();
+      fake.decisions.push(SIT('collapse_not_breathing', 0.79));
+      await say('my father collapsed');
+      await flush();
+      expect(lastState().counting).toBe(false);
+      expect(ledgerTools()).not.toContain('start_compressions:ok');
+    });
+
+    it('does not start for collapse_unclear or responsive_or_breathing', async () => {
+      await begin();
+      fake.decisions.push(SIT('responsive_or_breathing', 0.95));
+      await say('he is awake and talking');
+      await flush();
+      expect(lastState().counting).toBe(false);
+    });
+
+    it('not_an_emergency at 0.8 or more: no start, and the voice is told to say this line is for CPR help and to call 108', async () => {
+      await begin();
+      fake.decisions.push(SIT('not_an_emergency', 0.93));
+      await say('hi is this the pizza place');
+      await flush();
+      expect(lastState().counting).toBe(false);
+      expect(ledgerTools()).not.toContain('start_compressions:ok');
+      expect(thinking().some((t) => /108/.test(t) && /CPR/.test(t))).toBe(true);
+    });
+
+    it('a later backend start_compressions is refused (stale: the server already started), which is fine', async () => {
+      await begin();
+      fake.decisions.push(SIT('collapse_not_breathing', 0.9));
+      await say('my father collapsed he is not breathing');
+      await flush();
+      await tool('start_compressions');
+      expect(lastState().counting).toBe(true);
+      expect(ledgerTools().filter((t) => t.startsWith('start_compressions'))).toEqual(['start_compressions:ok', 'start_compressions:stale']);
+    });
+
+    async function toConfirm() {
+      await toCpr();
+      await tool('ask_stop_confirmation', { kind: 'breathing' });
+      const id = of('play').find((e) => e.data.confirmationId !== undefined)!.data.confirmationId!;
+      return id;
+    }
+
+    it('after the question is played, the next completed caller reply is evaluated by the server: RECOVERY with no backend stop_cpr', async () => {
+      const id = await toConfirm();
+      s.onClipEnded('CONFIRM_BREATHING');
+      s.onPlayed(id);
+      clock.advance(1500);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.9 });
+      await say('yes he is breathing normally');
+      await flush();
+      expect(lastState().phase).toBe('RECOVERY');
+      expect(lastState().counting).toBe(false);
+      expect(s.ledgerLog.some((l) => l.tool === 'stop_cpr' && l.accepted)).toBe(true);
+      // The Decisions question carried the confirming question as the assistant turn.
+      const call = fake.decideCalls.at(-1)!;
+      expect(call.input[0]!.role).toBe('assistant');
+      expect(call.input[0]!.content).toBe(line('en', 'CONFIRM_BREATHING'));
+    });
+
+    it('if the backend also calls stop_cpr for that utterance, it is not evaluated twice', async () => {
+      const id = await toConfirm();
+      s.onClipEnded('CONFIRM_BREATHING');
+      s.onPlayed(id);
+      clock.advance(1500);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.9 });
+      await say('yes he is breathing normally');
+      await flush();
+      const before = s.ledgerLog.length;
+      await tool('stop_cpr', { kind: 'breathing' });
+      expect(s.ledgerLog.length).toBe(before);
+      expect(lastState().phase).toBe('RECOVERY');
+    });
+
+    it('an unclear reply is refused and the question is asked once more; the second unclear reply points to the buttons', async () => {
+      const id = await toConfirm();
+      s.onClipEnded('CONFIRM_BREATHING');
+      s.onPlayed(id);
+      clock.advance(1500);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'unclear', confidence: 0.9 });
+      await say('hmm what');
+      await flush();
+      expect(lastState().counting).toBe(true);
+      expect(ledgerTools()).toContain('stop_cpr:verdict_not_clear_yes');
+      const asks = of('play').filter((e) => e.data.confirmationId !== undefined);
+      expect(asks.length).toBe(2);
+      s.onClipEnded('CONFIRM_BREATHING');
+      s.onPlayed(asks[1]!.data.confirmationId!);
+      clock.advance(1500);
+      await say('what do you mean');
+      await flush();
+      expect(lastState().counting).toBe(true);
+      clock.advance(12000); // the hint waits for the mute to end, so the browser does not swallow it
+      expect(thinking().some((t) => /button/i.test(t))).toBe(true);
+    });
+
+    it('a confirming clip silences the voice for the clip plus the confirm window, and tells it to stay quiet', async () => {
+      await toConfirm();
+      const m = of('mute').at(-1)!;
+      expect(m.data.ms).toBeGreaterThanOrEqual(4000 + 7000);
+      expect(sent().some((x) => x.type === 'session.instructions.append' && /silent/i.test(String(x.content)))).toBe(true);
+    });
+
+    it('the voice is released when the confirm window closes without a reply', async () => {
+      await toConfirm();
+      s.onClipEnded('CONFIRM_BREATHING');
+      clock.advance(8000);
+      expect(lastState().phase).toBe('CPR');
+      const idx = sent().map((x: any) => String(x.content ?? '')).findIndex((c) => /speak again|may speak/i.test(c));
+      expect(idx).toBeGreaterThan(-1);
+    });
+  });
+
+  describe('timers and the fallback (rehearsal 2)', () => {
+    it('a timer tick does not make an in-flight tool call stale', async () => {
+      await toCpr();
+      await say('he is doing something');
+      clock.advance(19000); // the encourage timer fires between the delegation and its tool call
+      await tool('record', { fact: 'the caller said something' });
+      expect(s.ledgerLog.some((l) => l.tool === 'record' && l.accepted)).toBe(true);
+      expect(s.ledgerLog.some((l) => l.reason === 'stale')).toBe(false);
+    });
+
+    it('the default agent timeout is 5 s', () => {
+      expect(AGENT_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('the keyword fallback is cancelled when a delegation for the utterance is created', async () => {
+      s.close();
+      make({ agentTimeoutMs: 5000 });
+      await begin();
+      for (const w of ['he', 'is', 'breathing', 'normally']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `e${++dn}` });
+        clock.advance(100);
+      }
+      clock.advance(800); // utterance closes
+      clock.advance(3000); // 3 s of silence from the agent
+      expect(events.some((e) => e.event === 'listening' && e.data.status === 'agent_down')).toBe(false);
+      delegationCreated('item_x'); // the agent has taken it
+      clock.advance(5000);
+      expect(events.some((e) => e.event === 'listening' && e.data.status === 'agent_down')).toBe(false);
+    });
+  });
+
+  describe('unsupported claims are ledgered, not muted (rehearsal 2)', () => {
+    it('help is on the way', async () => {
+      await toCpr();
+      const before = events.length;
+      voice('Help is on the way.');
+      const fresh = events.slice(before);
+      const led = fresh.filter((e) => e.event === 'ledger').map((e: any) => e.data);
+      expect(led.some((l) => l.tool === 'voice_claim' && l.summary === 'voice made an unsupported claim: "help is on the way"')).toBe(true);
+      expect(fresh.some((e) => e.event === 'mute')).toBe(false);
+    });
   });
 
   describe('real timers (found in the first live rehearsal)', () => {

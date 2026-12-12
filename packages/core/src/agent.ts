@@ -22,6 +22,10 @@ import { NEWS_LINES } from './network.js';
  * other event (buttons, timers, network, news) goes through `applyCoachEvent`, which keeps the
  * confirmation and episode bookkeeping in step with the machine. Bypassing it can leave an old
  * confirmation open across a new confirm episode.
+ *
+ * Version bumps (what makes an in-flight tool call stale): `noteCallerSpoke`, an accepted tool, and a machine
+ * change from origin 'user' or 'network'. NOT a timer tick (encourage, step changes): that is not new information from
+ * the caller. A timer that enters or leaves a CONFIRM_* phase still bumps, because it also ends the open confirmation.
  */
 
 export const CONFIRM_TTL_MS = 12000;
@@ -390,13 +394,13 @@ export function applyCoachEvent(s: AgentState, rawEvent: CoachEvent, origin: Eve
     if (!clockOk(s.lastNow, raw)) return refused('bad_arguments', rawAt, e.type);
     stamp = raw;
   }
-  return runMachineEvent(s, e, stamp);
+  return runMachineEvent(s, e, stamp, undefined, origin);
 }
 
 const EVENT_TYPES: string[] = ['START', 'INTENT', 'NEWS', 'LANG', 'TIMER', 'READY', 'RESUME', 'RESET'];
 
 /** Runs one machine event and keeps version, episode, confirmation, counters and the clock in step. */
-function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string): { state: AgentState; effects: Effect[] } {
+function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string, origin?: EventOrigin): { state: AgentState; effects: Effect[] } {
   const r = step(s.coach, e);
   const before = s.coach.phase;
   const after = r.state.phase;
@@ -409,8 +413,10 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
     state: {
       ...s,
       coach: r.state,
-      // An event the machine ignored must not make an in-flight tool call stale.
-      version: changed ? s.version + 1 : s.version,
+      // An event the machine ignored must not make an in-flight tool call stale. Neither must a timer tick (encourage,
+      // switch of step): it is not new information from the caller. A timer that enters or leaves a CONFIRM phase still
+      // bumps, because it also ends the open confirmation.
+      version: changed && !(origin === 'timer' && !crossed) ? s.version + 1 : s.version,
       lastNow: advance(s.lastNow, stamp),
       episode: entersConfirm(before, after) ? s.episode + 1 : s.episode,
       stopRefusalsThisCpr: enteredCpr(before, after) ? 0 : s.stopRefusalsThisCpr,

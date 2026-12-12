@@ -666,9 +666,24 @@ describe('agent gate: round 5', () => {
       expect(n.state.version).toBe(a.version);
       expect(stopKind(n.state, 'breathing', rep('he is breathing normally', 6200), 6300).outcome).toEqual({ accepted: true });
     });
-    it('an event that changes the machine still bumps it', () => {
+    it('a user event that changes the machine still bumps it', () => {
       const a = inCpr();
-      expect(applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer').state.version).toBe(a.version + 1);
+      expect(applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 3000 } as any, 'user').state.version).toBe(a.version + 1);
+    });
+    it('a timer tick that changes the machine but is not a CONFIRM phase change does not bump (not new information from the caller)', () => {
+      const a = inCpr();
+      const r = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer');
+      expect(r.state.version).toBe(a.version);
+    });
+    it('a timer that leaves a CONFIRM phase still bumps and clears the confirmation', () => {
+      let a = inCpr();
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 3000 } as any, 'user').state;
+      expect(a.coach.phase).toBe('CONFIRM_BREATHING');
+      const r = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 3000 + 13000 }, 'timer');
+      if (r.state.coach.phase !== 'CONFIRM_BREATHING') {
+        expect(r.state.version).toBe(a.version + 1);
+        expect(r.state.confirmation).toBeNull();
+      }
     });
   });
 

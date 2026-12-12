@@ -181,6 +181,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       fixedLines: ctx.config.agentFixedLines,
       brainModel: ctx.config.agentBrainModel,
       maxMs: ctx.config.agentMaxMinutes * 60_000,
+      agentTimeoutMs: ctx.config.agentTimeoutMs,
       ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
     });
     // Claim the slot before the first await so a second request gets 409.

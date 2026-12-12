@@ -36,6 +36,8 @@ export interface Config {
   agentMaxPerIncident: number;
   /** Hard length of one live coach session, in minutes (AGENT_SESSION_MAX_MINUTES). */
   agentMaxMinutes: number;
+  /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). */
+  agentTimeoutMs: number;
 }
 
 export interface RateConfig {
@@ -89,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     agentMaxSessions: perMin(env.AGENT_MAX_SESSIONS, 20),
     agentMaxPerIncident: perMin(env.AGENT_MAX_SESSIONS_PER_INCIDENT, 3),
     agentMaxMinutes: perMin(env.AGENT_SESSION_MAX_MINUTES, 30),
+    agentTimeoutMs: perMin(env.AGENT_TIMEOUT_MS, 5000),
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),
