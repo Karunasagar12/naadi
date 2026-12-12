@@ -273,3 +273,97 @@ describe('review regressions: transcripts never reach RECOVERY or HANDOVER throu
     }
   });
 });
+
+/** Re-review of PR #14: presumptions, unrelated nouns and conditionals must not confirm. */
+describe('second review regressions', () => {
+  const sentences: Array<[Lang, string]> = [
+    ['hi', 'ambulance आ चुकी होगी'],
+    ['hi', 'ambulance aa chuki hogi'],
+    ['hi', 'ambulance aa gayi hogi'],
+    ['hi', 'ambulance aa gayi lagta hai'],
+    ['hi', 'breathing machine chal rahi hai'],
+    ['hi', 'breathing ki machine chal rahi hai'],
+    ['hi', 'agar breathing ho rahi hai to'],
+    ['hi', 'अगर breathing हो रही है तो'],
+    ['hi', 'breathing kaise ho rahi hai'],
+    ['hi', 'breathing kyun ho rahi hai'],
+    ['hi', 'ब्रीदिंग कैसे हो रही है'],
+    ['ta', 'breathing irundhaa irukku'],
+    ['ta', 'breathing enna irukku'],
+    ['te', 'breathing unte undi'],
+    ['te', 'breathing ela undi'],
+  ];
+  it.each(sentences)('%s: "%s" does not confirm', (lang, text) => {
+    const i = heard(text, lang);
+    expect(i).not.toBe('BREATHING');
+    expect(i).not.toBe('AMBULANCE');
+    expect(i).not.toBe('ARRIVED');
+  });
+
+  it.each(sentences)('%s: "%s" never reaches RECOVERY or HANDOVER from active CPR', (lang, text) => {
+    let s: CoachState = initialState();
+    for (const e of [
+      { type: 'START', mode: 'live', lang, now: 0 } as CoachEvent,
+      { type: 'INTENT', intent: 'NOT_BREATHING', source: 'voice', now: 5000 } as CoachEvent,
+      { type: 'TIMER', id: 'position', now: 15000 } as CoachEvent,
+    ]) s = step(s, e).state;
+    const intent = heard(text, lang);
+    for (let i = 0, now = 60000; i < 2 && intent; i++, now += 3000) {
+      s = step(s, { type: 'INTENT', intent, source: 'voice', now }).state;
+      expect(['RECOVERY', 'HANDOVER']).not.toContain(s.phase);
+      expect(s.beatOn).toBe(true);
+    }
+  });
+
+  it('plain present forms and particles still work', () => {
+    expect(heard('breathing ab ho rahi hai', 'hi')).toBe('BREATHING');
+    expect(heard('ab breathing bhi chal rahi hai', 'hi')).toBe('BREATHING');
+    expect(heard('ambulance aa gayi hai', 'hi')).toBe('AMBULANCE');
+  });
+});
+
+/** The loanword path must be no more permissive than the same sentence with the native word on main's lexicon. */
+describe('parity with the native-word path', () => {
+  const stops = (i: Intent | null) => i === 'BREATHING' || i === 'AMBULANCE' || i === 'ARRIVED';
+  const pairs: Array<[Lang, string, string]> = [
+    ['hi', 'ambulance aa chuki hogi', 'एम्बुलेंस आई होगी'],
+    ['hi', 'ambulance आ चुकी होगी', 'एम्बुलेंस आ गई होगी'],
+    ['hi', 'breathing machine chal rahi hai', 'saans machine le rahe hai'],
+    ['hi', 'breathing ki machine chal rahi hai', 'saans ki machine le rahe hai'],
+    ['hi', 'agar breathing ho rahi hai to', 'agar saans le rahe hai to'],
+    ['hi', 'अगर breathing हो रही है तो', 'अगर सांस ले रहे हैं तो'],
+    ['hi', 'breathing kaise ho rahi hai', 'saans kaise le rahe hai'],
+    ['hi', 'breathing kyun ho rahi hai', 'saans kyun le rahe hai'],
+    ['hi', 'breathing thodi thodi ho rahi hai', 'saans thodi thodi le rahe hai'],
+    ['hi', 'breathing ho rahi thi', 'saans le rahe the'],
+    ['hi', 'breathing shuru ho jayegi', 'saans aa jayegi'],
+    ['hi', 'ambulance ka phone aaya', 'एम्बुलेंस का फोन आई'],
+    ['hi', 'ambulance aa gayi to batana', 'एम्बुलेंस आई तो बताना'],
+  ];
+  it.each(pairs)('%s: "%s" is no more permissive than "%s"', (lang, loan, native) => {
+    const a = heard(loan, lang);
+    const b = heard(native, lang);
+    expect(stops(a) && !stops(b), `loanword gave ${a}, native gave ${b}`).toBe(false);
+  });
+});
+
+describe('coordinator additions to the second review', () => {
+  it.each(['एम्बुलेंस पहुंच चुकी है', 'एम्बुलेंस पहुँच चुकी है', 'एम्बुलेंस पहुंच गई है', 'ambulance pahunch chuki hai'])('hi: "%s" is AMBULANCE', (t) => {
+    expect(heard(t, 'hi')).toBe('AMBULANCE');
+  });
+  const doubt: Array<[Lang, string]> = [
+    ['hi', 'ambulance aaya hai lagta hai'],
+    ['hi', 'shayad ambulance aa gayi'],
+    ['hi', 'ambulance आई है लगता है'],
+    ['hi', 'ambulance आ गई शायद'],
+    ['ta', 'ambulance vandhuchu nu ninaikiren'],
+    ['ta', 'ambulance vandhuchu nenaikiren'],
+    ['ta', 'ஆம்புலன்ஸ் வந்துடுச்சு நினைக்கிறேன்'],
+    ['te', 'ambulance vachindi emo'],
+    ['te', 'అంబులెన్స్ వచ్చింది ఏమో'],
+    ['hi', 'ambulance aa gayi, 108 ko phone karo'],
+  ];
+  it.each(doubt)('%s: "%s" is not AMBULANCE', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('AMBULANCE');
+  });
+});
