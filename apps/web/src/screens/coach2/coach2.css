@@ -92,9 +92,11 @@
 .c2-sheet {
   flex: 1 1 auto; min-height: 0; margin-top: -26px; position: relative; z-index: 1;
   background: var(--c2-bg); border-radius: 26px 26px 0 0;
-  padding: 20px 16px max(14px, var(--safe-b)); display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+  padding: 20px 16px 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain;
 }
 .c2-sheet::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: var(--c2-line); align-self: center; flex: none; margin-top: -10px; }
+/* when the sheet has no stop buttons its last child needs the bottom space */
+.c2-sheet > :last-child:not(.c2-stops) { margin-bottom: max(14px, var(--safe-b)); }
 .c2-instruction {
   margin: 0; font-size: clamp(26px, 8vw, 32px); line-height: 1.12; font-weight: 800;
   letter-spacing: -0.01em; text-wrap: balance; text-align: center; color: var(--c2-ink);
@@ -139,7 +141,11 @@
 .c2-leash { align-self: center; color: var(--c2-ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; }
 
 /* ---- two large stop buttons, at the bottom of the sheet, never covered ---- */
-.c2-stops { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.c2-stops {
+  flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 8px;
+  /* pinned to the bottom of the sheet: landscape or large system text scrolls the sheet, never the buttons */
+  position: sticky; bottom: 0; background: var(--c2-bg); padding: 6px 0 max(14px, var(--safe-b));
+}
 .c2-stop {
   min-height: 58px; padding: 8px 16px; border-radius: 18px; width: 100%;
   font-size: clamp(19px, 5.4vw, 24px); font-weight: 700; line-height: 1.15; text-wrap: balance;

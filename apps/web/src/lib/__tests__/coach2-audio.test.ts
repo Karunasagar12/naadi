@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, ClipPlayer, countVolume, countWordsDue } from '../coach2-audio';
+import { COUNT_WORDS, ClipPlayer, countVolume, countWordsDue, pickWordToSpeak, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -42,25 +42,29 @@ describe('countVolume', () => {
   });
 });
 
-function clipDeps(over: { fetchOk?: boolean } = {}) {
-  const audio = { onended: null as null | (() => void), onerror: null as null | (() => void), play: vi.fn(async () => undefined), pause: vi.fn() };
+function clipDeps(over: { fetchOk?: boolean; duration?: number } = {}) {
+  const audio = { onended: null as null | (() => void), onerror: null as null | (() => void), play: vi.fn(async () => undefined), pause: vi.fn(), duration: over.duration as number | undefined };
   const spoken: string[] = [];
-  let speakEnd: (() => void) | null = null;
+  let speakEnd: ((ok: boolean) => void) | null = null;
   const deps = {
     fetch: vi.fn(async () => ({ ok: over.fetchOk ?? true, blob: async () => new Blob(['x']) }) as unknown as Response),
     createAudio: vi.fn(() => audio),
     objectUrl: { create: () => 'blob:1', revoke: vi.fn() },
-    speak: vi.fn((text: string, _lang: string, onEnd: () => void) => {
+    speak: vi.fn((text: string, _lang: string, onEnd: (ok: boolean) => void) => {
       spoken.push(text);
       speakEnd = onEnd;
     }),
     muteLive: vi.fn(),
     onClipEnded: vi.fn(),
     onPlayed: vi.fn(),
+    onBlocked: vi.fn(),
     lineText: (_l: string, id: string) => `text of ${id}`,
   };
-  return { deps, audio, spoken, endSpeech: () => speakEnd?.() };
+  return { deps, audio, spoken, endSpeech: (ok = true) => speakEnd?.(ok) };
 }
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
 
 describe('ClipPlayer', () => {
   it('fetches the clip from the existing voice endpoint, mutes Live while it plays, then reports', async () => {
@@ -83,23 +87,41 @@ describe('ClipPlayer', () => {
     expect(deps.onClipEnded).toHaveBeenCalledWith('KEEP_GOING');
     expect(deps.onPlayed).not.toHaveBeenCalled();
   });
-  it('falls back to speaking the line text when the fetch fails, and reports the same way', async () => {
+  it('fetch failure: speaks the text; played only when the speech ends without error', async () => {
     const { deps, spoken, endSpeech } = clipDeps({ fetchOk: false });
     await new ClipPlayer(deps).play({ line: 'CONFIRM_AMBULANCE', lang: 'en', confirmationId: 9 });
     expect(spoken).toEqual(['text of CONFIRM_AMBULANCE']);
-    endSpeech();
+    endSpeech(true);
     expect(deps.onClipEnded).toHaveBeenCalledWith('CONFIRM_AMBULANCE');
     expect(deps.onPlayed).toHaveBeenCalledWith(9);
   });
-  it('falls back to speech when the audio element errors or is blocked', async () => {
+  it('speech error, cancel or no voice: clipEnded only, never played', async () => {
+    const { deps, endSpeech } = clipDeps({ fetchOk: false });
+    await new ClipPlayer(deps).play({ line: 'CONFIRM_AMBULANCE', lang: 'hi', confirmationId: 9 });
+    endSpeech(false);
+    expect(deps.onClipEnded).toHaveBeenCalledWith('CONFIRM_AMBULANCE');
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+    expect(deps.muteLive).toHaveBeenLastCalledWith(false);
+  });
+  it('audio element error falls back to speech, same rule', async () => {
     const { deps, audio, spoken, endSpeech } = clipDeps();
-    audio.play = vi.fn(async () => {
-      throw new Error('blocked');
-    });
-    await new ClipPlayer(deps).play({ line: 'START', lang: 'en' });
+    await new ClipPlayer(deps).play({ line: 'START', lang: 'en', confirmationId: 2 });
+    audio.onerror?.();
     expect(spoken).toEqual(['text of START']);
-    endSpeech();
+    endSpeech(false);
+    expect(deps.onPlayed).not.toHaveBeenCalled();
     expect(deps.onClipEnded).toHaveBeenCalledWith('START');
+  });
+  it('a blocked play() shows the tap prompt and reports clipEnded only', async () => {
+    const { deps, audio } = clipDeps();
+    audio.play = vi.fn(async () => {
+      throw new Error('NotAllowedError');
+    });
+    await new ClipPlayer(deps).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 5 });
+    expect(deps.onBlocked).toHaveBeenCalled();
+    expect(deps.onClipEnded).toHaveBeenCalledWith('CONFIRM_BREATHING');
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+    expect(deps.muteLive).toHaveBeenLastCalledWith(false);
   });
   it('reports once even if both ended and error fire', async () => {
     const { deps, audio } = clipDeps();
@@ -107,6 +129,61 @@ describe('ClipPlayer', () => {
     audio.onended?.();
     audio.onerror?.();
     expect(deps.onClipEnded).toHaveBeenCalledTimes(1);
+  });
+  it('a clip that never ends is failed after its duration + 3 s (15 s + 3 s if unknown): clipEnded only', async () => {
+    const a = clipDeps({ duration: 2 });
+    const p = new ClipPlayer(a.deps);
+    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 1 });
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(a.deps.onClipEnded).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(a.deps.onClipEnded).toHaveBeenCalledTimes(1);
+    expect(a.deps.onPlayed).not.toHaveBeenCalled();
+    expect(a.deps.muteLive).toHaveBeenLastCalledWith(false);
+    const b = clipDeps();
+    await new ClipPlayer(b.deps).play({ line: 'START', lang: 'en' });
+    await vi.advanceTimersByTimeAsync(17_900);
+    expect(b.deps.onClipEnded).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(b.deps.onClipEnded).toHaveBeenCalledTimes(1);
+  });
+  it('res.blob() that hangs falls back instead of blocking', async () => {
+    const { deps, spoken } = clipDeps();
+    deps.fetch = vi.fn(async () => ({ ok: true, blob: () => new Promise<Blob>(() => undefined) }) as unknown as Response);
+    const pr = new ClipPlayer(deps).play({ line: 'START', lang: 'en' });
+    await vi.advanceTimersByTimeAsync(9_000);
+    await pr;
+    expect(spoken).toEqual(['text of START']);
+  });
+  it('a new play stops the previous clip (clipEnded only for it)', async () => {
+    const { deps, audio } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'POSITION', lang: 'en', confirmationId: 1 });
+    await p.play({ line: 'KEEP_GOING', lang: 'en' });
+    expect(audio.pause).toHaveBeenCalled();
+    expect(deps.onClipEnded).toHaveBeenCalledWith('POSITION');
+    expect(deps.onPlayed).not.toHaveBeenCalledWith(1);
+    expect(p.playing).toBe(true);
+  });
+});
+
+describe('pickWordToSpeak (no backlog)', () => {
+  const due = (...ats: number[]) => ats.map((atMs, i) => ({ beat: ((i % 4) + 1) as 1 | 2 | 3 | 4, atMs }));
+  it('speaks only the newest due word', () => {
+    expect(pickWordToSpeak(due(100, 645, 1190), 1200, false)?.atMs).toBe(1190);
+  });
+  it('drops a word that is MAX_LATE_MS or more late', () => {
+    expect(MAX_LATE_MS).toBe(150);
+    expect(pickWordToSpeak(due(1000), 1149, false)).not.toBeNull();
+    expect(pickWordToSpeak(due(1000), 1150, false)).toBeNull();
+  });
+  it('after a long background pause (tens of seconds of beats) nothing stale is spoken', () => {
+    const many = due(...Array.from({ length: 40 }, (_, i) => i * 545));
+    expect(pickWordToSpeak(many, 40 * 545 + 5000, false)).toBeNull();
+  });
+  it('skips while the speech engine is busy, and when nothing is due', () => {
+    expect(pickWordToSpeak(due(1000), 1010, true)).toBeNull();
+    expect(pickWordToSpeak([], 1010, false)).toBeNull();
   });
 });
 

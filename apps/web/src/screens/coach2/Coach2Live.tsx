@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
-import { connectAgent, fetchSseStream, type AgentConnection, type AgentStreamEvent } from '../../lib/agent-client';
-import { ClipPlayer, canSpeakCount, countVolume, countWordsDue, speakCountWord, speakText } from '../../lib/coach2-audio';
+import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
+import { ClipPlayer, canSpeakCount, countVolume, countWordsDue, pickWordToSpeak, speakCountWord, speakText, speechEngineBusy } from '../../lib/coach2-audio';
+import { VoiceMuter } from '../../lib/voice-mute';
+import { WakeLockKeeper } from '../../lib/wake-lock';
 import { AudioResume } from '../../lib/audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
-import { createPracticeIncident, fallbackPath, initialView, reduceView, type LiveView } from '../../lib/coach2-live';
+import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -27,6 +29,10 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
   const [leashToken, setLeashToken] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const connRef = useRef<AgentConnection | null>(null);
+  const outbox = useRef(new Outbox());
+  const muterRef = useRef<VoiceMuter | null>(null);
+  const disposed = useRef(false);
+  const wake = useMemo(() => new WakeLockKeeper(), []);
   const audioRef = useRef<HTMLAudioElement>(null);
   const resume = useMemo(() => new AudioResume(), []);
   const liveAudible = useRef(false);
@@ -38,7 +44,15 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     document.title = 'Naadi';
     return resume.subscribe(setBlocked);
   }, [resume]);
-  useEffect(() => () => connRef.current?.close(), []);
+  useEffect(() => {
+    disposed.current = false;
+    return () => {
+      disposed.current = true;
+      connRef.current?.close();
+      muterRef.current?.dispose();
+      void wake.stop();
+    };
+  }, [wake]);
 
   const toFallback = useCallback(() => {
     connRef.current?.close();
@@ -46,11 +60,12 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
   }, [lang]);
 
   const onEvent = useCallback(
-    (ev: AgentStreamEvent) => {
+    (ev: ClientEvent) => {
       setView((v) => reduceView(v, ev, performance.now()));
       if (ev.event === 'play') void clipRef.current?.play(ev.data);
-      // The session ended before the handover: nobody is left with a dead screen.
-      if (ev.event === 'ended' && viewRef.current.step !== 'handover') toFallback();
+      // The session ended. Before compressions started: today's coach. Once they have, nobody is sent back to
+      // the beginning mid-CPR: this screen stays, with the local count and the buttons.
+      if (ev.event === 'ended' && endedAction(viewRef.current) === 'fallback') toFallback();
     },
     [toFallback],
   );
@@ -67,21 +82,24 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     } catch {
       /* no speech: the visual count still works */
     }
+    const muter = new VoiceMuter(audioEl);
+    muterRef.current = muter;
     clipRef.current = new ClipPlayer({
       fetch: (u) => timedFetch(u),
       createAudio: (u) => new Audio(u),
       objectUrl: { create: (b) => URL.createObjectURL(b), revoke: (u) => URL.revokeObjectURL(u) },
       speak: speakText,
-      muteLive: (m) => {
-        audioEl.muted = m;
-      },
-      onClipEnded: (l) => connRef.current?.clipEnded(l),
-      onPlayed: (id) => connRef.current?.played(id),
+      muteLive: (m) => muter.setClip(m),
+      onClipEnded: (l) => outbox.current.clipEnded(l),
+      onPlayed: (id) => outbox.current.played(id),
+      onBlocked: () => resume.markBlocked(),
     });
-    void (async () => {
-      try {
-        const inc = await createPracticeIncident(timedFetch, lang);
-        const conn = await connectAgent({
+    void wake.start();
+    void runStart({
+      mic,
+      createIncident: () => createPracticeIncident(timedFetch, lang),
+      connect: (inc) =>
+        connectAgent({
           incidentId: inc.id,
           token: inc.token,
           lang,
@@ -90,17 +108,22 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
           getUserMedia: () => mic,
           RTCPeerConnection,
           fetch: timedFetch,
-          EventSource: (url, init, on) => fetchSseStream(url, init, on),
+          EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
-        });
+          muter,
+        }),
+      isDisposed: () => disposed.current,
+      onConnected: (conn, inc) => {
         connRef.current = conn;
+        outbox.current.attach(conn);
         setLeashToken(inc.leashToken);
         setConnecting(false);
-      } catch {
-        void mic.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+      },
+      onFallback: () => {
+        void wake.stop();
         navigate(fallbackPath(lang), true);
-      }
-    })();
+      },
+    });
   };
 
   // One clock for the count: the tiles and the spoken words come from the same loop.
@@ -120,8 +143,9 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       const next = countAt(ms);
       setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
       if (speak && canSpeakCount(lang)) {
-        const vol = countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current });
-        for (const w of countWordsDue(prev, ms, true)) speakCountWord(lang as 'en' | 'hi', w.beat, vol);
+        // Only the newest due beat, only if fresh: a locked screen never queues stale numbers.
+        const w = pickWordToSpeak(countWordsDue(prev, ms, true), ms, speechEngineBusy());
+        if (w) speakCountWord(lang as 'en' | 'hi', w.beat, countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current }));
       }
       prev = ms;
       raf = requestAnimationFrame(tick);
@@ -173,7 +197,12 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     };
   }, []);
 
-  const status: Status = view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
+  const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
+  // With the session gone the buttons still work: they act on the local count.
+  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
+    if (viewRef.current.ended) setView((v) => degradedButton(v, a));
+    else outbox.current.button(a);
+  };
 
   return (
     <>
@@ -187,9 +216,9 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
         count={count}
         connecting={connecting}
         onStart={start}
-        onBreathing={() => connRef.current?.button('breathing')}
-        onCrew={() => connRef.current?.button('crew')}
-        onPrimary={(a) => connRef.current?.button(a as 'ready' | 'not_breathing' | 'resume')}
+        onBreathing={() => press('breathing')}
+        onCrew={() => press('crew')}
+        onPrimary={(a) => press(a as 'ready' | 'not_breathing' | 'resume')}
         leashHref={leashToken ? `/leash/${leashToken}` : null}
         soundBlocked={blocked ? { onTap: () => void resume.tap(audioRef.current!) } : null}
       />

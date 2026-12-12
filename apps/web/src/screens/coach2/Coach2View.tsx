@@ -11,7 +11,7 @@ import './coach2.css';
  * person reads or taps. Presentational only: /coach2?preview=1 and the live coach both render it.
  */
 
-export type Status = 'listening' | 'cantHear' | 'soundOff' | 'quiet';
+export type Status = 'listening' | 'cantHear' | 'soundOff' | 'quiet' | 'lost';
 
 /** Filled in when real clips exist. The push step shows a still frame from a free Pexels clip until then. */
 const CLIPS: Partial<Record<AgentStep, string>> = { push: '/coach2/placeholder-push.jpg' };
@@ -58,7 +58,7 @@ export function Coach2View(p: ViewProps) {
     recovery: c2(lang, 'recovery'),
     handover: c2(lang, 'handover'),
   };
-  const statusText = p.status === 'listening' ? ui(lang, 'listening') : p.status === 'cantHear' ? c2live(lang, 'cantHearButtons') : ui(lang, 'voiceOff');
+  const statusText = p.status === 'listening' ? ui(lang, 'listening') : p.status === 'cantHear' ? c2live(lang, 'cantHearButtons') : p.status === 'lost' ? c2live(lang, 'connectionLost') : ui(lang, 'voiceOff');
   const clip = CLIPS[step];
 
   return (

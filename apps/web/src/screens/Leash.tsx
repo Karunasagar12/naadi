@@ -14,6 +14,7 @@ const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour12: false
 export default function LeashPage({ token }: { token: string }) {
   const [leash, setLeash] = useState<Leash>(emptyLeash);
   const [open, setOpen] = useState(false);
+  const [gone, setGone] = useState(false);
 
   useEffect(() => {
     document.title = 'Naadi presenter view';
@@ -30,6 +31,7 @@ export default function LeashPage({ token }: { token: string }) {
           /* ignore a malformed event */
         }
       },
+      { onFatal: () => setGone(true) },
     );
     return () => s.close();
   }, [token]);
@@ -58,7 +60,7 @@ export default function LeashPage({ token }: { token: string }) {
             <span className={`leash-tag ${e.accepted ? 'ok' : 'no'}`}>{e.accepted ? 'accepted' : 'refused'}</span>
           </li>
         ))}
-        {leash.entries.length === 0 && <li className="leash-empty">Nothing yet. Actions appear here as they happen.</li>}
+        {leash.entries.length === 0 && <li className="leash-empty">{gone ? 'This link is not valid any more.' : 'Nothing yet. Actions appear here as they happen.'}</li>}
       </ol>
     </main>
   );

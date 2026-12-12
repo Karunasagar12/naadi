@@ -16,6 +16,9 @@ export async function readSse(body: ReadableStream<Uint8Array>, on: (event: stri
     const { value, done } = await reader.read();
     if (done) return;
     buf += dec.decode(value, { stream: true });
+    // CRLF and lone CR are line ends too. A chunk may end between a CR and its LF: keep that CR for next time.
+    const hold = buf.endsWith('\r') ? '\r' : '';
+    buf = buf.slice(0, buf.length - hold.length).replace(/\r\n?/g, '\n') + hold;
     let i: number;
     while ((i = buf.indexOf('\n\n')) >= 0) {
       const block = buf.slice(0, i);

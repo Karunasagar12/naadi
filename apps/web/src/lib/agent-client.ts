@@ -1,5 +1,6 @@
 import type { LedgerEntry, Lang, LineId, Phase } from '@naadi/core';
 import { readSse } from './net';
+import { VoiceMuter, type MuterLike } from './voice-mute';
 
 /**
  * Browser side of the live coach. Follows scripts/spike/webrtc-notes.md: the mic and a data channel
@@ -18,6 +19,9 @@ export type AgentStreamEvent =
   | { event: 'listening'; data: { status: 'on' | 'off' | 'agent_down' } }
   | { event: 'ledger'; data: LedgerEntry & { summary: string } }
   | { event: 'ended'; data: { reason: string } };
+
+/** What `onEvent` receives: the server's events plus one the client adds when a stream (re)connects. */
+export type ClientEvent = AgentStreamEvent | { event: 'stream_open' };
 
 const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'ledger', 'ended']);
 
@@ -41,14 +45,20 @@ export interface AgentConnection {
 export interface StreamHandle {
   close(): void;
 }
+export interface StreamHooks {
+  /** A connection (or reconnection) succeeded: the server's first `state` on it is the truth, whatever its version. */
+  onOpen?: () => void;
+  /** The server refused the stream for good (401, 403, 404): retrying will not help. */
+  onFatal?: (status: number) => void;
+}
 /** Opens the server's SSE stream. A function, not `EventSource`, because the token must travel in a header. */
-export type OpenStream = (url: string, init: { headers: Record<string, string> }, on: (event: string, data: string) => void) => StreamHandle;
+export type OpenStream = (url: string, init: { headers: Record<string, string> }, on: (event: string, data: string) => void, hooks?: StreamHooks) => StreamHandle;
 
 export interface ConnectDeps {
   incidentId: string;
   token: string;
   lang: Lang;
-  onEvent: (e: AgentStreamEvent) => void;
+  onEvent: (e: ClientEvent) => void;
   audioEl: HTMLAudioElement;
   getUserMedia: (c: MediaStreamConstraints) => Promise<MediaStream>;
   RTCPeerConnection: typeof RTCPeerConnection;
@@ -56,6 +66,8 @@ export interface ConnectDeps {
   EventSource: OpenStream;
   /** Called when the browser refuses to play the Live voice (needs a tap). */
   onAudioBlocked?: () => void;
+  /** The single owner of the Live element's `muted`. Pass the same one to the clip player. */
+  muter?: MuterLike;
 }
 
 const ICE_TIMEOUT_MS = 10_000;
@@ -68,16 +80,22 @@ export const fetchSseStream: (
   url: string,
   init: { headers: Record<string, string> },
   on: (event: string, data: string) => void,
+  hooks?: StreamHooks,
   fetchImpl?: typeof fetch,
-) => StreamHandle = (url, init, on, fetchImpl = (...a) => fetch(...a)) => {
+) => StreamHandle = (url, init, on, hooks, fetchImpl = (...a) => fetch(...a)) => {
   const ctl = new AbortController();
   let backoff = 1000;
   void (async () => {
     while (!ctl.signal.aborted) {
       try {
         const res = await fetchImpl(url, { headers: init.headers, signal: ctl.signal });
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          hooks?.onFatal?.(res.status);
+          return;
+        }
         if (res.ok && res.body) {
           backoff = 1000;
+          hooks?.onOpen?.();
           await readSse(res.body, on);
         }
       } catch {
@@ -110,10 +128,13 @@ function waitForIce(pc: RTCPeerConnection): Promise<void> {
 export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const base = `/api/agent/${encodeURIComponent(d.incidentId)}`;
   const headers = { 'content-type': 'application/json', 'x-incident-token': d.token };
+  const send = () => (path: string, body: unknown) => d.fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true });
+  /** Fire and forget, but one retry after 500 ms for a dropped request or a 5xx (a 4xx will not get better). */
   const post = (path: string, body: unknown) => {
-    void d
-      .fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true })
-      .catch(() => undefined); // the coach never waits on this
+    const once = () => send()(path, body).then((r) => (r.ok || r.status < 500 ? true : false), () => false);
+    void once().then((ok) => {
+      if (!ok) setTimeout(() => void once(), 500);
+    });
   };
 
   let mic: MediaStream;
@@ -125,12 +146,14 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   const pc = new d.RTCPeerConnection();
   let stream: StreamHandle | null = null;
-  let muteTimer: ReturnType<typeof setTimeout> | undefined;
-  let muteUntil = 0;
+  const muter = d.muter ?? new VoiceMuter(d.audioEl);
+  let downTimer: ReturnType<typeof setTimeout> | undefined;
+  let reportedDown = false;
   let channel: RTCDataChannel | null = null;
   const release = () => {
     stream?.close();
-    clearTimeout(muteTimer);
+    clearTimeout(downTimer);
+    muter.dispose();
     mic.getTracks().forEach((t) => t.stop());
     channel?.close();
     pc.close();
@@ -144,6 +167,26 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));
     channel = pc.createDataChannel('oai-events');
+    // A dropped media path is the agent being down: the screen, the count and the buttons carry on.
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'disconnected') {
+        if (downTimer === undefined && !reportedDown) {
+          downTimer = setTimeout(() => {
+            downTimer = undefined;
+            reportedDown = true;
+            d.onEvent({ event: 'listening', data: { status: 'agent_down' } });
+          }, 5000);
+        }
+      } else if (st === 'connected') {
+        clearTimeout(downTimer);
+        downTimer = undefined;
+        if (reportedDown) {
+          reportedDown = false;
+          d.onEvent({ event: 'listening', data: { status: 'on' } });
+        }
+      }
+    };
     await pc.setLocalDescription(await pc.createOffer());
     await waitForIce(pc);
 
@@ -161,18 +204,12 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     throw err instanceof AgentConnectError ? err : new AgentConnectError('connect_failed');
   }
 
-  const muteVoice = (ms: number) => {
-    const until = Date.now() + ms;
-    if (d.audioEl.muted && until <= muteUntil) return; // a longer mute is already running
-    muteUntil = until;
-    d.audioEl.muted = true;
-    clearTimeout(muteTimer);
-    muteTimer = setTimeout(() => {
-      d.audioEl.muted = false;
-    }, ms);
-  };
+  const muteVoice = (ms: number) => muter.muteFor(ms);
 
-  stream = d.EventSource(`${base}/stream`, { headers: { 'x-incident-token': d.token } }, (name, data) => {
+  stream = d.EventSource(
+    `${base}/stream`,
+    { headers: { 'x-incident-token': d.token } },
+    (name, data) => {
     if (!EVENT_NAMES.has(name)) return;
     let parsed: unknown;
     try {
@@ -183,7 +220,12 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
     d.onEvent(ev);
-  });
+    },
+    {
+      onOpen: () => d.onEvent({ event: 'stream_open' }),
+      onFatal: (status) => d.onEvent({ event: 'ended', data: { reason: `stream_${status}` } }),
+    },
+  );
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),

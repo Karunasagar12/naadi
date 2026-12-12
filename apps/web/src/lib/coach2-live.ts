@@ -1,5 +1,5 @@
 import { isLang, type Lang, type Phase } from '@naadi/core';
-import type { AgentAction, AgentStep, AgentStreamEvent } from './agent-client';
+import type { AgentAction, AgentConnection, AgentStep, ClientEvent } from './agent-client';
 import type { C2LiveLabels } from './coach2-labels';
 
 /** Pure logic for the live /coach2 screens: what the server's events mean on screen. */
@@ -43,8 +43,11 @@ export interface LiveView {
 
 export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false };
 
-export function reduceView(v: LiveView, ev: AgentStreamEvent, nowMs: number): LiveView {
+export function reduceView(v: LiveView, ev: ClientEvent, nowMs: number): LiveView {
   switch (ev.event) {
+    case 'stream_open':
+      // A new stream connection: its first state is the truth even if the server restarted and counts from 0.
+      return { ...v, version: -1 };
     case 'state':
       // An older state never overwrites a newer one; an equal one is the replay after a reconnect.
       if (ev.data.version < v.version) return v;
@@ -56,6 +59,23 @@ export function reduceView(v: LiveView, ev: AgentStreamEvent, nowMs: number): Li
     default:
       return v;
   }
+}
+
+/**
+ * The session ended (or its stream was refused for good). Before compressions started, today's coach is the
+ * safe place to be. Once they have started, nobody is sent back to the beginning mid-CPR: stay on this screen
+ * with the local count and the buttons.
+ */
+export function endedAction(v: LiveView): 'fallback' | 'stay' {
+  return v.step === 'push' || v.step === 'recovery' || v.step === 'handover' || v.counting ? 'stay' : 'fallback';
+}
+
+/** With the session gone, a stop button still works: it stops the local count (a button always can). */
+export function degradedButton(v: LiveView, action: AgentAction): LiveView {
+  if (action === 'breathing') return { ...v, counting: false, step: 'recovery' };
+  if (action === 'crew') return { ...v, counting: false, step: 'handover' };
+  if (action === 'not_breathing' || action === 'resume') return { ...v, counting: true, step: 'push' };
+  return v;
 }
 
 export const screenFor = (v: LiveView): Screen => v.step;
@@ -112,4 +132,77 @@ export async function createPracticeIncident(fetchImpl: typeof fetch, lang: Lang
 
 export function langParam(v: string | null, saved: Lang | null): Lang {
   return isLang(v) ? v : (saved ?? 'en');
+}
+
+/** Resolves with `fallback` if `p` has not settled within `ms`. */
+export function withTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
+/** Calls made before the connection exists (a clip that ends early) wait here and are sent, in order, once it does. */
+export class Outbox {
+  private conn: AgentConnection | null = null;
+  private queue: Array<(c: AgentConnection) => void> = [];
+
+  private run(fn: (c: AgentConnection) => void) {
+    if (this.conn) fn(this.conn);
+    else this.queue.push(fn);
+  }
+  played(id: number) {
+    this.run((c) => c.played(id));
+  }
+  clipEnded(line: Parameters<AgentConnection['clipEnded']>[0]) {
+    this.run((c) => c.clipEnded(line));
+  }
+  button(action: AgentAction) {
+    this.run((c) => c.button(action));
+  }
+  attach(c: AgentConnection) {
+    this.conn = c;
+    const q = this.queue;
+    this.queue = [];
+    q.forEach((fn) => fn(c));
+  }
+}
+
+export interface StartDeps {
+  /** Requested inside the tap, before any await, so the browser keeps the gesture. */
+  mic: Promise<MediaStream>;
+  createIncident: () => Promise<PracticeIncident>;
+  connect: (inc: PracticeIncident) => Promise<AgentConnection>;
+  isDisposed: () => boolean;
+  onConnected: (conn: AgentConnection, inc: PracticeIncident) => void;
+  onFallback: () => void;
+}
+
+/**
+ * Start the live coach. Any failure releases the microphone and falls back to today's coach. If the screen
+ * went away before the connection arrived, the connection is closed and nothing else happens.
+ */
+export async function runStart(d: StartDeps): Promise<void> {
+  const releaseMic = () => void d.mic.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+  try {
+    const inc = await d.createIncident();
+    const conn = await d.connect(inc);
+    if (d.isDisposed()) {
+      conn.close();
+      return;
+    }
+    d.onConnected(conn, inc);
+  } catch {
+    releaseMic();
+    if (!d.isDisposed()) d.onFallback();
+  }
 }

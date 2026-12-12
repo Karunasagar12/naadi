@@ -38,6 +38,23 @@ export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, 
   return out;
 }
 
+/** A beat more than this late is not spoken: a stale number is worse than a missed one. */
+export const MAX_LATE_MS = 150;
+
+/**
+ * Of the beats due since the last look, speak only the newest, and only if it is fresh and the speech engine
+ * is free. After a locked screen or a background tab every missed beat is due at once; none of them is spoken.
+ */
+export function pickWordToSpeak(due: DueWord[], nowMs: number, engineBusy: boolean): DueWord | null {
+  const newest = due[due.length - 1];
+  if (!newest || engineBusy || nowMs - newest.atMs >= MAX_LATE_MS) return null;
+  return newest;
+}
+
+export function speechEngineBusy(): boolean {
+  return typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending);
+}
+
 /** The count drops to 40% while a clip or the Live voice can be heard, and is never switched off. */
 export function countVolume(a: { clip: boolean; live: boolean }): number {
   return a.clip || a.live ? 0.4 : 1;
@@ -66,17 +83,19 @@ export function speakCountWord(lang: 'en' | 'hi', beat: 1 | 2 | 3 | 4, volume: n
   speechSynthesis.speak(u);
 }
 
-/** Speak a line's text with the phone's voice, then call `onEnd` (also when no voice exists). */
-export function speakText(text: string, lang: Lang, onEnd: () => void) {
-  if (typeof speechSynthesis === 'undefined') return onEnd();
-  const u = new SpeechSynthesisUtterance(text);
+/**
+ * Speak a line's text with the phone's voice. `onEnd(true)` only when the speech finished by itself; with no
+ * speech engine, no voice for the language, an error or a cancel it is `onEnd(false)`, so nothing that was not
+ * heard is ever reported as heard.
+ */
+export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void) {
   const voice = speechVoiceFor(lang);
-  if (voice) {
-    u.voice = voice;
-    u.lang = voice.lang;
-  }
-  u.onend = onEnd;
-  u.onerror = onEnd;
+  if (typeof speechSynthesis === 'undefined' || !voice) return onEnd(false);
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice;
+  u.lang = voice.lang;
+  u.onend = () => onEnd(true);
+  u.onerror = () => onEnd(false);
   speechSynthesis.speak(u);
 }
 
@@ -91,6 +110,7 @@ export interface ClipAudio {
   onended: ((this: any, ev: Event) => any) | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onerror: ((this: any, ev: any) => any) | null;
+  duration?: number;
   play(): Promise<unknown>;
   pause(): void;
 }
@@ -99,56 +119,94 @@ export interface ClipDeps {
   fetch: (url: string) => Promise<Response>;
   createAudio: (url: string) => ClipAudio;
   objectUrl: { create: (b: Blob) => string; revoke: (u: string) => void };
-  speak: (text: string, lang: Lang, onEnd: () => void) => void;
+  speak: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => void;
   muteLive: (muted: boolean) => void;
   onClipEnded: (line: LineId) => void;
   onPlayed: (confirmationId: number) => void;
+  /** The browser refused to play (needs a tap): show the tap-to-resume prompt. */
+  onBlocked?: () => void;
   lineText?: (lang: Lang, id: LineId) => string;
 }
 
+const BLOB_TIMEOUT_MS = 8000;
+const UNKNOWN_DURATION_MS = 15_000;
+const END_SLACK_MS = 3000;
+
 /**
- * Plays a fixed line as a clip. It mutes the Live voice while the clip plays. When the clip ends it
- * reports `clipEnded`, and `played` too if the server asked with a confirmationId (that is what lets the
- * server accept a stop reply: the question really finished). If the clip cannot be fetched or played, the
- * line's own text is spoken by the phone instead and reported the same way.
+ * Plays a fixed line as a clip and mutes the Live voice while it plays.
+ *
+ * `clipEnded` is always reported when the line is over, however it ended. `played` (which lets the server
+ * accept a stop reply to that question) is reported ONLY when the question was really heard: the clip's own
+ * `ended` event, or the phone's own speech finishing without error. A blocked play(), a fetch or audio error
+ * with no working speech, a cancelled speech, a timeout or a newer clip replacing this one all report
+ * `clipEnded` only, so the server's confirmation stays unplayed and a stop cannot hang on a question nobody heard.
  */
 export class ClipPlayer {
   playing = false;
   private current = 0;
+  private abortActive: (() => void) | null = null;
   constructor(private readonly d: ClipDeps) {}
 
   async play(ev: PlayEvent): Promise<void> {
+    this.abortActive?.(); // a new play stops the previous clip
     const id = ++this.current;
     this.playing = true;
     this.d.muteLive(true);
     let done = false;
     let fellBack = false;
     let url: string | null = null;
-    const finish = () => {
+    let audio: ClipAudio | null = null;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const finish = (heard: boolean) => {
       if (done) return;
       done = true;
+      clearTimeout(watchdog);
+      if (this.abortActive === abort) this.abortActive = null;
       if (url) this.d.objectUrl.revoke(url);
       if (id === this.current) {
         this.playing = false;
         this.d.muteLive(false);
       }
       this.d.onClipEnded(ev.line);
-      if (ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
+      if (heard && ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
     };
+    const abort = () => {
+      try {
+        audio?.pause();
+      } catch {
+        /* already gone */
+      }
+      finish(false);
+    };
+    this.abortActive = abort;
     const fallback = () => {
       if (done || fellBack) return;
       fellBack = true;
+      clearTimeout(watchdog);
       const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
-      this.d.speak(text, ev.lang, finish);
+      this.d.speak(text, ev.lang, (ok) => finish(ok));
+      watchdog = setTimeout(() => finish(false), UNKNOWN_DURATION_MS + END_SLACK_MS);
     };
     try {
       const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}`);
+      if (done) return;
       if (!res.ok) return fallback();
-      url = this.d.objectUrl.create(await res.blob());
-      const audio = this.d.createAudio(url);
-      audio.onended = finish;
+      const blob = await Promise.race([res.blob(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('blob timeout')), BLOB_TIMEOUT_MS))]);
+      if (done) return;
+      url = this.d.objectUrl.create(blob);
+      audio = this.d.createAudio(url);
+      audio.onended = () => finish(true);
       audio.onerror = fallback;
-      await audio.play().catch(fallback);
+      try {
+        await audio.play();
+      } catch {
+        // Refused (screen lock, no tap yet): ask for a tap. Nothing was heard.
+        this.d.onBlocked?.();
+        return finish(false);
+      }
+      if (done) return;
+      const ms = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : UNKNOWN_DURATION_MS;
+      watchdog = setTimeout(() => finish(false), ms + END_SLACK_MS);
     } catch {
       fallback();
     }

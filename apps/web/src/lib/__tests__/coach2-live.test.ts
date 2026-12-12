@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, fallbackPath, initialView, leashTokenOf, liveRoute, reduceView, screenFor } from '../coach2-live';
-import type { AgentStreamEvent } from '../agent-client';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
+import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
   ({ event: 'state', data: { phase: 'IDLE', step, counting, version, cprMs } }) as AgentStreamEvent;
@@ -81,5 +81,122 @@ describe('practice incident', () => {
   });
   it('leashTokenOf takes the last path segment', () => {
     expect(leashTokenOf('https://a.b/r/tok123')).toBe('tok123');
+  });
+});
+
+describe('state versions across stream connections', () => {
+  it('a LOWER version is accepted as the first event of a new stream connection (server restart)', () => {
+    let v = reduceView(initialView, st('push', true, 50), 0);
+    v = reduceView(v, { event: 'stream_open' }, 1);
+    v = reduceView(v, st('hands', false, 2), 2);
+    expect(screenFor(v)).toBe('hands');
+    // ...but only the first one: after it, older states are ignored again
+    v = reduceView(v, st('push', true, 1), 3);
+    expect(screenFor(v)).toBe('hands');
+  });
+});
+
+describe('ended', () => {
+  it('before compressions started: fall back to today\'s coach', () => {
+    expect(endedAction({ ...initialView, step: 'shout' })).toBe('fallback');
+    expect(endedAction({ ...initialView, step: 'hands' })).toBe('fallback');
+  });
+  it('while compressions run or after they have: stay, with the local count and the buttons', () => {
+    expect(endedAction({ ...initialView, step: 'push', counting: true })).toBe('stay');
+    expect(endedAction({ ...initialView, step: 'push' })).toBe('stay');
+    expect(endedAction({ ...initialView, step: 'recovery' })).toBe('stay');
+  });
+  it('at the handover nothing changes', () => {
+    expect(endedAction({ ...initialView, step: 'handover' })).toBe('stay');
+  });
+  it('with the session gone, the stop buttons stop the local count (a button always can)', () => {
+    const running = { ...initialView, step: 'push' as const, counting: true, ended: true };
+    expect(degradedButton(running, 'breathing')).toMatchObject({ counting: false, step: 'recovery' });
+    expect(degradedButton(running, 'crew')).toMatchObject({ counting: false, step: 'handover' });
+    expect(degradedButton(running, 'ready')).toBe(running);
+    const stopped = { ...running, counting: false, step: 'recovery' as const };
+    expect(degradedButton(stopped, 'not_breathing')).toMatchObject({ counting: true, step: 'push' });
+    expect(degradedButton({ ...stopped, step: 'handover' }, 'resume')).toMatchObject({ counting: true, step: 'push' });
+  });
+});
+
+function fakeConn(): AgentConnection & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
+  return {
+    calls,
+    played: (...a) => calls.push(['played', ...a]),
+    clipEnded: (...a) => calls.push(['clipEnded', ...a]),
+    button: (...a) => calls.push(['button', ...a]),
+    muteVoice: () => undefined,
+    close: () => calls.push(['close']),
+  };
+}
+
+describe('Outbox (calls made before the connection exists)', () => {
+  it('queues played and clipEnded, then sends them in order once connected', () => {
+    const o = new Outbox();
+    o.clipEnded('POSITION');
+    o.played(3);
+    const c = fakeConn();
+    o.attach(c);
+    expect(c.calls).toEqual([['clipEnded', 'POSITION'], ['played', 3]]);
+    o.button('breathing');
+    expect(c.calls.at(-1)).toEqual(['button', 'breathing']);
+  });
+});
+
+describe('runStart (the live coach start and its fallback)', () => {
+  const inc = { id: 'i', token: 't', leashToken: 'l' };
+  const stream = () => ({ getTracks: () => [track] }) as unknown as MediaStream;
+  const track = { stopped: false, stop() { this.stopped = true; } };
+  const base = () => ({
+    mic: Promise.resolve(stream()),
+    createIncident: vi.fn(async () => inc),
+    connect: vi.fn(async () => fakeConn()),
+    isDisposed: () => false,
+    onConnected: vi.fn(),
+    onFallback: vi.fn(),
+  });
+  it('connects and reports the connection', async () => {
+    const d = base();
+    await runStart(d);
+    expect(d.onConnected).toHaveBeenCalledTimes(1);
+    expect(d.onFallback).not.toHaveBeenCalled();
+  });
+  it('a rejected connection falls back and releases the mic', async () => {
+    track.stopped = false;
+    const d = { ...base(), connect: vi.fn(async () => { throw new Error('agent_unavailable'); }) };
+    await runStart(d);
+    expect(d.onFallback).toHaveBeenCalledTimes(1);
+    expect(track.stopped).toBe(true);
+  });
+  it('a failed incident create falls back too', async () => {
+    const d = { ...base(), createIncident: vi.fn(async () => { throw new Error('500'); }) };
+    await runStart(d);
+    expect(d.onFallback).toHaveBeenCalledTimes(1);
+  });
+  it('unmounted before connect resolves: the connection is closed, nothing else happens', async () => {
+    const conn = fakeConn();
+    let release!: (c: AgentConnection) => void;
+    const d = { ...base(), connect: () => new Promise<AgentConnection>((r) => { release = r; }), isDisposed: () => true };
+    const p = runStart(d);
+    await Promise.resolve();
+    await Promise.resolve();
+    release(conn);
+    await p;
+    expect(conn.calls).toEqual([['close']]);
+    expect(d.onConnected).not.toHaveBeenCalled();
+    expect(d.onFallback).not.toHaveBeenCalled();
+  });
+});
+
+describe('withTimeout', () => {
+  it('resolves with the value, or with the fallback after the time', async () => {
+    vi.useFakeTimers();
+    expect(await withTimeout(Promise.resolve(1), 4000, 0)).toBe(1);
+    const p = withTimeout(new Promise<number>(() => undefined), 4000, 0);
+    await vi.advanceTimersByTimeAsync(4001);
+    expect(await p).toBe(0);
+    vi.useRealTimers();
   });
 });

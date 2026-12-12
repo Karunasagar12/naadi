@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectAgent, fetchSseStream, type AgentStreamEvent } from '../agent-client';
+import { connectAgent, fetchSseStream, type ClientEvent } from '../agent-client';
 
 const calls: string[] = [];
 const log = (s: string) => calls.push(s);
@@ -18,6 +18,8 @@ class FakePC {
   static neverIce = false;
   ontrack: ((e: { track: unknown; streams?: unknown[] }) => void) | null = null;
   iceGatheringState = 'new';
+  connectionState = 'new';
+  onconnectionstatechange: (() => void) | null = null;
   localDescription: { type: string; sdp: string } | null = null;
   remote: { type: string; sdp: string } | null = null;
   channels: FakeChannel[] = [];
@@ -77,8 +79,8 @@ function fakeAudio() {
 
 function setup(over: { status?: number } = {}) {
   const mic = fakeMic();
-  const events: AgentStreamEvent[] = [];
-  const streams: { url: string; headers: Record<string, string>; emit: (n: string, d: unknown) => void; closed: boolean }[] = [];
+  const events: ClientEvent[] = [];
+  const streams: { url: string; headers: Record<string, string>; emit: (n: string, d: unknown) => void; closed: boolean; hooks?: { onOpen?: () => void; onFatal?: (s: number) => void } }[] = [];
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     log('fetch:' + url);
     const status = over.status ?? 201;
@@ -89,7 +91,7 @@ function setup(over: { status?: number } = {}) {
     incidentId: 'inc1',
     token: 'tok1',
     lang: 'en' as const,
-    onEvent: (e: AgentStreamEvent) => events.push(e),
+    onEvent: (e: ClientEvent) => events.push(e),
     audioEl: audioEl as unknown as HTMLAudioElement,
     getUserMedia: vi.fn(async () => {
       log('getUserMedia');
@@ -97,9 +99,9 @@ function setup(over: { status?: number } = {}) {
     }),
     RTCPeerConnection: FakePC as unknown as typeof RTCPeerConnection,
     fetch: fetchMock as unknown as typeof fetch,
-    EventSource: (url: string, init: { headers: Record<string, string> }, on: (n: string, d: string) => void) => {
+    EventSource: (url: string, init: { headers: Record<string, string> }, on: (n: string, d: string) => void, hooks?: { onOpen?: () => void; onFatal?: (s: number) => void }) => {
       log('stream:' + url);
-      const s = { url, headers: init.headers, closed: false, emit: (n: string, d: unknown) => on(n, JSON.stringify(d)) };
+      const s = { url, headers: init.headers, hooks, closed: false, emit: (n: string, d: unknown) => on(n, JSON.stringify(d)) };
       streams.push(s);
       return { close: () => { s.closed = true; log('stream.close'); } };
     },
@@ -266,7 +268,7 @@ describe('fetchSseStream (header auth, reconnects)', () => {
       n++;
       return { ok: true, body: sseBody([`event: state\ndata: {"n":${n}}\n\n`]) } as unknown as Response;
     });
-    const s = fetchSseStream('/x', { headers: { 'x-incident-token': 't' } }, (e, d) => seen.push([e, d]), f as unknown as typeof fetch);
+    const s = fetchSseStream('/x', { headers: { 'x-incident-token': 't' } }, (e, d) => seen.push([e, d]), undefined, f as unknown as typeof fetch);
     await vi.advanceTimersByTimeAsync(5);
     expect(seen).toEqual([['state', '{"n":1}']]);
     await vi.advanceTimersByTimeAsync(1100);
@@ -275,5 +277,109 @@ describe('fetchSseStream (header auth, reconnects)', () => {
     s.close();
     await vi.advanceTimersByTimeAsync(5000);
     expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops retrying on 401, 403 and 404 and reports the status', async () => {
+    for (const status of [401, 403, 404]) {
+      const f = vi.fn(async () => ({ ok: false, status }) as unknown as Response);
+      const onFatal = vi.fn();
+      fetchSseStream('/x', { headers: {} }, () => undefined, { onFatal }, f as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(f).toHaveBeenCalledTimes(1);
+      expect(onFatal).toHaveBeenCalledWith(status);
+    }
+  });
+  it('keeps retrying on a 500, and calls onOpen for each good connection', async () => {
+    let n = 0;
+    const f = vi.fn(async () => {
+      n++;
+      if (n === 1) return { ok: false, status: 500 } as unknown as Response;
+      return { ok: true, body: sseBody([]) } as unknown as Response;
+    });
+    const onOpen = vi.fn();
+    const s = fetchSseStream('/x', { headers: {} }, () => undefined, { onOpen }, f as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    s.close();
+  });
+});
+
+describe('connectAgent: resilience', () => {
+  async function live(over: Parameters<typeof setup>[0] = {}) {
+    const x = setup(over);
+    const p = connectAgent(x.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    return { ...x, conn };
+  }
+  it('the first state of every new stream connection is flagged so a restarted server is accepted', async () => {
+    const { events, streams } = await live();
+    streams[0]!.hooks!.onOpen!();
+    expect(events.at(-1)).toEqual({ event: 'stream_open' });
+  });
+  it('a stream that is refused (401/403/404) is reported as ended', async () => {
+    const { events, streams } = await live();
+    streams[0]!.hooks!.onFatal!(404);
+    expect(events.at(-1)).toEqual({ event: 'ended', data: { reason: 'stream_404' } });
+  });
+  it('connection failed or disconnected for more than 5 s is treated as agent down; recovery clears it', async () => {
+    const { events } = await live();
+    const pc = FakePC.last;
+    pc.connectionState = 'disconnected';
+    pc.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(events.filter((e) => e.event === 'listening')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(events.at(-1)).toEqual({ event: 'listening', data: { status: 'agent_down' } });
+    pc.connectionState = 'connected';
+    pc.onconnectionstatechange?.();
+    expect(events.at(-1)).toEqual({ event: 'listening', data: { status: 'on' } });
+  });
+  it('a quick blip under 5 s says nothing', async () => {
+    const { events } = await live();
+    const pc = FakePC.last;
+    pc.connectionState = 'disconnected';
+    pc.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(3_000);
+    pc.connectionState = 'connected';
+    pc.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(events.filter((e) => e.event === 'listening')).toEqual([]);
+  });
+  it('a failed button POST is retried once after 500 ms', async () => {
+    const { conn, fetchMock } = await live();
+    fetchMock.mockClear();
+    fetchMock.mockImplementationOnce(async () => {
+      throw new Error('offline');
+    });
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it('a 5xx button POST is retried once, a 4xx is not, a success is not', async () => {
+    const { conn, fetchMock } = await live();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 502 } as Response);
+    conn.button('crew');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+    conn.button('crew');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('uses a shared muter when given one, so clips and server mutes have one owner', async () => {
+    const x = setup();
+    const muter = { muteFor: vi.fn(), setClip: vi.fn(), dispose: vi.fn() };
+    const p = connectAgent({ ...x.deps, muter });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.streams[0]!.emit('mute', { ms: 2500 });
+    expect(muter.muteFor).toHaveBeenCalledWith(2500);
+    conn.close();
+    expect(muter.dispose).toHaveBeenCalled();
   });
 });

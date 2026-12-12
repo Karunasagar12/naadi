@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, navigate } from '../../lib/router';
 import { savedLang } from '../../lib/prefs';
 import { serverConfig } from '../../lib/api';
-import { fallbackPath, langParam, liveRoute, type Route } from '../../lib/coach2-live';
+import { fallbackPath, langParam, liveRoute, withTimeout, type Route } from '../../lib/coach2-live';
 import Coach2Live from './Coach2Live';
 import Coach2Preview from './Coach2Preview';
 
@@ -21,7 +21,8 @@ export default function Coach2() {
   useEffect(() => {
     if (preview) return setRoute('preview');
     let alive = true;
-    void serverConfig().then((cfg) => {
+    // A slow or dead server must not leave a blank screen: after 4 s, today's coach.
+    void withTimeout(serverConfig(), 4000, {} as { agent?: boolean }).then((cfg) => {
       if (!alive) return;
       const r = liveRoute(cfg, lang, false);
       if (r === 'fallback') navigate(fallbackPath(lang), true);
