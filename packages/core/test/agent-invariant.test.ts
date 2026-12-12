@@ -290,11 +290,14 @@ describe('agent gate invariant (randomised)', () => {
               expect(res.state.episode).toBe(a.episode + 1);
               expect(res.state.confirmation).toBeNull();
             }
-            if (a.coach.beatOn && !res.state.coach.beatOn) {
-              const ph = a.coach.phase;
-              expect(ph === 'CONFIRM_BREATHING' ? intent === 'BREATHING' : ph === 'CONFIRM_AMBULANCE' ? intent === 'AMBULANCE' : false, `fallback stop from ${ph} with ${intent}`).toBe(true);
-              count('fallback_stop');
-              userAction = true; // verified above: the machine itself confirmed
+            // The rule: the keyword fallback never stops compressions, whatever the phase and intent.
+            expect(a.coach.beatOn && !res.state.coach.beatOn, `fallback stop from ${a.coach.phase} with ${intent}`).toBe(false);
+            if ((a.coach.phase === 'CONFIRM_BREATHING' && intent === 'BREATHING') || (a.coach.phase === 'CONFIRM_AMBULANCE' && intent === 'AMBULANCE')) {
+              if (fnow >= a.lastNow) {
+                expect(res.state.ledger.at(-1)!.reason).toBe('fallback_cannot_stop');
+                expect(res.state.coach).toEqual(a.coach);
+                count('fallback_refused_stop');
+              }
             }
             a = res.state;
           } else if (mode < 0.3 && !isVoice) {
@@ -337,10 +340,9 @@ describe('agent gate invariant (randomised)', () => {
             }
             // An event the machine ignored must not make in-flight tool calls stale.
             if (JSON.stringify(a.coach) === JSON.stringify(prev.coach)) expect(a.version).toBe(prev.version);
-            // A timer tick is not new information from the caller: it moves the version only when it crosses a CONFIRM phase.
+            // A timer tick that leaves the phase alone is not new information from the caller; one that changes the phase bumps.
             if (right === 'timer' && !isVoice) {
-              const crossed = prev.coach.phase !== a.coach.phase && (prev.coach.phase.startsWith('CONFIRM_') || a.coach.phase.startsWith('CONFIRM_'));
-              expect(a.version).toBe(crossed ? prev.version + 1 : prev.version);
+              expect(a.version).toBe(prev.coach.phase !== a.coach.phase ? prev.version + 1 : prev.version);
             }
           }
         }
@@ -437,7 +439,7 @@ describe('agent gate invariant (randomised)', () => {
     // The test must actually reach every path, or it proves nothing about it.
     expect(tally.get('accepted') ?? 0).toBeGreaterThanOrEqual(MIN_ACCEPTED_STOPS);
     expect(buttonStops).toBeGreaterThan(0);
-    expect(tally.get('fallback_stop') ?? 0).toBeGreaterThan(0);
+    expect(tally.get('fallback_refused_stop') ?? 0).toBeGreaterThan(0);
     const reasons: RefusalReason[] = [
       'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch', 'question_not_finished',
       'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes', 'low_confidence',

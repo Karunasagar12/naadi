@@ -86,7 +86,9 @@ export type RefusalReason =
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
   | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_is_hedged' | 'reply_does_not_say_it'
-  | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed';
+  | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed'
+  /** The keyword fallback tried to confirm a stop: it never may (only `stop_cpr` with full evidence, or a button). */
+  | 'fallback_cannot_stop';
 
 export interface ToolOutcome {
   accepted: boolean;
@@ -413,10 +415,10 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
     state: {
       ...s,
       coach: r.state,
-      // An event the machine ignored must not make an in-flight tool call stale. Neither must a timer tick (encourage,
-      // switch of step): it is not new information from the caller. A timer that enters or leaves a CONFIRM phase still
-      // bumps, because it also ends the open confirmation.
-      version: changed && !(origin === 'timer' && !crossed) ? s.version + 1 : s.version,
+      // An event the machine ignored must not make an in-flight tool call stale. Neither must a timer tick that leaves the
+      // phase unchanged (encourage, a step switch inside CPR): it is not new information from the caller. A timer that
+      // CHANGES the phase bumps (a call generated for the earlier situation is stale), and so does one that crosses a CONFIRM phase.
+      version: changed && !(origin === 'timer' && before === after) ? s.version + 1 : s.version,
       lastNow: advance(s.lastNow, stamp),
       episode: entersConfirm(before, after) ? s.episode + 1 : s.episode,
       stopRefusalsThisCpr: enteredCpr(before, after) ? 0 : s.stopRefusalsThisCpr,
@@ -451,7 +453,29 @@ export function applyFallbackIntent(s: AgentState, intent: Intent, now: number):
     };
     return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] };
   }
+  // The one choke point: the keyword fallback never stops compressions. In a CONFIRM phase the intent that would confirm
+  // the stop (breathing yes / the crew is here) is refused and ledgered; the machine is not asked. Stops come only from
+  // `stop_cpr` with full evidence, or a real button.
+  const ph = s.coach.phase;
+  if ((ph === 'CONFIRM_BREATHING' && intent === 'BREATHING') || (ph === 'CONFIRM_AMBULANCE' && intent === 'AMBULANCE')) {
+    const entry: LedgerEntry = { at: now, version: s.version, tool: 'fallback_intent', accepted: false, reason: 'fallback_cannot_stop', phaseBefore: ph, phaseAfter: ph };
+    return { state: { ...s, lastNow: advance(s.lastNow, now), ledger: [...s.ledger, entry] }, effects: [] };
+  }
   return runMachineEvent(s, { type: 'INTENT', intent, source: 'voice', now }, now, 'fallback_intent');
+}
+
+/**
+ * A confirming question the machine raised itself (a button, the network's ambulance report, an earlier keyword fallback)
+ * is recorded as the gate's confirmation, with no effects and no version bump, so the reply can be evaluated through
+ * `stop_cpr`. A no-op outside a CONFIRM phase or when a confirmation is already open. Call it when the question is sent.
+ */
+export function adoptConfirmation(s: AgentState, now: number): AgentState {
+  if (!isState(s) || !isConfirm(s.coach.phase) || s.confirmation !== null) return s;
+  const kind: StopKind = s.coach.phase === 'CONFIRM_BREATHING' ? 'breathing' : 'crew';
+  const confirmation: Confirmation = {
+    id: s.nextConfirmationId, kind, askedAt: Number.isFinite(now) ? now : s.lastNow, playedAt: null, episode: s.episode, refusals: 0, refusedAtSeq: null,
+  };
+  return { ...s, confirmation, nextConfirmationId: s.nextConfirmationId + 1 };
 }
 
 const intentEv = (intent: Intent, now: number): CoachEvent => ({ type: 'INTENT', intent, source: 'voice', now });
