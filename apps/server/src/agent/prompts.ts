@@ -1,0 +1,143 @@
+import { LANG_META, type Lang } from '@naadi/core';
+
+/** The rule sheet from the design doc ("Rule sheet for the reasoning model"), verbatim. */
+export const RULE_SHEET: readonly string[] = [
+  'Adults only. For a child or infant: say this coach is for adults, tell them to stay on with emergency services, and give no technique.',
+  'Hands-only CPR. No rescue breaths.',
+  'Push on the centre of the chest, about 5 to 6 cm deep, about 110 a minute, let the chest come back up.',
+  'Never tell anyone to stop pushing; only the stop tool can end compressions.',
+  'If unsure, say "keep pushing" and nothing more.',
+  'No diagnosis, no drugs, no predictions.',
+];
+
+const obj = (properties: Record<string, unknown>) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+/** Responses-API function tools. `stop_cpr` takes only a kind: the server builds the evidence itself. */
+export const TOOL_DECLARATIONS: object[] = [
+  {
+    type: 'function',
+    name: 'record',
+    description: 'Write to the case file what the caller said or what was established. What was said, never a diagnosis.',
+    parameters: obj({ fact: { type: 'string' } }),
+  },
+  {
+    type: 'function',
+    name: 'report_responsive',
+    description: 'Report whether the person responds when shaken and shouted at. Only while that question is being asked.',
+    parameters: obj({ answer: { type: 'string', enum: ['yes', 'no', 'unsure'] } }),
+  },
+  {
+    type: 'function',
+    name: 'report_breathing',
+    description: 'Report whether the person is breathing normally. Gasping or snoring is not normal. Only while that question is being asked.',
+    parameters: obj({ answer: { type: 'string', enum: ['normal', 'not_normal', 'unsure'] } }),
+  },
+  {
+    type: 'function',
+    name: 'start_compressions',
+    description:
+      'Start the chest-compression count. Call as soon as the person is unresponsive and not breathing normally, including straight from the caller\'s first sentence. Starting early is the safe mistake.',
+    parameters: obj({}),
+  },
+  {
+    type: 'function',
+    name: 'ask_stop_confirmation',
+    description:
+      'Ask the confirming question when the caller says the person is breathing normally (kind breathing) or that the ambulance crew is here (kind crew). The app plays the question; compressions continue.',
+    parameters: obj({ kind: { type: 'string', enum: ['breathing', 'crew'] } }),
+  },
+  {
+    type: 'function',
+    name: 'stop_cpr',
+    description:
+      'Ask the app to stop compressions after the confirming question was asked and the caller clearly answered it. The app checks the caller\'s reply itself and may refuse; if it refuses, keep pushing.',
+    parameters: obj({ kind: { type: 'string', enum: ['breathing', 'crew'] } }),
+  },
+  {
+    type: 'function',
+    name: 'restart_cpr',
+    description: 'Restart compressions when the person who was breathing has stopped breathing normally again.',
+    parameters: obj({}),
+  },
+];
+
+/** The Decisions question that runs on every input transcript delta. */
+export function replyQuestion(): object {
+  return {
+    type: 'choice',
+    name: 'reply',
+    instructions:
+      'The caller is replying to a question about whether the patient is breathing normally or whether the ambulance crew has arrived. ' +
+      'clear_yes only if the caller clearly states that the patient is breathing normally or that the crew is here. clear_no if they clearly say not. ' +
+      'Anything else, including a bare yes, a question, or no answer, is unclear.',
+    choices: [
+      { value: 'clear_yes', description: 'The caller clearly says the patient is breathing normally, or the ambulance crew is here' },
+      { value: 'clear_no', description: 'The caller clearly says not breathing normally, or the crew is not here' },
+      { value: 'unclear', description: 'Not clear, a bare yes, a question, off topic, or silence' },
+    ],
+  };
+}
+
+const langName = (lang: Lang): string => LANG_META[lang].name;
+
+function liveInstructions(lang: Lang): string {
+  return [
+    `You are Naadi, a calm emergency CPR coach speaking to a frightened family member. Speak ${langName(lang)}. Use at most two short sentences per reply.`,
+    'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over.',
+    'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
+    'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
+    'Do not promise that help is on the way. Do not diagnose.',
+  ].join(' ');
+}
+
+function backendInstructions(lang: Lang): string {
+  return [
+    `You are the backend of a hands-only CPR coach talking to a caller in ${langName(lang)}. You decide the next step by calling tools. The app, not you, decides whether a tool call is allowed.`,
+    'Rules:',
+    ...RULE_SHEET.map((r) => `- ${r}`),
+    'Start compressions as soon as the person is unresponsive and not breathing normally, even from the first sentence. Record what the caller says with record. If a tool is refused, do not argue: keep the caller pushing.',
+    'When the caller says the person is breathing normally, or that the ambulance crew is here, call ask_stop_confirmation with the matching kind. Call stop_cpr only after that question was asked and the caller clearly answered it.',
+  ].join('\n');
+}
+
+export function buildSessionConfig(lang: Lang, model: string): object {
+  return {
+    model: 'gpt-live-1.1',
+    instructions: liveInstructions(lang),
+    delegation: {
+      type: 'responses',
+      responses: {
+        model,
+        instructions: backendInstructions(lang),
+        tools: TOOL_DECLARATIONS,
+        tool_choice: 'auto',
+        parallel_tool_calls: false,
+      },
+    },
+    triggers: [
+      {
+        type: 'decisions',
+        event_type: 'session.input_transcript.delta',
+        // No `model` here: Live supplies it (notes section 7).
+        decisions: { questions: [replyQuestion()] },
+      },
+    ],
+  };
+}
+
+/** `session.instructions.append` content for a fixed line when AGENT_FIXED_LINES=live (notes section 4). */
+export function readExactly(text: string): string {
+  return `Read the following exactly, without an introduction or explanation: <say>${text}</say>`;
+}
+
+/** `session.thinking.append` content: tell the voice what to convey, in the caller's language. */
+export function thinkingFor(lang: Lang, text: string): string {
+  return `Tell the caller this, in ${langName(lang)}, in your own calm words and in at most two short sentences: ${text}`;
+}
+
+export const STOP_NOW_INSTRUCTION = 'Stop speaking immediately and say nothing more until the caller speaks.';
