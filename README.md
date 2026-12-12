@@ -58,7 +58,15 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
 | `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
 | `RETENTION_HOURS` | How long sessions are kept | 24 hours |
+| `RATE_SESSIONS_PER_MIN` | New sessions one address may start per minute | 10 |
+| `RATE_STT_PER_MIN` | Live-listening sockets one address may open per minute (each is a paid speech stream) | 30 |
+| `RATE_EVENTS_PER_MIN` | Session event uploads, demo script steps and console staff actions per minute per address | 240 |
+| `RATE_VOICE_PER_MIN` | Cached voice-line fetches per minute per address | 240 |
+| `RATE_TTS_PER_MIN` | Server text-to-speech requests per minute per address | 10 |
+| `RATE_REPORT_PER_MIN` | Report data requests per minute per address | 120 |
 | `PORT` | Host port for `docker compose` | 8080 |
+
+The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable.
 
 API keys stay on the server. The browser streams microphone audio to Naadi's own server, which forwards it to ElevenLabs; no key is ever sent to the phone.
 
