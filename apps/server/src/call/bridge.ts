@@ -12,7 +12,8 @@ import type { VobizClient } from './vobiz.js';
  * never touches the machine: it relays audio, tells the session what was heard, and hangs up.
  */
 
-export type LiveFormat = 'pcmu' | 'pcm24';
+export type { LiveFormat } from '../agent/prompts.js';
+import type { LiveFormat } from '../agent/prompts.js';
 
 /** Loudness above which a frame of the Live voice counts as speech (0 to 1). */
 export const LOUD = 0.02;
@@ -276,10 +277,10 @@ export class CallBridge implements AgentTransport {
    * The handover's last words: the Live voice reads `text`, and the call is hung up once it was heard to the end,
    * or after `maxMs` at the latest. The session no longer holds this socket's floor, so nothing it says counts.
    */
-  async closeWithLine(text: string, maxMs: number): Promise<void> {
+  async closeWithLine(text: string, maxMs: number, reason = 'handover'): Promise<void> {
     if (this.finished) return;
     const sock = this.sock;
-    if (!sock) return this.end('handover');
+    if (!sock) return this.end(reason);
     sock.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
     await new Promise<void>((resolve) => {
       let done = false;
@@ -292,7 +293,7 @@ export class CallBridge implements AgentTransport {
       const cap = this.d.timers.set(go, maxMs);
       this.sayFixed('HANDOVER', 'en', text).then(go, go);
     });
-    this.end('handover');
+    this.end(reason);
   }
 
   /** Ends the call from our side: Live closed, Vobiz hung up, the stream closed. Idempotent. */

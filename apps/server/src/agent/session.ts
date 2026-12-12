@@ -31,7 +31,7 @@ import type { LiveSideband, OpenAIClient } from './openai.js';
 import { STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, thinkingFor } from './prompts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
-import type { AgentTransport, Floor } from './transport.js';
+import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -77,7 +77,7 @@ export type Step = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recover
 export type ListeningStatus = 'on' | 'off' | 'agent_down';
 export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
 /** Reasons the session itself adds to the gate's `RefusalReason`s. */
-export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback' | 'not_floor_holder';
+export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback' | 'not_floor_holder' | 'link_limit' | 'send_failed';
 type AnyRefusal = RefusalReason | SessionRefusal;
 export type LedgerView = Omit<LedgerEntry, 'reason'> & { reason?: RefusalReason | SessionRefusal; summary: string };
 
@@ -278,6 +278,9 @@ export class AgentSession {
   private callStartPending = false;
   private skipLine: LineId | null = null;
   private pendingWeb: { id: string | null } | null = null;
+  private operator: OperatorHooks | null = null;
+  private linkH: unknown = null;
+  private linkHinted = false;
   private readonly staleNoted = new Set<number>();
 
   private readonly records: HandoverEvent[] = [];
@@ -475,6 +478,7 @@ export class AgentSession {
     this.respTimers.clear();
     this.liveConfirm = null;
     this.outBuf = '';
+    this.clearLinkTimer();
     this.releaseWaiters(false);
     this.notifyTransport(reason);
     this.endOpenAI();
@@ -493,6 +497,7 @@ export class AgentSession {
     this.respTimers.clear();
     this.timerH.clear();
     this.waiting.clear();
+    this.clearLinkTimer();
     this.clipQueue = [];
     this.clipPlaying = null;
     this.liveConfirm = null;
@@ -519,9 +524,10 @@ export class AgentSession {
    * A call opened a Live socket for this incident. The socket itself is the Live attachment: its events are the
    * session's events, and it is closed through itself. The machine starts at the caller's first words.
    */
-  startCall(sb: LiveSideband, transport: AgentTransport, opts: { sessionId: string; maxMs?: number }): void {
+  startCall(sb: LiveSideband, transport: AgentTransport, opts: { sessionId: string; maxMs?: number; operator?: OperatorHooks }): void {
     if (this.started) throw new Error('session already started');
     this.started = true;
+    this.operator = opts.operator ?? null;
     this.callStartPending = true;
     this.persist({ kind: 'lang', lang: this.lang }, this.d.now());
     this.attachCall(sb, transport, opts);
@@ -632,6 +638,11 @@ export class AgentSession {
     });
   }
 
+  private clearLinkTimer(): void {
+    if (this.linkH != null) this.d.timers.clear(this.linkH);
+    this.linkH = null;
+  }
+
   private releasePending(): void {
     const p = this.pendingWeb;
     this.pendingWeb = null;
@@ -713,6 +724,8 @@ export class AgentSession {
     this.agent = { ...this.agent, confirmation: null, version: this.agent.version + 1 };
     const gen = ++this.gen;
     this.transport = null;
+    this.operator = null;
+    this.clearLinkTimer();
     this.callSocket = false;
     this.floorOf = 'web';
     this.sb = sb;
@@ -1093,6 +1106,11 @@ export class AgentSession {
     } catch {
       args = {};
     }
+    // The operator's own tools are not the gate's: they send a text or end the call, and never touch the machine.
+    if (name === 'send_link' || name === 'end_call') {
+      await this.operatorTool(callId, name, args);
+      return;
+    }
     // Only the declared fields are passed on, so nothing else the model wrote reaches the gate.
     let call: unknown;
     switch (name) {
@@ -1134,6 +1152,61 @@ export class AgentSession {
     this.replyToModel(callId, out);
     // The model has now been told an accepted outcome, so this delegation's next call is computed against this state.
     if (r.outcome.accepted) d.version = this.agent.version;
+  }
+
+  /** `send_link` and `end_call`: only a call has them. */
+  private async operatorTool(callId: string, name: 'send_link' | 'end_call', args: Record<string, unknown>): Promise<void> {
+    const op = this.operator;
+    const tr = this.transport;
+    if (!op || !tr || this.floorOf !== 'call') {
+      this.refuseHere(callId, name, 'origin_not_allowed', `${TOOL_LABEL[name]} refused: only the phone call can do that`);
+      return;
+    }
+    const entry = (accepted: boolean, summary: string, reason?: AnyRefusal) =>
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: name, accepted, ...(reason ? { reason } : {}),
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
+      });
+    if (name === 'send_link') {
+      const r = await op.sendLink(this.lang);
+      if (this.closed) return;
+      if (r === 'limit') {
+        entry(false, 'text message refused: already sent and sent again', 'link_limit');
+        this.replyToModel(callId, { ok: false, reason: 'link_limit' });
+        return;
+      }
+      if (r === 'failed') {
+        entry(false, 'text message failed: keep coaching by voice', 'send_failed');
+        this.replyToModel(callId, { ok: false, reason: 'send_failed', keep_coaching_by_voice: true });
+        return;
+      }
+      entry(true, 'text message with the link sent');
+      if (!this.linkHinted) {
+        this.linkHinted = true;
+        this.linkH = this.setT(() => {
+          this.linkH = null;
+          if (!this.closed && this.floorOf === 'call' && this.live) this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: op.reminder() });
+        }, op.linkTimeoutMs);
+      }
+      this.replyToModel(callId, { ok: true });
+      return;
+    }
+    const reason = args.reason;
+    if (reason !== 'not_emergency' && reason !== 'other_emergency') {
+      this.refuseHere(callId, name, 'bad_arguments', 'end call refused: the call was malformed');
+      return;
+    }
+    // Once compressions have started the call is the coach: it is never ended by the model.
+    if (this.agent.coach.cprStartedAt != null) {
+      this.refuseHere(callId, name, 'wrong_phase', 'end call refused: compressions have started');
+      return;
+    }
+    entry(true, reason === 'not_emergency' ? 'call ended: not an emergency' : 'call ended: another emergency, told to call 108');
+    // No response.create: the closing line is the last thing the caller hears.
+    this.sendLive({ type: 'response.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify({ ok: true }) } });
+    const text = op.closingLine(reason, this.lang);
+    if (tr.closeWithLine) void tr.closeWithLine(text, 12_000, 'operator_ended').catch(() => {});
+    else this.notifyTransport('operator_ended');
   }
 
   private replyToModel(callId: string, out: Record<string, unknown>): void {
