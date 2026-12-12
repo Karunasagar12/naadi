@@ -42,7 +42,9 @@ describe('countVolume', () => {
   });
 });
 
+const order: string[] = [];
 function clipDeps(over: { fetchOk?: boolean; duration?: number } = {}) {
+  order.length = 0;
   const audio = { onended: null as null | (() => void), onerror: null as null | (() => void), play: vi.fn(async () => undefined), pause: vi.fn(), duration: over.duration as number | undefined };
   const spoken: string[] = [];
   let speakEnd: ((ok: boolean) => void) | null = null;
@@ -53,8 +55,13 @@ function clipDeps(over: { fetchOk?: boolean; duration?: number } = {}) {
     speak: vi.fn((text: string, _lang: string, onEnd: (ok: boolean) => void) => {
       spoken.push(text);
       speakEnd = onEnd;
+      return () => {
+        order.push('cancel-speech');
+        speakEnd = null;
+        onEnd(false);
+      };
     }),
-    muteLive: vi.fn(),
+    muteLive: vi.fn((m: boolean) => void order.push(m ? 'mute' : 'unmute')),
     onClipEnded: vi.fn(),
     onPlayed: vi.fn(),
     onBlocked: vi.fn(),
@@ -157,6 +164,25 @@ describe('ClipPlayer', () => {
     expect(order).toEqual(['mute', 'pause', 'unmute']);
     expect(deps.onPlayed).not.toHaveBeenCalled();
   });
+  it('watchdog on a line being SPOKEN cancels the speech before unmuting Live; played is never reported', async () => {
+    const { deps } = clipDeps({ fetchOk: false });
+    await new ClipPlayer(deps).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 8 });
+    expect(order).toEqual(['mute']);
+    await vi.advanceTimersByTimeAsync(18_100);
+    expect(order).toEqual(['mute', 'cancel-speech', 'unmute']);
+    expect(deps.onClipEnded).toHaveBeenCalledTimes(1);
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+  });
+  it('a replacement clip cancels a line still being spoken, before anything else is heard or unmuted', async () => {
+    const { deps } = clipDeps({ fetchOk: false });
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 8 });
+    deps.fetch = vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) }) as unknown as Response);
+    await p.play({ line: 'KEEP_GOING', lang: 'en' });
+    expect(order.slice(0, 3)).toEqual(['mute', 'cancel-speech', 'unmute']);
+    expect(order.at(-1)).toBe('mute'); // the new clip's own mute comes last: Live is never audible over the old line
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+  });
   it('res.blob() that hangs falls back instead of blocking', async () => {
     const { deps, spoken } = clipDeps();
     deps.fetch = vi.fn(async () => ({ ok: true, blob: () => new Promise<Blob>(() => undefined) }) as unknown as Response);
@@ -238,6 +264,15 @@ describe('cancelling speech (the count code cancels the speech engine)', () => {
     u[0]!.onend?.(); // Safari fires end, not error, on cancel
     expect(onEnd.mock.calls).toEqual([[false]]);
     expect((globalThis as unknown as { speechSynthesis: { cancel: () => void } }).speechSynthesis.cancel).toHaveBeenCalled();
+  });
+  it('speakText returns a cancel that cancels the engine THEN reports not heard once, ignoring a later end', () => {
+    const u = stubSpeech();
+    const calls: string[] = [];
+    (globalThis as unknown as { speechSynthesis: { cancel: () => void } }).speechSynthesis.cancel = () => void calls.push('engine-cancel');
+    const cancel = speakText('line', 'en', (ok) => calls.push(`end:${ok}`)) as unknown as () => void;
+    cancel();
+    u[0]!.onend?.();
+    expect(calls).toEqual(['engine-cancel', 'end:false']);
   });
   it('a line that finishes by itself still reports heard, once', () => {
     const u = stubSpeech();

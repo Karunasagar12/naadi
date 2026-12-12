@@ -96,6 +96,32 @@ describe('state versions across stream connections', () => {
   });
 });
 
+describe('an undelivered press has a local effect for every action', () => {
+  const at = (step: LiveStep, counting = false) => ({ ...initialView, step, counting });
+  type LiveStep = Parameters<typeof actionsFor>[0];
+  it('ready starts the local count and shows the push screen', () => {
+    expect(degradedButton(at('hands'), 'ready')).toMatchObject({ step: 'push', counting: true });
+  });
+  it('not_breathing shows the hands screen (not counting)', () => {
+    expect(degradedButton(at('recovery'), 'not_breathing')).toMatchObject({ step: 'hands', counting: false });
+  });
+  it('resume shows the push screen with the count', () => {
+    expect(degradedButton(at('handover'), 'resume')).toMatchObject({ step: 'push', counting: true });
+  });
+  it('reset returns to Start', () => {
+    expect(degradedButton(at('push', true), 'reset')).toMatchObject({ step: 'start', counting: false });
+  });
+  it('breathing and crew still stop the count', () => {
+    expect(degradedButton(at('push', true), 'breathing')).toMatchObject({ step: 'recovery', counting: false });
+    expect(degradedButton(at('push', true), 'crew')).toMatchObject({ step: 'handover', counting: false });
+  });
+  it('when a later state event arrives from the server, the server wins', () => {
+    const local = degradedButton(at('hands'), 'ready');
+    const after = reduceView(local, st('hands', false, 1), 5);
+    expect(after).toMatchObject({ step: 'hands', counting: false });
+  });
+});
+
 describe('ended', () => {
   it('before compressions started: fall back to today\'s coach', () => {
     expect(endedAction({ ...initialView, step: 'shout' })).toBe('fallback');
@@ -113,10 +139,7 @@ describe('ended', () => {
     const running = { ...initialView, step: 'push' as const, counting: true, ended: true };
     expect(degradedButton(running, 'breathing')).toMatchObject({ counting: false, step: 'recovery' });
     expect(degradedButton(running, 'crew')).toMatchObject({ counting: false, step: 'handover' });
-    expect(degradedButton(running, 'ready')).toBe(running);
-    const stopped = { ...running, counting: false, step: 'recovery' as const };
-    expect(degradedButton(stopped, 'not_breathing')).toMatchObject({ counting: true, step: 'push' });
-    expect(degradedButton({ ...stopped, step: 'handover' }, 'resume')).toMatchObject({ counting: true, step: 'push' });
+    expect(degradedButton(running, 'ready')).toMatchObject({ counting: true, step: 'push' });
   });
 });
 

@@ -132,33 +132,63 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const headers = { 'content-type': 'application/json', 'x-incident-token': d.token };
   const send = () => (path: string, body: unknown) => d.fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true });
   let closed = false;
-  /**
-   * Fire and forget, but one retry after 500 ms for a dropped request or a 5xx (a 4xx will not get better).
-   * With `onFail` (buttons): if the retry fails too, report it once and keep trying every 2 s, up to 5 more times.
-   */
-  const post = (path: string, body: unknown, onFail?: () => void) => {
-    const once = () => send()(path, body).then((r) => r.ok || r.status < 500, () => false);
-    void once().then((ok) => {
-      if (ok) return;
+
+  type Sent = { kind: 'ok' } | { kind: 'retry'; afterMs: number } | { kind: 'final' };
+  const attempt = (path: string, body: unknown): Promise<Sent> =>
+    send()(path, body).then(
+      (r): Sent => {
+        if (r.ok) return { kind: 'ok' };
+        // 5xx, 408, 425 and 429 can get better; every other 4xx is a final refusal.
+        if (r.status >= 500 || r.status === 408 || r.status === 425 || r.status === 429) {
+          const ra = Number(r.headers?.get?.('retry-after'));
+          return { kind: 'retry', afterMs: Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 2000) : 500 };
+        }
+        return { kind: 'final' };
+      },
+      (): Sent => ({ kind: 'retry', afterMs: 500 }),
+    );
+
+  /** Fire and forget with one retry (a dropped request, 5xx, 408, 425 or 429). */
+  const post = (path: string, body: unknown) => {
+    void attempt(path, body).then((r) => {
+      if (r.kind !== 'retry') return;
       setTimeout(() => {
-        if (closed) return;
-        void once().then((ok2) => {
-          if (ok2 || !onFail) return;
-          onFail();
-          let left = 5;
-          const again = () => {
-            if (closed || left-- <= 0) return;
-            setTimeout(() => {
-              if (closed) return;
-              void once().then((good) => {
-                if (!good) again();
-              });
-            }, 2000);
-          };
-          again();
-        });
-      }, 500);
+        if (!closed) void attempt(path, body);
+      }, r.afterMs);
     });
+  };
+
+  /**
+   * A button press is kept until it is delivered. After the second failed try (or a final refusal) `onButtonFailed`
+   * is called once so the screen can act on its local count; the press keeps being retried every 2 s, up to 60
+   * attempts, until it is delivered, the session ends, or a newer press replaces it.
+   */
+  let pressSeq = 0;
+  const press = (action: AgentAction) => {
+    const mine = ++pressSeq;
+    let tries = 0;
+    let reported = false;
+    const fail = () => {
+      if (reported) return;
+      reported = true;
+      d.onButtonFailed?.(action);
+    };
+    const run = () => {
+      if (closed || mine !== pressSeq) return;
+      tries++;
+      void attempt('button', { action }).then((r) => {
+        if (r.kind === 'ok') return;
+        if (r.kind === 'final') return fail();
+        if (tries >= 60) return fail();
+        if (tries === 1) {
+          setTimeout(run, r.afterMs);
+          return;
+        }
+        fail();
+        setTimeout(run, 2000);
+      });
+    };
+    run();
   };
 
   let mic: MediaStream;
@@ -255,7 +285,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   return {
     played: (confirmationId) => post('played', { confirmationId }),
     clipEnded: (line) => post('clip-ended', { line }),
-    button: (action) => post('button', { action }, () => d.onButtonFailed?.(action)),
+    button: press,
     muteVoice,
     close: release,
   };

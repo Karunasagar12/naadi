@@ -369,7 +369,7 @@ describe('connectAgent: resilience', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 400 } as Response);
     conn.button('crew');
     await vi.advanceTimersByTimeAsync(600);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // a final failure is not retried
   });
   it('a button that fails twice reports it, then retries every 2 s up to 5 more times', async () => {
     const x = setup();
@@ -385,9 +385,112 @@ describe('connectAgent: resilience', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(onButtonFailed).toHaveBeenCalledWith('breathing');
     expect(x.fetchMock).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(x.fetchMock).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(x.fetchMock).toHaveBeenCalledTimes(60); // at most 60 attempts
     expect(onButtonFailed).toHaveBeenCalledTimes(1);
+  });
+  it('an undelivered press is still delivered when the network returns after a long outage', async () => {
+    const x = setup();
+    const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    let n = 0;
+    x.fetchMock.mockImplementation(async () => {
+      if (++n <= 20) throw new Error('offline'); // 40 s of outage
+      return { ok: true, status: 204 } as Response;
+    });
+    conn.button('ready');
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(x.fetchMock).toHaveBeenCalledTimes(21);
+  });
+  it('a newer press replaces an undelivered one (the old one stops retrying)', async () => {
+    const x = setup();
+    const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    x.fetchMock.mockImplementation(async (_u: string, init: RequestInit) => {
+      if (JSON.parse(init.body as string).action === 'breathing') throw new Error('offline');
+      return { ok: true, status: 204 } as Response;
+    });
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(3000);
+    const before = x.fetchMock.mock.calls.filter(([, i]) => JSON.parse((i as RequestInit).body as string).action === 'breathing').length;
+    conn.button('crew');
+    await vi.advanceTimersByTimeAsync(60_000);
+    const after = x.fetchMock.mock.calls.filter(([, i]) => JSON.parse((i as RequestInit).body as string).action === 'breathing').length;
+    expect(after).toBe(before);
+  });
+  it('close stops the retrying', async () => {
+    const x = setup();
+    const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    x.fetchMock.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(3000);
+    const n = x.fetchMock.mock.calls.length;
+    conn.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(x.fetchMock.mock.calls.length).toBe(n);
+  });
+  it('429 with Retry-After is retried after that time (up to 2 s) and counts as sent when it then works', async () => {
+    const x = setup();
+    const onButtonFailed = vi.fn();
+    const p = connectAgent({ ...x.deps, onButtonFailed });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    x.fetchMock.mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => '1' } } as unknown as Response);
+    x.fetchMock.mockResolvedValueOnce({ ok: true, status: 204 } as Response);
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(900);
+    expect(x.fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(x.fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(x.fetchMock).toHaveBeenCalledTimes(2);
+    expect(onButtonFailed).not.toHaveBeenCalled();
+  });
+  it('Retry-After is capped at 2 s', async () => {
+    const x = setup();
+    const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    x.fetchMock.mockClear();
+    x.fetchMock.mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => '120' } } as unknown as Response);
+    conn.button('crew');
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(x.fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it('408 and 425 are retried like 5xx; any other 4xx is final: onFail at once, no retry', async () => {
+    for (const status of [408, 425]) {
+      const x = setup();
+      const p = connectAgent({ ...x.deps, onButtonFailed: vi.fn() });
+      await vi.advanceTimersByTimeAsync(20);
+      const conn = await p;
+      x.fetchMock.mockClear();
+      x.fetchMock.mockResolvedValueOnce({ ok: false, status } as Response);
+      conn.button('breathing');
+      await vi.advanceTimersByTimeAsync(700);
+      expect(x.fetchMock).toHaveBeenCalledTimes(2);
+    }
+    const y = setup();
+    const onButtonFailed = vi.fn();
+    const p = connectAgent({ ...y.deps, onButtonFailed });
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    y.fetchMock.mockClear();
+    y.fetchMock.mockResolvedValue({ ok: false, status: 400 } as Response);
+    conn.button('breathing');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onButtonFailed).toHaveBeenCalledWith('breathing');
+    expect(y.fetchMock).toHaveBeenCalledTimes(1);
   });
   it('a background retry that succeeds stops the retrying', async () => {
     const x = setup();

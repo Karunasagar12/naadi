@@ -110,7 +110,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
-          onButtonFailed: (a) => setView((v) => (a === 'breathing' || a === 'crew' ? degradedButton(v, a) : v)),
+          onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
       onConnected: (conn, inc) => {

@@ -88,9 +88,10 @@ let cancelActiveSpeech: (() => void) | null = null;
 /**
  * Speak a line's text with the phone's voice. `onEnd(true)` only when the speech finished by itself; with no
  * speech engine, no voice for the language, an error or a cancel it is `onEnd(false)`, so nothing that was not
- * heard is ever reported as heard.
+ * heard is ever reported as heard. Returns a function that cuts the line off: it ignores the line's own end
+ * event from then on (Safari fires `end`, not `error`, on cancel), cancels the engine, and only then reports.
  */
-export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void) {
+export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void): (() => void) | void {
   const voice = speechVoiceFor(lang);
   if (typeof speechSynthesis === 'undefined' || !voice) return onEnd(false);
   const u = new SpeechSynthesisUtterance(text);
@@ -103,18 +104,24 @@ export function speakText(text: string, lang: Lang, onEnd: (ok: boolean) => void
     if (cancelActiveSpeech === cancel) cancelActiveSpeech = null;
     onEnd(ok);
   };
-  // Marked cancelled BEFORE the engine is cancelled: Safari fires `end`, not `error`, on cancel.
-  const cancel = () => end(false);
+  const cancel = () => {
+    if (over) return;
+    over = true; // marked cut off first, so a later end event is ignored
+    if (cancelActiveSpeech === cancel) cancelActiveSpeech = null;
+    speechSynthesis.cancel();
+    onEnd(false);
+  };
   cancelActiveSpeech = cancel;
   u.onend = () => end(true);
   u.onerror = () => end(false);
   speechSynthesis.speak(u);
+  return cancel;
 }
 
 /** Cancel everything the speech engine is saying. A fallback line being spoken is reported as not heard. */
 export function cancelAllSpeech() {
-  cancelActiveSpeech?.();
-  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  if (cancelActiveSpeech) cancelActiveSpeech();
+  else if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }
 
 export interface PlayEvent {
@@ -137,7 +144,8 @@ export interface ClipDeps {
   fetch: (url: string) => Promise<Response>;
   createAudio: (url: string) => ClipAudio;
   objectUrl: { create: (b: Blob) => string; revoke: (u: string) => void };
-  speak: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => void;
+  /** May return a function that cuts the spoken line off (cancelling the engine). */
+  speak: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => (() => void) | void;
   muteLive: (muted: boolean) => void;
   onClipEnded: (line: LineId) => void;
   onPlayed: (confirmationId: number) => void;
@@ -175,6 +183,7 @@ export class ClipPlayer {
     let url: string | null = null;
     let audio: ClipAudio | null = null;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let cancelSpeech: (() => void) | void;
     const finish = (heard: boolean) => {
       if (done) return;
       done = true;
@@ -189,6 +198,8 @@ export class ClipPlayer {
       if (heard && ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
     };
     const abort = () => {
+      // A line being spoken is cut off BEFORE Live is unmuted, so the two are never audible together.
+      cancelSpeech?.();
       try {
         audio?.pause();
       } catch {
@@ -202,7 +213,7 @@ export class ClipPlayer {
       fellBack = true;
       clearTimeout(watchdog);
       const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
-      this.d.speak(text, ev.lang, (ok) => finish(ok));
+      cancelSpeech = this.d.speak(text, ev.lang, (ok) => finish(ok));
       watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
     };
     try {

@@ -70,12 +70,25 @@ export function endedAction(v: LiveView): 'fallback' | 'stay' {
   return v.step === 'push' || v.step === 'recovery' || v.step === 'handover' || v.counting ? 'stay' : 'fallback';
 }
 
-/** With the session gone, a stop button still works: it stops the local count (a button always can). */
+/**
+ * What a button press does on this phone when the press could not be delivered (or the session is gone). The
+ * stop buttons stop the local count; the others do the obvious local thing. A later `state` event from the
+ * server replaces all of it: the server's state wins.
+ */
 export function degradedButton(v: LiveView, action: AgentAction): LiveView {
-  if (action === 'breathing') return { ...v, counting: false, step: 'recovery' };
-  if (action === 'crew') return { ...v, counting: false, step: 'handover' };
-  if (action === 'not_breathing' || action === 'resume') return { ...v, counting: true, step: 'push' };
-  return v;
+  switch (action) {
+    case 'breathing':
+      return { ...v, counting: false, step: 'recovery' };
+    case 'crew':
+      return { ...v, counting: false, step: 'handover' };
+    case 'ready':
+    case 'resume':
+      return { ...v, counting: true, step: 'push' };
+    case 'not_breathing':
+      return { ...v, counting: false, step: 'hands' };
+    case 'reset':
+      return { ...v, counting: false, step: 'start' };
+  }
 }
 
 export const screenFor = (v: LiveView): Screen => v.step;
