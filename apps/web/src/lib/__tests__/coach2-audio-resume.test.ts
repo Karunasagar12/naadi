@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AudioResume } from '../audio-resume';
+import { AudioResume } from '../coach2-audio-resume';
 
 const ctxOf = (state: string, becomes = 'running') => {
   const c = { state, resume: vi.fn(async () => void (c.state = becomes)) };

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
 import { COUNT_WORDS, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
-import { AudioResume } from '../audio-resume';
+import { AudioResume } from '../coach2-audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
 const P = periodMs(110);
