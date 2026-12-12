@@ -1,0 +1,165 @@
+/*
+ * /coach2: warm, calm, readable from a metre. Everything is scoped under .c2 so no existing
+ * screen changes. Soft cream by day, warm dusk at night. No alarm red, nothing flashes or pulses.
+ */
+.c2 {
+  --c2-bg: #fbf3e7;
+  --c2-surface: #f3e6d2;
+  --c2-surface-2: #ead7bb;
+  --c2-ink: #2d2118;
+  --c2-ink-2: #6a5646;
+  --c2-accent: #e9a45c;
+  --c2-accent-ink: #2d1a08;
+  --c2-calm: #2f6b5b;
+  --c2-calm-ink: #f4fbf7;
+  --c2-crew: #3d4f86;
+  --c2-crew-ink: #f4f6ff;
+  --c2-line: rgba(45, 33, 24, 0.14);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: max(12px, var(--safe-t)) 16px max(14px, var(--safe-b));
+  gap: 10px;
+  background: var(--c2-bg);
+  color: var(--c2-ink);
+  font-family: var(--font);
+  overflow: hidden;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  .c2[data-theme='auto'] {
+    --c2-bg: #17110d;
+    --c2-surface: #251c16;
+    --c2-surface-2: #33271e;
+    --c2-ink: #f6ecdd;
+    --c2-ink-2: #c4b19c;
+    --c2-accent: #f0b574;
+    --c2-accent-ink: #26160a;
+    --c2-calm: #4d9a84;
+    --c2-calm-ink: #07201a;
+    --c2-crew: #8d9fe0;
+    --c2-crew-ink: #0f1633;
+    --c2-line: rgba(246, 236, 221, 0.16);
+    color-scheme: dark;
+  }
+}
+.c2[data-theme='dark'] {
+  --c2-bg: #17110d;
+  --c2-surface: #251c16;
+  --c2-surface-2: #33271e;
+  --c2-ink: #f6ecdd;
+  --c2-ink-2: #c4b19c;
+  --c2-accent: #f0b574;
+  --c2-accent-ink: #26160a;
+  --c2-calm: #4d9a84;
+  --c2-calm-ink: #07201a;
+  --c2-crew: #8d9fe0;
+  --c2-crew-ink: #0f1633;
+  --c2-line: rgba(246, 236, 221, 0.16);
+  color-scheme: dark;
+}
+
+:where(.c2) button { font: inherit; cursor: pointer; border: 0; -webkit-appearance: none; appearance: none; }
+.c2 :focus-visible { outline: 3px solid var(--c2-accent); outline-offset: 3px; }
+
+/* ---- top line: one calm status, small elapsed time ---- */
+.c2-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding-right: 84px; }
+.c2-status {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  background: transparent; color: var(--c2-ink-2); padding: 4px 2px;
+  font-size: 15px; font-weight: 600; line-height: 1.25; text-align: start;
+}
+.c2-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c2-calm); }
+.c2-status-cantHear .c2-dot { background: var(--c2-accent); }
+.c2-status-soundOff .c2-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--c2-ink-2); }
+.c2-elapsed {
+  position: absolute; right: 10px; bottom: 8px; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--c2-bg); color: var(--c2-ink-2); opacity: 0.9;
+}
+
+/* ---- main: one clip, one instruction ---- */
+.c2-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.c2-clip {
+  flex: 0 1 auto; width: 100%; aspect-ratio: 16 / 9; max-height: 30dvh; min-height: 0;
+  margin-inline: auto; border-radius: 26px; overflow: hidden; background: var(--c2-surface);
+  border: 1px solid var(--c2-line); position: relative;
+}
+.c2-clip video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.c2-clip-ph {
+  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; padding: 12px; text-align: center;
+  background: linear-gradient(160deg, var(--c2-surface), var(--c2-surface-2));
+}
+.c2-clip-name { font-size: 19px; font-weight: 700; color: var(--c2-ink); }
+.c2-clip-sub { font-size: 14px; font-weight: 500; color: var(--c2-ink-2); }
+
+.c2-instruction {
+  margin: 0; font-size: clamp(24px, 7.4vw, 34px); line-height: 1.22; font-weight: 700;
+  letter-spacing: -0.005em; text-wrap: balance; text-align: center; color: var(--c2-ink);
+}
+.c2-instruction-push { font-size: clamp(22px, 6.4vw, 30px); }
+
+/* ---- start ---- */
+.c2-start { justify-content: space-between; padding-top: 4px; gap: 18px; }
+.c2-start .c2-clip-compact { max-height: 26dvh; }
+.c2-start .c2-instruction { color: var(--c2-ink-2); font-weight: 600; font-size: clamp(22px, 6.4vw, 28px); }
+.c2-start-btn {
+  flex: 1 1 auto; min-height: 120px; width: 100%; max-height: 46dvh; border-radius: 34px;
+  background: var(--c2-accent); color: var(--c2-accent-ink);
+  font-size: clamp(38px, 12vw, 56px); font-weight: 800; letter-spacing: -0.01em;
+  box-shadow: 0 10px 0 -2px rgba(0, 0, 0, 0.12);
+}
+.c2-start-btn:active { transform: translateY(2px); }
+
+/* ---- count: 1 2 3 4 lights up in time. No sound, no pulse. ---- */
+.c2-count-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.c2-count { display: flex; justify-content: center; gap: clamp(8px, 3vw, 16px); }
+.c2-digit {
+  width: clamp(54px, 18vw, 84px); aspect-ratio: 1; border-radius: 24px; display: grid; place-items: center;
+  font-size: clamp(32px, 10.5vw, 52px); font-weight: 800; font-variant-numeric: tabular-nums;
+  background: var(--c2-surface); color: var(--c2-ink-2); border: 1px solid var(--c2-line);
+}
+.c2-digit.on { background: var(--c2-accent); color: var(--c2-accent-ink); border-color: transparent; }
+.c2-count[data-phase='rest'] .c2-digit { opacity: 0.45; }
+.c2-rest { margin: 0; min-height: 1.3em; font-size: 16px; font-weight: 600; color: var(--c2-ink-2); text-align: center; }
+
+/* ---- handover placeholder ---- */
+.c2-summary { display: flex; flex-direction: column; gap: 14px; }
+.c2-summary-card {
+  border: 2px dashed var(--c2-line); border-radius: 22px; padding: 22px 16px; text-align: center;
+  color: var(--c2-ink-2); font-size: 18px; font-weight: 600; background: var(--c2-surface);
+}
+
+/* ---- two large stop buttons, always at the bottom, never covered ---- */
+.c2-stops { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.c2-stop {
+  min-height: 64px; padding: 10px 18px; border-radius: 22px; width: 100%;
+  font-size: clamp(20px, 5.8vw, 26px); font-weight: 700; line-height: 1.15; text-wrap: balance;
+}
+.c2-stop-a { background: var(--c2-calm); color: var(--c2-calm-ink); }
+.c2-stop-b { background: var(--c2-crew); color: var(--c2-crew-ink); }
+
+.c2-toast {
+  position: absolute; left: 16px; right: 16px; bottom: calc(max(14px, var(--safe-b)) + 160px); z-index: 5;
+  background: var(--c2-ink); color: var(--c2-bg); border-radius: 18px; padding: 14px 16px;
+  font-size: 17px; font-weight: 600; text-align: center;
+}
+
+/* ---- preview driver: small, in a corner, not part of the design ---- */
+.c2-next {
+  position: absolute; top: max(10px, var(--safe-t)); right: 12px; z-index: 6; padding: 6px 12px; border-radius: 999px;
+  background: var(--c2-surface); color: var(--c2-ink-2); font-size: 14px; font-weight: 600; opacity: 0.8;
+  border: 1px solid var(--c2-line);
+}
+
+@media (max-height: 600px) {
+  .c2 { gap: 8px; padding-top: 8px; padding-bottom: 10px; }
+  .c2-main { gap: 8px; }
+  .c2-clip { max-height: 24dvh; border-radius: 20px; }
+  .c2-stop { min-height: 54px; padding: 6px 14px; font-size: 19px; border-radius: 18px; }
+  .c2-stops { gap: 8px; }
+  .c2-digit { width: 52px; border-radius: 16px; font-size: 30px; }
+  .c2-instruction { font-size: 22px; }
+  .c2-instruction-push { font-size: 20px; }
+}
