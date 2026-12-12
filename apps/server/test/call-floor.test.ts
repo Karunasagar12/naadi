@@ -224,8 +224,28 @@ describe('one floor holder', () => {
     expect(answer).toBe('ANSWER_1');
     expect(s.floor).toBe('call');
     expect(s.live).toBe(true);
-    // the browser is told to keep the Live voice silent until it holds the floor
-    expect(of('mute').at(-1)!.data.ms).toBeGreaterThanOrEqual(15_000);
+    // the browser is told to keep the Live voice silent until it holds the floor, again and again
+    expect(of('mute')).toHaveLength(1);
+    expect(of('mute')[0]!.data.ms).toBe(4000);
+    clock.advance(3100);
+    clock.advance(3100);
+    expect(of('mute').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('the silence stops once the floor passes, so the voice is audible within a few seconds, not 20', async () => {
+    await handoverReady();
+    await s.takeFloorForWeb();
+    const n = of('mute').length;
+    clock.advance(30_000);
+    expect(of('mute').length).toBe(n);
+  });
+
+  it('discarding the prepared session stops the silence too', async () => {
+    await handoverReady();
+    s.discardWeb();
+    const n = of('mute').length;
+    clock.advance(30_000);
+    expect(of('mute').length).toBe(n);
   });
 
   it('prepareWeb is refused when no call holds the floor', async () => {

@@ -58,8 +58,13 @@ export const CLIP_FALLBACK_MS = 15_000;
 export const SPOKEN_ESTIMATE_MS = 4000;
 /** A session is closed after this long, whatever is happening (AGENT_SESSION_MAX_MINUTES). */
 export const DEFAULT_MAX_MS = 30 * 60_000;
-/** While a web session waits to take the floor from a call, the browser keeps the Live voice silent this long. */
-export const PENDING_MUTE_MS = 20_000;
+/**
+ * While a web session waits to take the floor from a call, the browser's Live voice is kept silent: a mute of this
+ * length is repeated every PENDING_MUTE_EVERY_MS. (A browser keeps the longest mute, so a long one could not be
+ * lifted when the floor passes; this way the voice is audible at most PENDING_MUTE_MS after it does.)
+ */
+export const PENDING_MUTE_MS = 4000;
+export const PENDING_MUTE_EVERY_MS = 3000;
 /** A session with no caller words and no compressions running is closed after this long. */
 export const IDLE_MS = 3 * 60_000;
 export const MAX_LEDGER_ENTRIES = 2000;
@@ -278,6 +283,7 @@ export class AgentSession {
   private callStartPending = false;
   private skipLine: LineId | null = null;
   private pendingWeb: { id: string | null } | null = null;
+  private pendingMuteH: unknown = null;
   private operator: OperatorHooks | null = null;
   private linkH: unknown = null;
   private linkHinted = false;
@@ -655,7 +661,17 @@ export class AgentSession {
     this.linkH = null;
   }
 
+  private keepWebMuted(): void {
+    this.emit({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
+    this.pendingMuteH = this.setT(() => {
+      this.pendingMuteH = null;
+      if (this.pendingWeb && !this.closed) this.keepWebMuted();
+    }, PENDING_MUTE_EVERY_MS);
+  }
+
   private releasePending(): void {
+    if (this.pendingMuteH != null) this.d.timers.clear(this.pendingMuteH);
+    this.pendingMuteH = null;
     const p = this.pendingWeb;
     this.pendingWeb = null;
     if (p?.id) {
@@ -691,7 +707,7 @@ export class AgentSession {
       throw new Error('handover cancelled while preparing');
     }
     slot.id = created.id;
-    this.emit({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
+    this.keepWebMuted();
     return created.sdp;
   }
 
@@ -699,7 +715,6 @@ export class AgentSession {
   discardWeb(): void {
     if (!this.pendingWeb) return;
     this.releasePending();
-    this.emit({ event: 'mute', data: { ms: 1 } });
   }
 
   /**
@@ -719,6 +734,8 @@ export class AgentSession {
       throw err;
     }
     this.pendingWeb = null;
+    if (this.pendingMuteH != null) this.d.timers.clear(this.pendingMuteH);
+    this.pendingMuteH = null;
     const t = this.d.timers;
     for (const h of [this.flushH, this.outH, this.liveConfirm?.h, ...this.respTimers.values()]) if (h != null) t.clear(h);
     this.flushH = this.outH = null;
@@ -754,7 +771,6 @@ export class AgentSession {
     this.armIdle();
     this.listening = 'on';
     this.emit({ event: 'listening', data: { status: 'on' } });
-    this.emit({ event: 'mute', data: { ms: 1 } });
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool: 'floor', accepted: true,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,

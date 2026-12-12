@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -221,5 +221,55 @@ describe('withTimeout', () => {
     await vi.advanceTimersByTimeAsync(4001);
     expect(await p).toBe(0);
     vi.useRealTimers();
+  });
+});
+
+
+describe('the link from the phone line: /coach2?i=<id>&t=<token>&lang=<lang>', () => {
+  const q = (s: string) => new URLSearchParams(s);
+
+  it('reads an incident id and token from the link', () => {
+    expect(joinFromParams(q('i=abc123&t=tok_en-1&lang=hi'))).toEqual({ id: 'abc123', token: 'tok_en-1' });
+  });
+  it('a plain /coach2, or half a link, or odd characters, is not a join', () => {
+    expect(joinFromParams(q(''))).toBeNull();
+    expect(joinFromParams(q('lang=hi'))).toBeNull();
+    expect(joinFromParams(q('i=abc123'))).toBeNull();
+    expect(joinFromParams(q('t=abc123'))).toBeNull();
+    expect(joinFromParams(q('i=../../etc&t=x'))).toBeNull();
+    expect(joinFromParams(q('i=a b&t=ok'))).toBeNull();
+    expect(joinFromParams(q(`i=${'a'.repeat(200)}&t=ok`))).toBeNull();
+  });
+
+  const res = (status: number, body?: unknown) =>
+    ({ ok: status >= 200 && status < 300, status, json: async () => body, body: { cancel: async () => undefined } }) as unknown as Response;
+
+  it('joins the incident the link names: no new incident is created', async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => res(200));
+    const inc = await incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' });
+    expect(inc).toMatchObject({ id: 'abc123', token: 'tok1' });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(f.mock.calls[0]![0]).toBe('/api/agent/abc123/stream');
+    expect((f.mock.calls[0]![1] as RequestInit).headers).toEqual({ 'x-incident-token': 'tok1' });
+    expect(f.mock.calls.some((c) => String(c[0]).includes('/api/incidents'))).toBe(false);
+  });
+  it('an unknown or expired incident behaves as a fresh /coach2: a new practice incident', async () => {
+    for (const status of [404, 401, 429, 500]) {
+      const f = vi.fn(async (u: string) => (u.startsWith('/api/agent/') ? res(status) : res(201, { id: 'new1', token: 'tN', reportUrl: 'https://x/r/rep9' })));
+      const inc = await incidentForStart(f as unknown as typeof fetch, 'hi', { id: 'abc123', token: 'tok1' });
+      expect(inc).toEqual({ id: 'new1', token: 'tN', leashToken: 'rep9' });
+    }
+  });
+  it('a probe that cannot even reach the server also falls back to a fresh incident', async () => {
+    const f = vi.fn(async (u: string) => {
+      if (u.startsWith('/api/agent/')) throw new Error('offline');
+      return res(201, { id: 'new2', token: 'tN', reportUrl: 'https://x/r/rep8' });
+    });
+    expect((await incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' })).id).toBe('new2');
+  });
+  it('without a link it just creates a practice incident, as before', async () => {
+    const f = vi.fn(async () => res(201, { id: 'n3', token: 't', reportUrl: 'https://x/r/rep7' }));
+    expect((await incidentForStart(f as unknown as typeof fetch, 'en', null)).id).toBe('n3');
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });

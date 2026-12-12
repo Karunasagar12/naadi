@@ -191,6 +191,17 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     run();
   };
 
+  /**
+   * Tells the server the screen can speak and hear: the Live voice element is playing, or a clip has played. When a
+   * phone call holds the incident this is what hands the floor to the screen; otherwise the server ignores it.
+   */
+  let readySent = false;
+  const ready = () => {
+    if (readySent || closed) return;
+    readySent = true;
+    post('ready', {});
+  };
+
   let mic: MediaStream;
   try {
     mic = await d.getUserMedia({ audio: true });
@@ -217,7 +228,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   try {
     pc.ontrack = (e) => {
       d.audioEl.srcObject = e.streams?.[0] ?? new MediaStream([e.track]);
-      d.audioEl.play().catch(() => d.onAudioBlocked?.());
+      d.audioEl.play().then(ready, () => d.onAudioBlocked?.());
     };
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));
@@ -284,7 +295,10 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),
-    clipEnded: (line) => post('clip-ended', { line }),
+    clipEnded: (line) => {
+      post('clip-ended', { line });
+      ready();
+    },
     button: press,
     muteVoice,
     close: release,

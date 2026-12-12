@@ -143,6 +143,41 @@ export async function createPracticeIncident(fetchImpl: typeof fetch, lang: Lang
   return { id: h.id, token: h.token, leashToken: leashTokenOf(h.reportUrl) };
 }
 
+/** An incident a link from the phone line names: `/coach2?i=<id>&t=<token>&lang=<lang>`. */
+export interface JoinLink {
+  id: string;
+  token: string;
+}
+
+const LINK_PART = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The incident the link names, or null for a plain /coach2 (or anything that does not look like one of our links). */
+export function joinFromParams(p: URLSearchParams): JoinLink | null {
+  const id = p.get('i');
+  const token = p.get('t');
+  return id && token && LINK_PART.test(id) && LINK_PART.test(token) ? { id, token } : null;
+}
+
+/**
+ * The incident the Start button works on. With a link from the phone line it is that incident (no new one), if the
+ * server still knows it; an unknown or expired one behaves as a fresh /coach2.
+ */
+export async function incidentForStart(fetchImpl: typeof fetch, lang: Lang, join: JoinLink | null): Promise<PracticeIncident> {
+  if (join) {
+    const ctl = new AbortController();
+    try {
+      // The server's stream answers 404 for an incident or token it does not know. Only its status is read.
+      const res = await fetchImpl(`/api/agent/${encodeURIComponent(join.id)}/stream`, { headers: { 'x-incident-token': join.token }, signal: ctl.signal });
+      void res.body?.cancel?.().catch(() => undefined);
+      ctl.abort();
+      if (res.status === 200) return { id: join.id, token: join.token, leashToken: '' };
+    } catch {
+      /* unreachable: a fresh incident below, which will fail the same way and fall back to today's coach */
+    }
+  }
+  return createPracticeIncident(fetchImpl, lang);
+}
+
 export function langParam(v: string | null, saved: Lang | null): Lang {
   return isLang(v) ? v : (saved ?? 'en');
 }

@@ -116,6 +116,54 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('connectAgent: telling the server the screen is ready (the handover from a call)', () => {
+  const readyCalls = (fetchMock: ReturnType<typeof setup>['fetchMock']) => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/ready'));
+
+  it('posts ready once the Live voice element is playing', async () => {
+    const { deps, fetchMock, audioEl } = setup();
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    expect(readyCalls(fetchMock)).toHaveLength(0);
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(audioEl.play).toHaveBeenCalled();
+    const calls = readyCalls(fetchMock);
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0]![0])).toBe('/api/agent/inc1/ready');
+    expect((calls[0]![1] as RequestInit).method).toBe('POST');
+    expect(((calls[0]![1] as RequestInit).headers as Record<string, string>)['x-incident-token']).toBe('tok1');
+  });
+
+  it('or when the first clip has played; and only once', async () => {
+    const { deps, fetchMock } = setup();
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    conn.clipEnded('START');
+    conn.clipEnded('KEEP_GOING');
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(readyCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('a blocked Live voice (needs a tap) is not ready yet', async () => {
+    const { deps, fetchMock, audioEl } = setup();
+    audioEl.play = vi.fn(async () => {
+      throw new Error('blocked');
+    });
+    const blocked = vi.fn();
+    (deps as { onAudioBlocked?: () => void }).onAudioBlocked = blocked;
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(blocked).toHaveBeenCalled();
+    expect(readyCalls(fetchMock)).toHaveLength(0);
+  });
+});
+
 describe('connectAgent', () => {
   it('follows the spike order: mic, tracks, data channel, offer, ICE, POST, answer, then the stream', async () => {
     const { deps, fetchMock, streams } = setup();
@@ -220,6 +268,8 @@ describe('connectAgent', () => {
     expect(got).toEqual([
       ['/api/agent/inc1/played', { confirmationId: 7 }, 'tok1'],
       ['/api/agent/inc1/clip-ended', { line: 'KEEP_GOING' }, 'tok1'],
+      // the first clip that played also tells the server the screen is ready (the handover from a call)
+      ['/api/agent/inc1/ready', {}, 'tok1'],
       ['/api/agent/inc1/button', { action: 'breathing' }, 'tok1'],
     ]);
   });

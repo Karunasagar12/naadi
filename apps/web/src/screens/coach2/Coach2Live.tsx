@@ -8,7 +8,7 @@ import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
 import { AudioResume } from '../../lib/audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
-import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
+import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, Outbox, reduceView, runStart, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -24,7 +24,7 @@ function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<R
   return fetch(input, { ...init, signal: init.signal ?? ctl.signal }).finally(() => clearTimeout(t));
 }
 
-export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string }) {
+export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; theme: string; join?: JoinLink | null }) {
   const [view, setView] = useState<LiveView>(initialView);
   const [connecting, setConnecting] = useState(false);
   const [leashToken, setLeashToken] = useState<string | null>(null);
@@ -96,7 +96,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     void wake.start();
     void runStart({
       mic,
-      createIncident: () => createPracticeIncident(timedFetch, lang),
+      createIncident: () => incidentForStart(timedFetch, lang, join),
       connect: (inc) =>
         connectAgent({
           incidentId: inc.id,
@@ -116,7 +116,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
       onConnected: (conn, inc) => {
         connRef.current = conn;
         outbox.current.attach(conn);
-        setLeashToken(inc.leashToken);
+        setLeashToken(inc.leashToken || null);
         setConnecting(false);
       },
       onFallback: () => {
