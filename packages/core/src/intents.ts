@@ -766,15 +766,25 @@ function negationWordsIn(words: string[]): number[] {
   });
   return hits;
 }
+/** A clause that begins with one of these answers the one before it: "breathing irukku, aana ippo illa". */
+const CONTRAST = new Set(['aana', 'aanaal', 'kani', 'kaani', 'lekin', 'par', 'magar', 'parantu', 'but', 'however', 'though', 'ஆனா', 'ஆனால்', 'కానీ', 'लेकिन', 'पर', 'मगर']);
+/** "koi problem nahi": the negation is about a worry, not about breathing. */
+const WORRY_WORDS = new Set(['problem', 'dikkat', 'pareshani', 'takleef', 'fikr', 'chinta', 'worry', 'दिक्कत', 'परेशानी', 'तकलीफ', 'फिक्र', 'चिंता']);
 /**
- * A breath noun with a negation within three words in the same clause is "not breathing", however
- * many particles sit between ("saans ab nahi chal rahi", "moochu ippo illa", "ఊపిరి రావడం లేదు").
- * In RECOVERY and while asking, getting this wrong towards CPR is the safe side.
+ * Within the breathing clause a negation at any distance is "not breathing" ("saans abhi bhi bilkul
+ * nahi chal rahi", "breathing ho rahi hai nahi"), and so is a negation after "but" in the next
+ * clause ("breathing irukku, aana ippo illa"). A negation in a clause about something else
+ * (the ambulance, a call, a worry, "mujhe ... nahi") is ignored. In RECOVERY and while asking,
+ * a mistake here lands on CPR, the safe side.
  */
 function breathNegatedInClause(text: string): boolean {
-  return clausesOf(text).some((words) => {
+  const clauses = clausesOf(text);
+  const aboutSomethingElse = (words: string[]) => words.some((w) => CREW.some((c) => w === normalize(c) || (!LATIN.test(c) && w.includes(normalize(c)))) || NOT_AN_ARRIVAL.has(w) || WORRY_WORDS.has(w));
+  return clauses.some((words, k) => {
     const neg = negationWordsIn(words);
-    return neg.length > 0 && words.some((w, i) => isBreathNoun(w) && neg.some((j) => Math.abs(i - j) <= 3));
+    if (!neg.length) return false;
+    if (words.some(isBreathNoun)) return !aboutSomethingElse(words);
+    return k > 0 && CONTRAST.has(words[0]!) && clauses[k - 1]!.some(isBreathNoun) && !aboutSomethingElse(words);
   });
 }
 
@@ -785,10 +795,15 @@ function breathNegatedInClause(text: string): boolean {
  */
 const STOPPED_TAIL = new Set(['breathing', 'again', 'now', 'completely', 'altogether', 'suddenly', 'totally', 'just']);
 function personStopped(text: string): boolean {
-  return clausesOf(text).some((words) => {
-    const i = words.findIndex((w, k) => w === 'stopped' && ['he', 'she', 'they'].includes(words[k - 1] === 'has' || words[k - 1] === 'have' ? words[k - 2] ?? '' : words[k - 1] ?? ''));
-    return i >= 0 && words.slice(i + 1).every((w) => STOPPED_TAIL.has(w)) && !words.some((w) => CREW.some((c) => w === c));
-  });
+  const SUBJECTS = new Set(['he', 'she', 'they', "he's", "she's", "they've", "they're"]);
+  return clausesOf(text).some((words) =>
+    words.some((w, k) => {
+      if (w !== 'stopped') return false;
+      let j = k - 1;
+      while (j >= 0 && ['has', 'have', 'just', 'already'].includes(words[j]!)) j--;
+      return j >= 0 && SUBJECTS.has(words[j]!) && words.slice(k + 1).every((x) => STOPPED_TAIL.has(x)) && !words.some((x) => CREW.some((c) => x === c));
+    }),
+  );
 }
 
 /** Question markers that end a sentence without a "?": tag questions and "-aa" endings. */
@@ -808,10 +823,15 @@ function askedWithoutMark(text: string): boolean {
 }
 
 /** The clause(s) holding a word that `hit` recognises; every clause if none does. */
-function clausesWith(text: string, hit: (words: string[]) => boolean): string {
+function clausesWith(text: string, hit: (words: string[]) => boolean): { clause: string; near: string } {
   const all = clausesOf(text);
-  const picked = all.filter(hit);
-  return (picked.length ? picked : all).map((w) => w.join(' ')).join(' | ');
+  let idx = all.map((w, i) => (hit(w) ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) idx = all.map((_, i) => i);
+  // The clause next to it counts too ("kharate le raha hai, saans chal rahi hai"), unless it starts with its own subject ("mujhe tez dard hai").
+  const near = new Set(idx);
+  for (const i of idx) for (const j of [i - 1, i + 1]) if (all[j] && !CLAUSE_STARTERS.has(all[j]![0]!)) near.add(j);
+  const join = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b).map((i) => all[i]!.join(' ')).join(' | ');
+  return { clause: join(idx), near: join(near) };
 }
 
 /**
@@ -820,10 +840,11 @@ function clausesWith(text: string, hit: (words: string[]) => boolean): string {
  * Descriptions of abnormal breathing and guesses count anywhere in the sentence.
  */
 function breathingDoubtIn(text: string, norm: string, langs: LoanLang[], hit: (words: string[]) => boolean): 'NOT_BREATHING' | 'UNSURE' | null {
-  const clause = clausesWith(text, hit);
+  const { clause, near } = clausesWith(text, hit);
   const inClause = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(clause, n)));
   const anywhere = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(norm, n)));
-  if (inClause((l) => l.weak) || EN_NEGATION.test(clause) || EN_ABNORMAL.test(clause) || anywhere((l) => l.abnormal)) return 'NOT_BREATHING';
+  const nearby = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(near, n)));
+  if (inClause((l) => l.weak) || EN_NEGATION.test(clause) || EN_ABNORMAL.test(clause) || nearby((l) => l.abnormal)) return 'NOT_BREATHING';
   if (anywhere((l) => l.doubt) || EN_DOUBT.test(norm)) return 'UNSURE';
   return null;
 }
@@ -885,8 +906,8 @@ function yesIsAQuestion(text: string, phrase: string): boolean {
  * "డాక్టర్ కొడుకు వచ్చారు") means the crew word belongs to someone else.
  */
 const SUBJECT_FILLER = new Set([
-  ...ARRIVAL_GAP, 'the', 'sab', 'sabhi', 'log', 'logon', 'team', 'all', 'ke', 'bhaiya', 'sahab', 'saab', 'sir', 'madam',
-  'सब', 'लोग', 'के', 'भैया', 'साहब', 'वाళ्ళు', 'వాళ్ళు', 'వాళ్లు', 'వాళ్ళూ', 'ஆளுங்க', 'ஆட்கள்', 'ஆளுங்களும்',
+  ...ARRIVAL_GAP, 'the', 'sab', 'sabhi', 'log', 'logon', 'team', 'all', 'bhaiya', 'sahab', 'saab', 'sir', 'madam',
+  'सब', 'लोग', 'भैया', 'साहब', 'వాళ్ళు', 'వాళ్లు', 'వాళ్ళూ', 'ஆளுங்க', 'ஆட்கள்', 'ஆளுங்களும்',
 ]);
 function crewJustBefore(norm: string, phrase: string): boolean {
   const words = norm.split(' ');
@@ -896,7 +917,10 @@ function crewJustBefore(norm: string, phrase: string): boolean {
     if (!p.every((w, k) => words[i + k] === w)) continue;
     const before = words.slice(Math.max(0, i - 3), i);
     const at = before.findIndex(isCrew);
-    if (at >= 0 && before.slice(at + 1).every((w) => SUBJECT_FILLER.has(w))) return true;
+    if (at < 0) continue;
+    // "ke" is allowed only straight after an ambulance word ("ambulance ke log"); "doctor ke bhaiya" is someone's brother.
+    const ambulanceWord = /^(ambul|embul)|बुलेंस|बुलैंस|புலன்|ులెన్స/.test(before[at]!);
+    if (before.slice(at + 1).every((w, j) => SUBJECT_FILLER.has(w) || (j === 0 && ambulanceWord && (w === 'ke' || w === 'के')))) return true;
   }
   return false;
 }
@@ -942,6 +966,8 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
     if (!GUARDED.includes(intent)) return true;
     // A question is never a yes: "is he responding?", "kya woh jawab de rahe hain".
     if (intent === 'YES' && yesIsAQuestion(text, phrase)) return false;
+    // "the ambulance is here இல்லை": a negation in any language, even under another language label, cancels an arrival.
+    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && negationWordsIn(norm.split(' ')).length > 0) return false;
     if (asked && NOT_A_QUESTION.includes(intent)) return false;
     // Plain native or romanised breathing phrases get the same refusals as the loanword form:
     // conditionals, questions without "?", tag questions, other times, and a past or future marker after the phrase.

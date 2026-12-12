@@ -583,3 +583,95 @@ describe('R11. non-blocking items', () => {
     }
   });
 });
+
+/** Codex re-review of PR #19, round 3. */
+describe('R12. a negation anywhere in the breathing clause is NOT_BREATHING', () => {
+  const stopped: Array<[Lang, string]> = [
+    ['ta', 'breathing irukku aana ippo illa'],
+    ['ta', 'breathing irukku, aana ippo illa'],
+    ['te', 'breathing undi kani ippudu ledu'],
+    ['te', 'breathing undi, kani ippudu ledu'],
+    ['hi', 'breathing ho rahi hai nahi'],
+    ['hi', 'saans abhi bhi bilkul nahi chal rahi'],
+    ['hi', 'saans le rahe the lekin ab nahi'],
+    ['hi', 'saans chal rahi hai par ab nahi'],
+    ['en', 'breathing but now not'],
+  ];
+  it.each(stopped)('%s: "%s" is NOT_BREATHING and restarts CPR from RECOVERY', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('POSITION');
+    let s = cpr(lang);
+    for (let i = 0; i < 2; i++) s = say(s, text, lang, 60000 + i * 3000);
+    expect(s.phase).not.toBe('RECOVERY');
+  });
+  const other: Array<[Lang, string]> = [
+    ['hi', 'saans le rahe hain, ambulance nahi aayi'],
+    ['hi', 'saans le rahe hain ambulance nahi aayi'],
+    ['hi', 'saans le rahe hain, mujhe dard nahi hai'],
+    ['hi', 'saans le rahe hain koi problem nahi'],
+    ['ta', 'moochu vidraanga, enakku payam illa'],
+  ];
+  it.each(other)('%s: "%s" is about something else, so it stays RECOVERY', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('NOT_BREATHING');
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('RECOVERY');
+  });
+});
+
+describe('R13. abnormal-breathing words belong to the breathing clause', () => {
+  const fine: Array<[Lang, string]> = [
+    ['hi', 'saans le rahe hain, mujhe tez dard hai'],
+    ['hi', 'saans le rahe hain aur mujhe zor se rona aa raha hai'],
+    ['hi', 'saans le rahe hain, main tez daud ke aaya hu'],
+    ['hi', 'saans le rahe hain, mere haath mein tez dard hai'],
+  ];
+  it.each(fine)('%s: "%s" stays BREATHING and RECOVERY', (lang, text) => {
+    expect(heard(text, lang)).toBe('BREATHING');
+    expect(say(recovery(lang), text, lang, 70000).phase).toBe('RECOVERY');
+  });
+  it('abnormal words next to the breathing clause still count', () => {
+    for (const text of ['kharate le raha hai, saans chal rahi hai', 'ulti saans le rahe hain', 'saans le rahe hain tez tez']) {
+      expect(heard(text, 'hi'), text).toBe('NOT_BREATHING');
+    }
+  });
+});
+
+describe('R14. English-labelled sentences with a native-script negation never stop the beat', () => {
+  for (const text of ['breathing normally இல்லை', 'breathing normally లేదు', 'the ambulance is here இல்லை', 'the ambulance is here లేదు']) {
+    it(`en: "${text}"`, () => {
+      const i = heard(text, 'en');
+      expect(i).not.toBe('BREATHING');
+      expect(i).not.toBe('AMBULANCE');
+      expect(i).not.toBe('ARRIVED');
+    });
+  }
+});
+
+describe('R15. "ke" belongs to the ambulance only, never to a doctor', () => {
+  const refused: Array<[Lang, string]> = [
+    ['hi', 'doctor ke bhaiya aa gaye'],
+    ['hi', 'डॉक्टर के भैया आ गए'],
+    ['hi', 'doctor ke log aa gaye'],
+    ['hi', 'doctor ke sab aa gaye'],
+    ['hi', 'doctor ke sir aa gaye'],
+  ];
+  it.each(refused)('%s: "%s" stays in CONFIRM_AMBULANCE', (lang, text) => {
+    expect(heard(text, lang)).not.toBe('AMBULANCE');
+    let s = cpr(lang);
+    s = step(s, { type: 'INTENT', intent: 'AMBULANCE', source: 'voice', now: 60000 }).state;
+    for (let i = 0; i < 2; i++) s = say(s, text, lang, 62000 + i * 2000);
+    expect(s.phase).toBe('CONFIRM_AMBULANCE');
+    expect(s.beatOn).toBe(true);
+  });
+  it('"ambulance ke log aa gaye" and "doctor sahab aa gaye" still confirm', () => {
+    expect(heard('ambulance ke log aa gaye', 'hi')).toBe('AMBULANCE');
+    expect(heard('एम्बुलेंस के लोग आ गए', 'hi')).toBe('AMBULANCE');
+    expect(heard('doctor sahab aa gaye', 'hi')).toBe('AMBULANCE');
+  });
+  it('"he\'s stopped" and "he just stopped" restart CPR from RECOVERY', () => {
+    for (const text of ["he's stopped", 'he just stopped', "she's just stopped", 'they have just stopped']) {
+      expect(heard(text, 'en'), text).toBe('NOT_BREATHING');
+      expect(say(recovery('en'), text, 'en', 70000).phase, text).toBe('POSITION');
+    }
+    expect(say(recovery('en'), 'he just stopped crying', 'en', 70000).phase).toBe('RECOVERY');
+  });
+});
