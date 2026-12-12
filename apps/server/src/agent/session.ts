@@ -1,0 +1,703 @@
+import {
+  applyCoachEvent,
+  applyFallbackIntent,
+  applyTool,
+  buildHandover,
+  cprElapsedMs,
+  guardSpeech,
+  initialAgentState,
+  initialState,
+  line as lineText,
+  matchIntent,
+  noteCallerSpoke,
+  notePlayed,
+  type AgentState,
+  type CoachEvent,
+  type Effect,
+  type HandoverEvent,
+  type Lang,
+  type LedgerEntry,
+  type LineId,
+  type Phase,
+  type RefusalReason,
+  type StopKind,
+  type TimerId,
+  type ToolCall,
+} from '@naadi/core';
+import type { Store } from '../store.js';
+import type { LiveSideband, OpenAIClient } from './openai.js';
+import { STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, thinkingFor } from './prompts.js';
+import { ECHO_WINDOW_MS, Utterances, isEcho, type Utterance } from './utterances.js';
+
+/**
+ * One live coaching session for one incident. It turns Live events into calls on the agent gate
+ * (`packages/core/src/agent.ts`), runs the machine's timers on the server's clock, and pushes a small
+ * event stream to the browser. It never calls `step()`: only `applyTool`, `applyCoachEvent`,
+ * `applyFallbackIntent`, `noteCallerSpoke` and `notePlayed`.
+ *
+ * Time: every `now` and every utterance time given to the gate comes from the injected server clock.
+ * Evidence for `stop_cpr` is built here from the caller's transcript and the Decisions answer; nothing the
+ * model puts in its own arguments is forwarded.
+ */
+
+export const AGENT_TIMEOUT_MS = 2500;
+export const GUARD_MUTE_MS = 2500;
+/** Without a spoken-line-finished event, a live-mode question counts as played this long after its last word. */
+export const LIVE_PLAYED_GAP_MS = 2500;
+/** If the browser never reports a clip ended, carry on after this long so nothing waits forever. */
+export const CLIP_FALLBACK_MS = 15_000;
+/** A rough length for a line the voice speaks itself, for timers that start after speech. */
+export const SPOKEN_ESTIMATE_MS = 4000;
+/** How long a half-finished voice sentence may sit before it is checked anyway. */
+const SENTENCE_QUIET_MS = 900;
+
+export type Step = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
+export type ListeningStatus = 'on' | 'off' | 'agent_down';
+export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
+export type LedgerView = LedgerEntry & { summary: string };
+
+/** The contract with the browser (plan 2, "The contract between server and browser"). */
+export type AgentStreamEvent =
+  | { event: 'state'; data: { phase: Phase; step: Step; counting: boolean; version: number; cprMs: number } }
+  | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
+  | { event: 'mute'; data: { ms: number } }
+  | { event: 'listening'; data: { status: ListeningStatus } }
+  | { event: 'ledger'; data: LedgerView }
+  | { event: 'ended'; data: { reason: string } };
+
+export interface AgentTimers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+export interface AgentSessionDeps {
+  incidentId: string;
+  lang: 'en' | 'hi';
+  openai: OpenAIClient;
+  store: Store;
+  emit: (ev: AgentStreamEvent) => void;
+  now: () => number;
+  timers: AgentTimers;
+  fixedLines: 'clip' | 'live';
+  /** The reasoning model for Responses delegation. */
+  brainModel?: string;
+}
+
+export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
+
+/** Lines played as clips (or read exactly), not worded by the voice. */
+export const FIXED_LINES: readonly LineId[] = [
+  'POSITION', 'START', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'KEEP_GOING', 'RECOVERY', 'RESTART', 'HANDOVER', 'ALERT_PRACTICE',
+];
+
+const COUNT_WORDS = ['one', 'two', 'three', 'four', 'एक', 'दो', 'तीन', 'चार'];
+
+export function stepOfPhase(p: Phase): Step {
+  switch (p) {
+    case 'IDLE': case 'LISTEN': return 'start';
+    case 'ASK_RESPONSIVE': case 'CONSCIOUS': return 'shout';
+    case 'ASK_BREATHING': return 'breathing';
+    case 'POSITION': return 'hands';
+    case 'CPR': case 'CONFIRM_BREATHING': case 'CONFIRM_AMBULANCE': return 'push';
+    case 'RECOVERY': return 'recovery';
+    case 'HANDOVER': return 'handover';
+  }
+}
+
+const REASON_TEXT: Record<RefusalReason, string> = {
+  unknown_tool: 'not a tool the app knows',
+  bad_arguments: 'the call was malformed',
+  stale: 'the situation had moved on',
+  wrong_phase: 'not allowed at this point',
+  no_confirmation_asked: 'no confirming question had been asked',
+  confirmation_kind_mismatch: 'the question was about something else',
+  question_not_finished: 'the question had not finished playing',
+  confirmation_expired: 'the question was too long ago',
+  reply_not_from_caller: 'what was heard was the coach, not the caller',
+  reply_before_question: 'the reply came before the question ended',
+  verdict_not_clear_yes: 'reply unclear',
+  low_confidence: 'reply not certain enough',
+  reply_does_not_say_it: 'the reply did not say it in words',
+  confirmation_superseded: 'a newer question replaced it',
+  reply_superseded: 'the caller spoke again',
+  origin_not_allowed: 'not allowed from that source',
+};
+
+const TOOL_LABEL: Record<string, string> = {
+  stop_cpr: 'stop',
+  ask_stop_confirmation: 'stop question',
+  start_compressions: 'start compressions',
+  restart_cpr: 'restart compressions',
+  report_responsive: 'responsive report',
+  report_breathing: 'breathing report',
+  record: 'note',
+  fallback_intent: 'keyword fallback',
+  voice_guard: 'voice guard',
+};
+
+const ACCEPTED_TEXT: Record<string, string> = {
+  stop_cpr: 'stop accepted: the caller confirmed it',
+  ask_stop_confirmation: 'confirming question asked, compressions continue',
+  start_compressions: 'compressions started',
+  restart_cpr: 'compressions restarted',
+  record: 'noted what the caller said',
+  report_responsive: 'responsiveness noted',
+  report_breathing: 'breathing noted',
+  fallback_intent: 'keyword fallback acted on what was heard',
+};
+
+export function summaryOf(e: Pick<LedgerEntry, 'tool' | 'accepted' | 'reason'>): string {
+  const label = TOOL_LABEL[e.tool] ?? e.tool.replace(/^event:/, '').replace(/_/g, ' ');
+  if (e.accepted) return ACCEPTED_TEXT[e.tool] ?? `${label} accepted`;
+  return `${label} refused: ${e.reason ? REASON_TEXT[e.reason] : 'refused'}`;
+}
+
+const BUTTON_TEXT: Record<ButtonAction, string> = {
+  breathing: 'they are breathing',
+  crew: 'the ambulance crew is here',
+  not_breathing: 'they stopped breathing',
+  ready: 'my hands are ready',
+  resume: 'start CPR again',
+  reset: 'start over',
+};
+
+type Answer = { choice: string; confidence: number };
+
+export class AgentSession {
+  readonly ledgerLog: LedgerView[] = [];
+
+  private agent: AgentState;
+  private sb: LiveSideband | null = null;
+  private started = false;
+  private closed = false;
+  private expectedClose = false;
+  private sbUp = false;
+  private listening: ListeningStatus = 'on';
+
+  private readonly utter = new Utterances();
+  private flushH: unknown = null;
+  private lastUtt: { text: string; at: number; seq: number; fromCaller: boolean; eventId?: string } | null = null;
+  private readonly answers = new Map<string, Answer>();
+  private callVersion = 0;
+  private readonly handled = new Set<string>();
+  private readonly respTimers = new Set<unknown>();
+
+  private readonly coachRecent: Array<{ text: string; at: number }> = [];
+  private outBuf = '';
+  private outPhase: Phase = 'IDLE';
+  private outH: unknown = null;
+  private guardUntil = 0;
+  private liveConfirm: { id: number; h: unknown } | null = null;
+  private spokenUntil = 0;
+
+  private readonly records: HandoverEvent[] = [];
+  private readonly timerH = new Map<TimerId, unknown>();
+  private readonly waiting = new Map<TimerId, number>();
+  private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
+  private clipPlaying: { line: LineId; h: unknown } | null = null;
+
+  private lastKey = '';
+  private lastPhase: Phase = 'IDLE';
+  private cid = 0;
+
+  constructor(private readonly d: AgentSessionDeps) {
+    this.agent = initialAgentState(initialState(d.lang));
+  }
+
+  get agentState(): AgentState {
+    return this.agent;
+  }
+
+  get live(): boolean {
+    return this.started && !this.closed;
+  }
+
+  /** The clip the browser is playing now, for tests and the stream. */
+  get playingClip(): LineId | null {
+    return this.clipPlaying?.line ?? null;
+  }
+
+  /** What a stream that (re)connects needs first. */
+  snapshot(): AgentStreamEvent[] {
+    return [this.stateEvent(), { event: 'listening', data: { status: this.listening } }];
+  }
+
+  // ---------- lifecycle ----------
+
+  async start(sdp: string): Promise<string> {
+    if (this.started) throw new Error('session already started');
+    this.started = true;
+    let created: { id: string; sdp: string };
+    try {
+      created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.d.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
+    } catch (err) {
+      this.started = false;
+      throw err;
+    }
+    const sb = this.d.openai.attach(created.id);
+    this.sb = sb;
+    this.sbUp = true;
+    sb.onEvent((ev) => this.onLiveEvent(ev));
+    sb.onClose(() => this.onSidebandClose());
+    this.d.store.append(this.d.incidentId, { kind: 'lang', lang: this.d.lang }, this.d.now(), this.nextCid());
+    this.d.emit({ event: 'listening', data: { status: 'on' } });
+    this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
+    this.callVersion = this.agent.version;
+    return created.sdp;
+  }
+
+  close(reason = 'closed'): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.expectedClose = true;
+    const t = this.d.timers;
+    for (const h of [this.flushH, this.outH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers, ...this.timerH.values()]) {
+      if (h != null) t.clear(h);
+    }
+    this.respTimers.clear();
+    this.timerH.clear();
+    this.waiting.clear();
+    this.clipQueue = [];
+    this.clipPlaying = null;
+    this.liveConfirm = null;
+    try {
+      this.sb?.close();
+    } catch {
+      /* already gone */
+    }
+    if (this.started) this.d.emit({ event: 'ended', data: { reason } });
+  }
+
+  // ---------- from the browser ----------
+
+  onButton(action: ButtonAction): void {
+    if (this.closed || !this.started) return;
+    const now = this.d.now();
+    const ev: CoachEvent | null =
+      action === 'breathing' ? { type: 'INTENT', intent: 'BREATHING', source: 'button', now }
+      : action === 'crew' ? { type: 'INTENT', intent: 'AMBULANCE', source: 'button', now }
+      : action === 'not_breathing' ? { type: 'INTENT', intent: 'NOT_BREATHING', source: 'button', now }
+      : action === 'ready' ? { type: 'READY', now }
+      : action === 'resume' ? { type: 'RESUME', now }
+      : action === 'reset' ? { type: 'RESET' }
+      : null;
+    if (!ev) return;
+    const phaseBefore = this.agent.coach.phase;
+    this.applyEvent(ev, 'user');
+    this.pushLedger({
+      at: now, version: this.agent.version, tool: `button:${action}`, accepted: true,
+      phaseBefore, phaseAfter: this.agent.coach.phase,
+      summary: `button pressed: ${BUTTON_TEXT[action]}`,
+    });
+  }
+
+  /** The confirming question with this id finished playing in the browser. */
+  onPlayed(confirmationId: number): void {
+    if (this.closed || !this.started) return;
+    this.agent = notePlayed(this.agent, confirmationId, this.d.now());
+  }
+
+  onClipEnded(line: LineId): void {
+    if (this.closed || !this.started) return;
+    if (this.clipPlaying?.line !== line) return;
+    this.finishClip();
+  }
+
+  // ---------- Live events ----------
+
+  private onLiveEvent(ev: any): void {
+    if (this.closed) return;
+    try {
+      const type = ev && typeof ev === 'object' ? ev.type : null;
+      if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
+      else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
+      else if (type === 'decision.event') this.onDecision(ev);
+      else if (type === 'response.event') this.onResponseEvent(ev);
+    } catch {
+      /* a malformed event never takes the session down */
+    }
+  }
+
+  private onSidebandClose(): void {
+    if (this.expectedClose || this.closed) return;
+    this.sbUp = false;
+    this.setListening('agent_down');
+  }
+
+  private setListening(status: ListeningStatus): void {
+    if (this.listening === status) return;
+    this.listening = status;
+    this.d.emit({ event: 'listening', data: { status } });
+  }
+
+  private agentResponded(): void {
+    for (const h of this.respTimers) this.d.timers.clear(h);
+    this.respTimers.clear();
+    if (this.listening === 'agent_down' && this.sbUp) this.setListening('on');
+  }
+
+  // ----- caller speech
+
+  private onInputDelta(ev: any): void {
+    const finished = this.utter.push(ev.delta, this.d.now(), typeof ev.event_id === 'string' ? ev.event_id : undefined);
+    if (finished) this.onUtterance(finished);
+    if (this.flushH != null) this.d.timers.clear(this.flushH);
+    this.flushH = this.d.timers.set(() => {
+      this.flushH = null;
+      const u = this.utter.flush(this.d.now());
+      if (u) this.onUtterance(u);
+    }, 700);
+  }
+
+  private recentCoach(at: number): string[] {
+    const out = this.coachRecent.filter((c) => c.at >= at - ECHO_WINDOW_MS).map((c) => c.text);
+    if (this.outBuf) out.push(this.outBuf);
+    return out;
+  }
+
+  private onUtterance(u: Utterance): void {
+    if (!u.text) return;
+    const echo = isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
+    // Before anything else uses it: the version moves on and earlier replies are superseded.
+    this.agent = noteCallerSpoke(this.agent, u.at);
+    this.callVersion = this.agent.version;
+    this.lastUtt = { text: u.text, at: u.at, seq: this.agent.callerSeq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.d.store.append(this.d.incidentId, { kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now(), this.nextCid());
+    this.emitState();
+    const h = this.d.timers.set(() => {
+      this.respTimers.delete(h);
+      this.onNoResponse(u.text, echo);
+    }, AGENT_TIMEOUT_MS);
+    this.respTimers.add(h);
+  }
+
+  /** No tool call and no speech in time: the keyword coach handles this turn. The count is unaffected. */
+  private onNoResponse(text: string, echo: boolean): void {
+    if (this.closed) return;
+    this.setListening('agent_down');
+    if (echo) return;
+    const match = matchIntent(text, this.d.lang);
+    if (!match) return;
+    const before = this.agent.ledger.length;
+    const r = applyFallbackIntent(this.agent, match.intent, this.d.now());
+    this.agent = r.state;
+    this.flushLedger(before);
+    this.runEffects(r.effects);
+    this.afterChange();
+  }
+
+  private onDecision(ev: any): void {
+    const answers = ev?.event?.decision?.answers;
+    const id = typeof ev?.source_event_id === 'string' ? ev.source_event_id : null;
+    if (!id || !Array.isArray(answers)) return;
+    for (const a of answers) {
+      if (a && a.name === 'reply' && typeof a.choice === 'string' && typeof a.confidence === 'number') {
+        this.answers.set(id, { choice: a.choice, confidence: a.confidence });
+        if (this.answers.size > 200) this.answers.delete(this.answers.keys().next().value!);
+      }
+    }
+  }
+
+  // ----- the voice's own speech (guard)
+
+  private onOutputDelta(ev: any): void {
+    if (typeof ev.delta !== 'string') return;
+    this.agentResponded();
+    if (this.liveConfirm) this.armLivePlayed();
+    if (!this.outBuf) this.outPhase = this.agent.coach.phase;
+    this.outBuf += ev.delta;
+    const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
+    const rest = /[.!?।]\s*$/.test(this.outBuf) ? '' : (parts.pop() ?? '');
+    for (const sentence of parts) this.checkSentence(sentence, this.outPhase);
+    this.outBuf = rest;
+    if (this.outH != null) this.d.timers.clear(this.outH);
+    this.outH = null;
+    if (rest) {
+      this.outH = this.d.timers.set(() => {
+        this.outH = null;
+        const s = this.outBuf;
+        this.outBuf = '';
+        if (s.trim()) this.checkSentence(s, this.outPhase);
+      }, SENTENCE_QUIET_MS);
+    }
+  }
+
+  private checkSentence(sentence: string, phase: Phase): void {
+    const text = sentence.trim();
+    if (!text) return;
+    this.coachRecent.push({ text, at: this.d.now() });
+    if (this.coachRecent.length > 20) this.coachRecent.shift();
+    const v = guardSpeech(text, this.d.lang, phase);
+    if (v.ok) return;
+    const now = this.d.now();
+    if (now < this.guardUntil) return; // already corrected this stretch of speech
+    this.guardUntil = now + GUARD_MUTE_MS;
+    this.outBuf = '';
+    this.d.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
+    this.d.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.d.lang } });
+    this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: STOP_NOW_INSTRUCTION });
+    this.pushLedger({
+      at: now, version: this.agent.version, tool: 'voice_guard', accepted: false,
+      phaseBefore: phase, phaseAfter: this.agent.coach.phase,
+      summary: `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
+    });
+  }
+
+  private armLivePlayed(): void {
+    const lc = this.liveConfirm;
+    if (!lc) return;
+    if (lc.h != null) this.d.timers.clear(lc.h);
+    lc.h = this.d.timers.set(() => {
+      const c = this.liveConfirm;
+      this.liveConfirm = null;
+      if (c) this.agent = notePlayed(this.agent, c.id, this.d.now());
+    }, LIVE_PLAYED_GAP_MS);
+  }
+
+  // ----- backend tool calls
+
+  private onResponseEvent(ev: any): void {
+    const inner = ev?.event;
+    if (inner?.type !== 'response.output_item.done') return;
+    const item = inner.item;
+    if (!item || item.type !== 'function_call' || typeof item.call_id !== 'string' || typeof item.name !== 'string') return;
+    if (this.handled.has(item.call_id)) return;
+    this.handled.add(item.call_id);
+    this.agentResponded();
+    this.onToolCall(item.call_id, item.name, typeof item.arguments === 'string' ? item.arguments : '').catch(() => {});
+  }
+
+  private async onToolCall(callId: string, name: string, rawArgs: string): Promise<void> {
+    const version = this.callVersion;
+    let args: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(rawArgs || '{}');
+      if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>;
+    } catch {
+      args = {};
+    }
+    // Only the declared fields are passed on, so nothing else the model wrote reaches the gate.
+    let call: unknown;
+    switch (name) {
+      case 'record': call = { tool: name, fact: args.fact }; break;
+      case 'report_responsive': call = { tool: name, answer: args.answer }; break;
+      case 'report_breathing': call = { tool: name, answer: args.answer }; break;
+      case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
+      case 'start_compressions': case 'restart_cpr': call = { tool: name }; break;
+      case 'stop_cpr': call = await this.stopCall(args.kind); break;
+      default: call = { tool: name };
+    }
+    const before = this.agent.ledger.length;
+    const r = applyTool(this.agent, call as ToolCall, { now: this.d.now(), version });
+    this.agent = r.state;
+    this.flushLedger(before);
+    const asked = name === 'ask_stop_confirmation' && r.outcome.accepted ? this.agent.confirmation?.id : undefined;
+    this.runEffects(r.effects, asked);
+    this.afterChange();
+    const out: Record<string, unknown> = r.outcome.accepted ? { ok: true } : { ok: false, reason: r.outcome.reason };
+    if (r.outcome.pointToButtons) out.use_buttons = true;
+    this.sendLive({ type: 'response.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(out) } });
+    this.sendLive({ type: 'response.create' });
+    // The model has now been told the outcome, so its next call is computed against this state.
+    this.callVersion = this.agent.version;
+  }
+
+  /** `stop_cpr` with evidence the server built: the latest caller utterance and the Decisions answer. */
+  private async stopCall(kind: unknown): Promise<unknown> {
+    const u = this.lastUtt;
+    const now = this.d.now();
+    if (!u || (kind !== 'breathing' && kind !== 'crew')) {
+      return { tool: 'stop_cpr', kind, reply: { text: '', at: now, seq: 0, fromCaller: false, verdict: 'unclear', confidence: 0 } };
+    }
+    let verdict: 'clear_yes' | 'clear_no' | 'unclear' = 'unclear';
+    let confidence = 0;
+    const a = u.eventId ? this.answers.get(u.eventId) : undefined;
+    if (a) {
+      ({ verdict, confidence } = toVerdict(a));
+    } else {
+      try {
+        const asked = lineText(this.d.lang, (kind as StopKind) === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
+        const res = await this.d.openai.decide(
+          [{ role: 'assistant', content: asked }, { role: 'user', content: u.text }],
+          [replyQuestion()],
+        );
+        const got = res.find((x) => x.name === 'reply');
+        if (got) ({ verdict, confidence } = toVerdict(got));
+      } catch {
+        /* Decisions down: the stop is refused, compressions continue */
+      }
+    }
+    return { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } };
+  }
+
+  // ---------- running the gate's effects ----------
+
+  private applyEvent(ev: CoachEvent, origin: 'user' | 'timer' | 'network'): void {
+    const before = this.agent.ledger.length;
+    const r = applyCoachEvent(this.agent, ev, origin);
+    this.agent = r.state;
+    this.flushLedger(before);
+    this.runEffects(r.effects);
+    this.afterChange();
+  }
+
+  private runEffects(effects: Effect[], confirmationId?: number): void {
+    for (const e of effects) {
+      switch (e.type) {
+        case 'say':
+          this.say(e.line, e.lang, confirmationId);
+          break;
+        case 'ask':
+          this.say(e.line, e.lang);
+          this.startTimer('answer', e.timeoutMs, true);
+          break;
+        case 'timer':
+          this.startTimer(e.id, e.ms, e.afterSpeech === true);
+          break;
+        case 'clearTimer':
+          this.clearTimer(e.id);
+          break;
+        case 'record': {
+          const at = this.d.now();
+          this.records.push({ at, kind: e.kind, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+          this.d.store.append(this.d.incidentId, { kind: 'record', record: e.kind, ...(e.detail !== undefined ? { detail: e.detail } : {}) }, at, this.nextCid());
+          break;
+        }
+        case 'handover': {
+          const at = this.d.now();
+          const summary = buildHandover(this.agent.coach, at, this.records);
+          this.d.store.append(this.d.incidentId, { kind: 'handover', lines: summary.lines, ...(summary.family ? { family: summary.family } : {}) }, at, this.nextCid());
+          break;
+        }
+        default:
+          break; // beat: `counting` is read from the state; alert and langGrid belong to the old client
+      }
+    }
+  }
+
+  private say(id: LineId, lang: Lang, confirmationId?: number): void {
+    const text = lineText(lang, id);
+    this.coachRecent.push({ text, at: this.d.now() });
+    if (this.coachRecent.length > 20) this.coachRecent.shift();
+    if (!FIXED_LINES.includes(id)) {
+      this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
+      return;
+    }
+    if (this.d.fixedLines === 'clip') {
+      this.clipQueue.push({ line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) });
+      if (!this.clipPlaying) this.nextClip();
+      return;
+    }
+    this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+    this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
+    if (confirmationId !== undefined) {
+      if (this.liveConfirm?.h != null) this.d.timers.clear(this.liveConfirm.h);
+      this.liveConfirm = { id: confirmationId, h: null };
+    }
+  }
+
+  private nextClip(): void {
+    const c = this.clipQueue.shift();
+    if (!c) {
+      this.clipPlaying = null;
+      this.releaseWaiting();
+      return;
+    }
+    const h = this.d.timers.set(() => this.finishClip(), CLIP_FALLBACK_MS);
+    this.clipPlaying = { line: c.line, h };
+    this.d.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
+  }
+
+  private finishClip(): void {
+    if (this.clipPlaying) this.d.timers.clear(this.clipPlaying.h);
+    this.clipPlaying = null;
+    this.nextClip();
+  }
+
+  private startTimer(id: TimerId, ms: number, afterSpeech: boolean): void {
+    this.clearTimer(id);
+    if (afterSpeech && (this.clipPlaying || this.clipQueue.length)) {
+      this.waiting.set(id, ms);
+      return;
+    }
+    const extra = afterSpeech ? Math.max(0, this.spokenUntil - this.d.now()) : 0;
+    this.setTimer(id, ms + extra);
+  }
+
+  private setTimer(id: TimerId, ms: number): void {
+    this.timerH.set(id, this.d.timers.set(() => {
+      this.timerH.delete(id);
+      if (!this.closed) this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
+    }, ms));
+  }
+
+  private releaseWaiting(): void {
+    for (const [id, ms] of [...this.waiting]) {
+      this.waiting.delete(id);
+      this.setTimer(id, ms);
+    }
+  }
+
+  private clearTimer(id: TimerId): void {
+    const h = this.timerH.get(id);
+    if (h != null) this.d.timers.clear(h);
+    this.timerH.delete(id);
+    this.waiting.delete(id);
+  }
+
+  // ---------- state, ledger, store ----------
+
+  private stateEvent(): Extract<AgentStreamEvent, { event: 'state' }> {
+    const c = this.agent.coach;
+    return {
+      event: 'state',
+      data: { phase: c.phase, step: stepOfPhase(c.phase), counting: c.beatOn, version: this.agent.version, cprMs: cprElapsedMs(c, this.d.now()) },
+    };
+  }
+
+  private emitState(): void {
+    const ev = this.stateEvent();
+    const { cprMs: _ignored, ...rest } = ev.data;
+    const key = JSON.stringify(rest);
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    this.d.emit(ev);
+  }
+
+  private afterChange(): void {
+    const phase = this.agent.coach.phase;
+    if (phase !== this.lastPhase) {
+      this.lastPhase = phase;
+      this.d.store.append(this.d.incidentId, { kind: 'phase', phase }, this.d.now(), this.nextCid());
+    }
+    this.emitState();
+  }
+
+  private flushLedger(from: number): void {
+    for (const e of this.agent.ledger.slice(from)) this.pushLedger({ ...e, summary: summaryOf(e) });
+  }
+
+  private pushLedger(v: LedgerView): void {
+    this.ledgerLog.push(v);
+    this.d.emit({ event: 'ledger', data: v });
+  }
+
+  private sendLive(ev: object): void {
+    if (!this.sbUp || !this.sb) return;
+    try {
+      this.sb.send(ev);
+    } catch {
+      /* the sideband closing is handled by its own close event */
+    }
+  }
+
+  private nextCid(): string {
+    return `s:agent:${this.d.incidentId}:${++this.cid}`;
+  }
+}
+
+function toVerdict(a: Answer): { verdict: 'clear_yes' | 'clear_no' | 'unclear'; confidence: number } {
+  const verdict = a.choice === 'clear_yes' || a.choice === 'clear_no' ? a.choice : 'unclear';
+  return { verdict, confidence: Number.isFinite(a.confidence) ? Math.min(1, Math.max(0, a.confidence)) : 0 };
+}
