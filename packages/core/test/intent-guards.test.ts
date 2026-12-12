@@ -535,3 +535,51 @@ describe('R8. a negation far from the breath noun, in another part of the senten
     expect(heard('ब्रीदिंग नहीं हो रही', 'hi')).toBe('NOT_BREATHING');
   });
 });
+
+/** Re-review of PR #19 at c37a2e1. */
+describe('R9. "stopped" only means not breathing when it ends the clause or goes with breathing', () => {
+  const stays = ['he stopped crying', 'he stopped talking', 'he stopped moving', 'he has stopped responding', 'it stopped', 'she stopped shaking', 'they stopped coughing'];
+  it.each(stays)('"%s" leaves a breathing person in RECOVERY', (text) => {
+    expect(say(recovery('en'), text, 'en', 70000).phase, text).toBe('RECOVERY');
+  });
+  it('"he stopped" / "no, he stopped" / "she has stopped" / "he stopped breathing" restart CPR', () => {
+    for (const text of ['he stopped', 'no, he stopped', 'she has stopped', 'he stopped breathing', 'he stopped again', 'he has stopped completely']) {
+      expect(heard(text, 'en'), text).toBe('NOT_BREATHING');
+      expect(say(recovery('en'), text, 'en', 70000).phase, text).toBe('POSITION');
+    }
+  });
+});
+
+describe('R10. English-labelled mixed speech still restarts CPR from RECOVERY', () => {
+  for (const text of ['மூச்சு illa', 'साँस nahi hai', 'ఊపిరి ledu', 'moochu illa', 'saans nahi']) {
+    it(`en: "${text}"`, () => {
+      expect(heard(text, 'en')).toBe('NOT_BREATHING');
+      expect(say(recovery('en'), text, 'en', 70000).phase).toBe('POSITION');
+    });
+  }
+});
+
+describe('R11. non-blocking items', () => {
+  it('common Tamil/Telugu adverbs ending in the vowel sign are not questions', () => {
+    for (const [lang, text] of [['ta', 'மூச்சு விடுறாங்க, நல்லா'], ['ta', 'மூச்சு விடுறாங்க சரியா'], ['te', 'ఊపిరి తీసుకుంటున్నారు బాగా'], ['te', 'ఊపిరి తీసుకుంటున్నారు మెల్లగా'], ['ta', 'மூச்சு விடுறாங்க வேகமா']] as Array<[Lang, string]>) {
+      expect(heard(text, lang), text).not.toBe(null);
+    }
+    expect(heard('மூச்சு விடுறாங்க, நல்லா', 'ta')).toBe('BREATHING');
+    expect(heard('ఊపిరి తీసుకుంటున్నారు బాగా', 'te')).toBe('BREATHING');
+  });
+  const crew: Array<[Lang, string]> = [
+    ['hi', 'ambulance ke log aa gaye'],
+    ['hi', 'ambulance wale bhaiya aa gaye'],
+    ['hi', 'doctor sahab aa gaye'],
+    ['te', 'అంబులెన్స్ వాళ్ళు వచ్చేశారు'],
+    ['ta', 'ஆம்புலன்ஸ் ஆளுங்க வந்துட்டாங்க'],
+  ];
+  it.each(crew)('%s: "%s" confirms the arrival', (lang, text) => {
+    expect(heard(text, lang)).toBe('AMBULANCE');
+  });
+  it('a crew word with someone else\'s noun in between is still refused', () => {
+    for (const [lang, text] of [['te', 'డాక్టర్ కొడుకు వచ్చారు'], ['hi', 'doctor ke papa aa gaye'], ['hi', 'ambulance ke saath papa aa gaye']] as Array<[Lang, string]>) {
+      expect(heard(text, lang), text).not.toBe('AMBULANCE');
+    }
+  });
+});

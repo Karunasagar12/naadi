@@ -771,19 +771,30 @@ function negationWordsIn(words: string[]): number[] {
  * many particles sit between ("saans ab nahi chal rahi", "moochu ippo illa", "ఊపిరి రావడం లేదు").
  * In RECOVERY and while asking, getting this wrong towards CPR is the safe side.
  */
-function breathNegatedInClause(text: string, latinOnly: boolean): boolean {
-  return clausesOf(text).some((all) => {
-    // Speech labelled English is written in Latin letters; native script under "en" is not read.
-    const words = latinOnly ? all.filter((w) => LATIN.test(w)) : all;
+function breathNegatedInClause(text: string): boolean {
+  return clausesOf(text).some((words) => {
     const neg = negationWordsIn(words);
     return neg.length > 0 && words.some((w, i) => isBreathNoun(w) && neg.some((j) => Math.abs(i - j) <= 3));
+  });
+}
+
+/**
+ * "he stopped", "no, he stopped", "she has stopped", "he stopped breathing": the person stopped.
+ * "he stopped crying / talking / moving / responding" says nothing about breathing, so "stopped"
+ * counts only at the end of the clause or followed by "breathing" or a particle.
+ */
+const STOPPED_TAIL = new Set(['breathing', 'again', 'now', 'completely', 'altogether', 'suddenly', 'totally', 'just']);
+function personStopped(text: string): boolean {
+  return clausesOf(text).some((words) => {
+    const i = words.findIndex((w, k) => w === 'stopped' && ['he', 'she', 'they'].includes(words[k - 1] === 'has' || words[k - 1] === 'have' ? words[k - 2] ?? '' : words[k - 1] ?? ''));
+    return i >= 0 && words.slice(i + 1).every((w) => STOPPED_TAIL.has(w)) && !words.some((w) => CREW.some((c) => w === c));
   });
 }
 
 /** Question markers that end a sentence without a "?": tag questions and "-aa" endings. */
 const TAG_WORDS = new Set(['na', 'ना', 'kya', 'क्या', 'kyaa', 'kada', 'కదా', 'thaane', 'தானே', 'illaya', 'இல்லையா']);
 /** Kinship and address words that end in the same vowel sign without asking anything: "அப்பா", "அம்மா". */
-const VOCATIVE = new Set(['ஆமா', 'அப்பா', 'அம்மா', 'தாத்தா', 'அண்ணா', 'அக்கா', 'ஐயா', 'அய்யா', 'అమ్మా', 'నాన్నా', 'అక్కా', 'అన్నా', 'తాతా']);
+const VOCATIVE = new Set(['நல்லா', 'நல்லாவே', 'சரியா', 'வேகமா', 'மெதுவா', 'பாதுகாப்பா', 'బాగా', 'మెల్లగా', 'వేగంగా', 'ஆமா', 'அப்பா', 'அம்மா', 'தாத்தா', 'அண்ணா', 'அக்கா', 'ஐயா', 'அய்யா', 'అమ్మా', 'నాన్నా', 'అక్కా', 'అన్నా', 'తాతా']);
 const TA_TE_QUESTION_END = /[ாా]$|ல்ல$/;
 /** The last word of a clause carries the Tamil/Telugu question ending. */
 function endsAsQuestion(sentence: string): boolean {
@@ -852,7 +863,7 @@ const QUESTION_WORDS = new Set([
   'kya', 'kyaa', 'kaise', 'kab', 'kahan', 'kaun', 'kyun', 'kyu', 'क्या', 'कैसे', 'कब', 'कहाँ', 'कौन', 'क्यों',
   'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
   'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
-  'na', 'ना', 'kada', 'కదా', 'thaane', 'தானே', 'illaya', 'இல்லையా',
+  'na', 'ना', 'kada', 'కదా', 'thaane', 'தானே', 'illaya', 'இல்லையா',
 ]);
 /** A bare "yes" with a question mark is still a yes. */
 const BARE_YES = new Set(['yes', 'yeah', 'yep', 'yup', 'haan', 'han', 'haanji', 'haan ji', 'ji', 'हाँ', 'हां', 'जी', 'हाँ जी', 'aama', 'aamaa', 'aamam', 'ஆமா', 'ஆமாம்', 'avunu', 'అవును']);
@@ -873,14 +884,17 @@ function yesIsAQuestion(text: string, phrase: string): boolean {
  * particles may sit between ("ab", "wale", "sab"); another noun ("doctor ka beta aa gaye",
  * "డాక్టర్ కొడుకు వచ్చారు") means the crew word belongs to someone else.
  */
-const SUBJECT_FILLER = new Set([...ARRIVAL_GAP, 'the', 'sab', 'sabhi', 'log', 'logon', 'team', 'all', 'सब', 'लोग']);
+const SUBJECT_FILLER = new Set([
+  ...ARRIVAL_GAP, 'the', 'sab', 'sabhi', 'log', 'logon', 'team', 'all', 'ke', 'bhaiya', 'sahab', 'saab', 'sir', 'madam',
+  'सब', 'लोग', 'के', 'भैया', 'साहब', 'वाళ्ళు', 'వాళ్ళు', 'వాళ్లు', 'వాళ్ళూ', 'ஆளுங்க', 'ஆட்கள்', 'ஆளுங்களும்',
+]);
 function crewJustBefore(norm: string, phrase: string): boolean {
   const words = norm.split(' ');
   const p = normalize(phrase).split(' ');
   const isCrew = (w: string) => w === 'medical' || CREW.some((c) => !c.includes(' ') && (LATIN.test(normalize(c)) ? w === normalize(c) : w.includes(normalize(c))));
   for (let i = 0; i + p.length <= words.length; i++) {
     if (!p.every((w, k) => words[i + k] === w)) continue;
-    const before = words.slice(Math.max(0, i - 2), i);
+    const before = words.slice(Math.max(0, i - 3), i);
     const at = before.findIndex(isCrew);
     if (at >= 0 && before.slice(at + 1).every((w) => SUBJECT_FILLER.has(w))) return true;
   }
@@ -922,7 +936,7 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
   const nativeBreathPhrases = sets.flatMap((set) => (set !== EN ? set.BREATHING ?? [] : [])).filter((p) => containsPhrase(norm, p));
   const nativeDoubt = nativeBreathingHit ? nativeBreathingDoubt(text, norm, guardLangs, nativeBreathPhrases) : null;
   // A breath noun and a negation in the same clause, however many particles sit between, is "not breathing".
-  const negatedBreath = breathNegatedInClause(text, lang === 'en') || /\b(he|she|they|it)\s+(has\s+|have\s+)?stopped\b/.test(norm) && !CREW.some((c) => containsPhrase(norm, c));
+  const negatedBreath = breathNegatedInClause(text) || personStopped(text);
 
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
