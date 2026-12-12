@@ -36,7 +36,7 @@ describe('STEP_CLIPS files', () => {
     expect(statSync(posterPath).size, `${step} poster`).toBeLessThanOrEqual(CLIP_MAX_POSTER);
   });
 
-  it('does not set playbackRate (push footage ~72/min would need ~1.53×, outside 0.75–1.35)', () => {
+  it('leaves playbackRate unset (push pace is baked into the mp4 via setpts)', () => {
     for (const [step, clip] of entries) {
       expect(clip.playbackRate, step).toBeUndefined();
     }

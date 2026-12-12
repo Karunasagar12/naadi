@@ -26,17 +26,17 @@ Credits also appear on the Coach2 handover screen.
 | shout | yes | Wikimedia Save a Life Cymru | 17.0–22.0 s (5 s) | Rescuer in red taps/shakes the casualty’s shoulders; no text overlay (text begins ~23 s) | shout.mp4 ~422 KB, shout.jpg ~21 KB |
 | breathing | yes | Wikimedia Save a Life Cymru | 166.0–172.5 s (6.5 s) | **Shows a real person (actor), not a manikin.** Look-listen-feel: one hand on the forehead/face to open the airway, the other on the chest/abdomen watching for normal breathing; before the cloth at ~175 s; no rescue breaths | breathing.mp4 ~410 KB, breathing.jpg ~24 KB |
 | hands | yes | Pexels 3981773 | 1.0–6.0 s (5 s) | Gloved hands held interlaced on the centre of a training manikin chest; manikin torso and rescuer’s forearms fill the middle of a 4:3 crop (BVM near the head is out of frame) | hands.mp4 ~206 KB, hands.jpg ~27 KB |
-| push | yes | Pexels 3981773 | 2.8–9.2 s (6.4 s) | Steady compressions on the same manikin; loop starts and ends near a compression bottom; same 4:3 crop | push.mp4 ~245 KB, push.jpg ~27 KB |
+| push | yes | Pexels 3981773 | source 0.4–10.1 s (9.7 s), encoded with `setpts` ×1.467 → ~6.6 s | Steady compressions on the same manikin; loop starts and ends near a compression bottom; same 4:3 crop; footage sped up in the file (not via playbackRate) | push.mp4 ~280 KB, push.jpg ~28 KB |
 | recovery | **no** | — | — | Every candidate stretch that shows rolling onto the side also shows an AED / defibrillator pads, or is otherwise unclean. No clip invented. | — |
 
 Encode for every clip: H.264 mp4, yuv420p, `+faststart`, no audio, 24 fps, short side ≤720 px, cropped ~4:3 around the action.
 
 ## Push speed
 
-- In the 6.4 s cut, about **7** compression bottoms were counted over ~5.0 s of span → **~72 compressions per minute**.
-- Target coaching rate is **110 / min**.
-- Required factor `110 / 72 ≈ 1.53` is **outside** the allowed 0.75–1.35 band, so **playbackRate is left at 1** (no speed change).
-- Pexels 3981779 was slower still (~60/min) and was not used.
+- Source pace in 3981773 was about **75 compressions per minute** (median bottom-to-bottom ≈ 0.8 s).
+- The mp4 itself is sped up with ffmpeg `setpts=PTS/(110/75)` (≈1.467×) on a longer cut (0.4–10.1 s → ~6.6 s out) so the picture matches the 110/min count. `playbackRate` stays at **1**.
+- Re-measured on the encoded file: ~**109 compressions per minute** over the cut (10 bottoms spanning 5.5 s) — within 5% of 110.
+- Motion still reads as natural compressions; first and last frames are both near a compression bottom (loop MAE low). The speed-up is noticeable but the correct pace matters more than smoothness.
 
 ## What could not be verified
 
