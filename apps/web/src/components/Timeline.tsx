@@ -1,6 +1,7 @@
 import { HANDOVER_UI, LANG_META, emptyNetwork, reduceNetwork, type Lang } from '@naadi/core';
 import { clock, netWords, phaseWords, recordWords } from '../lib/format';
 import type { ServerEvent } from '../lib/incident';
+import { useNetMinuteMs } from '../lib/useNetMinute';
 
 const HOT = new Set(['cpr_started', 'cpr_resumed', 'unresponsive', 'not_breathing', 'switch_prompt', 'rescuer_tired', 'rescuer_scared']);
 const GOOD = new Set(['rosc', 'ambulance_arrived', 'responsive', 'breathing_normal']);
@@ -8,6 +9,7 @@ const GOOD = new Set(['rosc', 'ambulance_arrived', 'responsive', 'breathing_norm
 /** The incident as it happened: the family's own words with English under them, and what Naadi did. */
 export function Timeline({ events, showPhases = false, lang = null }: { events: ServerEvent[]; showPhases?: boolean; lang?: Lang | null }) {
   // The family's language above the crew's English, where Naadi has the words for it.
+  const minuteMs = useNetMinuteMs();
   const fam = lang ? HANDOVER_UI[lang] : undefined;
   const en = new Map<number, string>();
   for (const e of events) if (e.kind === 'translation') en.set(e.ref, e.en);
@@ -17,7 +19,7 @@ export function Timeline({ events, showPhases = false, lang = null }: { events: 
   for (const e of events)
     if (e.kind === 'net') {
       const next = reduceNetwork(ns, e.ev, e.at);
-      if (next !== ns || e.ev.net === 'copilot') net.set(e.n, netWords(e.ev, ns));
+      if (next !== ns || e.ev.net === 'copilot') net.set(e.n, netWords(e.ev, ns, minuteMs));
       ns = next;
     }
   const rows = events.filter(

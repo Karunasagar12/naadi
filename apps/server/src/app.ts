@@ -196,6 +196,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     translate: Boolean(translate),
     tts: Boolean(synth),
     voices: Boolean(voices),
+    /** Length of one simulated network minute, so ETAs can be labelled as demo time. */
+    netMinuteMs: config.netMinuteMs,
   }));
 
   app.post('/api/incidents', async (req, reply) => {

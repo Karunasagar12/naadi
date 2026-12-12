@@ -1,3 +1,5 @@
+import { etaText } from '@naadi/core';
+
 export function mmss(ms: number): string {
   const t = Math.max(0, Math.floor(ms / 1000));
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -76,7 +78,7 @@ const ACTION: Record<string, string> = { dispatch_ambulance: 'Dispatch the ambul
 export const actionWords = (a: string) => ACTION[a] ?? a;
 
 /** One line for the 108 timeline about a network change. `before` names the responder. */
-export function netWords(ev: import('@naadi/core').NetEvent, before: import('@naadi/core').NetworkState): string {
+export function netWords(ev: import('@naadi/core').NetEvent, before: import('@naadi/core').NetworkState, minuteMs?: number): string {
   switch (ev.net) {
     case 'copilot':
       return `Operator approved: ${actionWords(ev.action).toLowerCase()}`;
@@ -85,12 +87,12 @@ export function netWords(ev: import('@naadi/core').NetEvent, before: import('@na
     case 'responder': {
       const r = before.responders.find((x) => x.id === ev.id);
       const who = r ? `${r.name} (${ROLE[r.role] ?? r.role})` : 'A responder';
-      return ev.status === 'accepted' ? `${who} is on the way, ${ev.etaMin ?? '?'} min` : ev.status === 'declined' ? `${who} can't come` : `${who} reached the patient`;
+      return ev.status === 'accepted' ? `${who} is on the way, ${etaText(ev.etaMin, minuteMs)}` : ev.status === 'declined' ? `${who} can't come` : `${who} reached the patient`;
     }
     case 'ambulance':
-      return ev.status === 'dispatched' ? `Ambulance ${ev.unit ?? ''} dispatched, ${ev.etaMin ?? '?'} min` : 'Ambulance reached the scene';
+      return ev.status === 'dispatched' ? `Ambulance ${ev.unit ?? ''} dispatched, ${etaText(ev.etaMin, minuteMs)}` : 'Ambulance reached the scene';
     case 'ambulance_eta':
-      return `Ambulance ${ev.etaMin} min away`;
+      return `Ambulance ${etaText(ev.etaMin, minuteMs)} away`;
     case 'hospital':
       return ev.status === 'prealerted' ? `${ev.name ?? 'Hospital'} pre-alerted` : 'Hospital is ready';
   }
