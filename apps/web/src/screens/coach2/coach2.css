@@ -1,6 +1,6 @@
 /*
- * /coach2: warm, calm, readable from a metre. Everything is scoped under .c2 so no existing
- * screen changes. Soft cream by day, warm dusk at night. No alarm red, nothing flashes or pulses.
+ * /coach2, direction B (owner's pick): the step video fills the top edge to edge, a warm sheet rises over
+ * the bottom half and holds everything read or tapped. Scoped under .c2 so no existing screen changes. Soft cream by day, warm dusk at night. No alarm red, nothing flashes or pulses.
  */
 .c2 {
   --c2-bg: #fbf3e7;
@@ -19,9 +19,8 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: max(12px, var(--safe-t)) 16px max(14px, var(--safe-b));
-  gap: 10px;
-  background: var(--c2-bg);
+  padding: 0;
+  background: #1c1510;
   color: var(--c2-ink);
   font-family: var(--font);
   overflow: hidden;
@@ -59,107 +58,115 @@
   --c2-line: rgba(246, 236, 221, 0.16);
   color-scheme: dark;
 }
-
 :where(.c2) button { font: inherit; cursor: pointer; border: 0; -webkit-appearance: none; appearance: none; }
 .c2 :focus-visible { outline: 3px solid var(--c2-accent); outline-offset: 3px; }
 
-/* ---- top line: one calm status, small elapsed time ---- */
-.c2-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding-right: 84px; }
-.c2-status {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-  background: transparent; color: var(--c2-ink-2); padding: 4px 2px;
-  font-size: 15px; font-weight: 600; line-height: 1.25; text-align: start;
-}
-.c2-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c2-calm); }
-.c2-status-cantHear .c2-dot { background: var(--c2-accent); }
-.c2-status-soundOff .c2-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--c2-ink-2); }
-.c2-elapsed {
-  position: absolute; right: 10px; bottom: 8px; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600;
-  background: var(--c2-bg); color: var(--c2-ink-2); opacity: 0.9;
-}
-
-/* ---- main: one clip, one instruction ---- */
-.c2-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
-.c2-clip {
-  flex: 0 1 auto; width: 100%; aspect-ratio: 16 / 9; max-height: 30dvh; min-height: 0;
-  margin-inline: auto; border-radius: 26px; overflow: hidden; background: var(--c2-surface);
-  border: 1px solid var(--c2-line); position: relative;
-}
-.c2-clip video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* ---- video: top half, edge to edge, no card, no border ---- */
+.c2-video { position: relative; flex: 0 0 46dvh; min-height: 150px; background: #1c1510; overflow: hidden; }
+.c2-video img, .c2-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .c2-clip-ph {
   width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 4px; padding: 12px; text-align: center;
-  background: linear-gradient(160deg, var(--c2-surface), var(--c2-surface-2));
+  gap: 4px; padding: 56px 16px 40px; text-align: center; color: #f6ecdd;
+  background: linear-gradient(160deg, #3a2a1d, #241912);
 }
-.c2-clip-name { font-size: 19px; font-weight: 700; color: var(--c2-ink); }
-.c2-clip-sub { font-size: 14px; font-weight: 500; color: var(--c2-ink-2); }
+.c2-clip-name { font-size: 20px; font-weight: 700; }
+.c2-clip-sub { font-size: 14px; font-weight: 500; opacity: 0.75; }
 
+/* status and the small elapsed tag sit over the top of the video */
+.c2-top {
+  position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: max(12px, var(--safe-t)) 16px 0; pointer-events: none;
+}
+.c2-top > * { pointer-events: auto; }
+.c2-status {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 78%;
+  background: rgba(0, 0, 0, 0.45); color: #fff; padding: 6px 12px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; line-height: 1.25; text-align: start;
+}
+.c2-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3ddc97; }
+.c2-status-cantHear .c2-dot { background: var(--c2-accent); }
+.c2-status-soundOff .c2-dot { background: transparent; box-shadow: inset 0 0 0 2px #fff; }
+.c2-elapsed { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.45); color: #fff; }
+
+/* ---- sheet: rounded top, everything you read or tap ---- */
+.c2-sheet {
+  flex: 1 1 auto; min-height: 0; margin-top: -26px; position: relative; z-index: 1;
+  background: var(--c2-bg); border-radius: 26px 26px 0 0;
+  padding: 20px 16px max(14px, var(--safe-b)); display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+}
+.c2-sheet::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: var(--c2-line); align-self: center; flex: none; margin-top: -10px; }
 .c2-instruction {
-  margin: 0; font-size: clamp(24px, 7.4vw, 34px); line-height: 1.22; font-weight: 700;
-  letter-spacing: -0.005em; text-wrap: balance; text-align: center; color: var(--c2-ink);
+  margin: 0; font-size: clamp(26px, 8vw, 32px); line-height: 1.12; font-weight: 800;
+  letter-spacing: -0.01em; text-wrap: balance; text-align: center; color: var(--c2-ink);
 }
-.c2-instruction-push { font-size: clamp(22px, 6.4vw, 30px); }
 
-/* ---- start ---- */
-.c2-start { justify-content: space-between; padding-top: 4px; gap: 18px; }
-.c2-start .c2-clip-compact { max-height: 26dvh; }
-.c2-start .c2-instruction { color: var(--c2-ink-2); font-weight: 600; font-size: clamp(22px, 6.4vw, 28px); }
+/* ---- count: 1 2 3 4 as four rounded tiles, the current one amber. No pulse, no tick. ---- */
+.c2-count-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.c2-count { display: flex; gap: 8px; width: 100%; }
+.c2-digit {
+  flex: 1; aspect-ratio: 1; max-height: 74px; border-radius: 16px; display: grid; place-items: center;
+  font-size: clamp(24px, 7vw, 32px); font-weight: 800; font-variant-numeric: tabular-nums;
+  background: var(--c2-surface); color: var(--c2-ink-2);
+}
+.c2-digit.on { background: var(--c2-accent); color: var(--c2-accent-ink); }
+.c2-count[data-phase='rest'] .c2-digit { opacity: 0.45; }
+.c2-rest { margin: 0; min-height: 1.3em; font-size: 15px; font-weight: 600; color: var(--c2-ink-2); text-align: center; }
+
+/* ---- start: one very large button ---- */
 .c2-start-btn {
-  flex: 1 1 auto; min-height: 120px; width: 100%; max-height: 46dvh; border-radius: 34px;
+  flex: 1 1 auto; min-height: 96px; width: 100%; border-radius: 30px;
   background: var(--c2-accent); color: var(--c2-accent-ink);
-  font-size: clamp(38px, 12vw, 56px); font-weight: 800; letter-spacing: -0.01em;
-  box-shadow: 0 10px 0 -2px rgba(0, 0, 0, 0.12);
+  font-size: clamp(38px, 12vw, 52px); font-weight: 800; letter-spacing: -0.01em;
+  box-shadow: 0 8px 0 -2px rgba(0, 0, 0, 0.12);
 }
 .c2-start-btn:active { transform: translateY(2px); }
+.c2-start-btn:disabled { opacity: 0.8; font-size: clamp(26px, 8vw, 34px); }
+.c2[data-step='start'] .c2-instruction { color: var(--c2-ink-2); font-weight: 700; font-size: clamp(22px, 6.4vw, 28px); }
 
-/* ---- count: 1 2 3 4 lights up in time. No sound, no pulse. ---- */
-.c2-count-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.c2-count { display: flex; justify-content: center; gap: clamp(8px, 3vw, 16px); }
-.c2-digit {
-  width: clamp(54px, 18vw, 84px); aspect-ratio: 1; border-radius: 24px; display: grid; place-items: center;
-  font-size: clamp(32px, 10.5vw, 52px); font-weight: 800; font-variant-numeric: tabular-nums;
-  background: var(--c2-surface); color: var(--c2-ink-2); border: 1px solid var(--c2-line);
+/* ---- one action per step, handover note, tap-for-sound ---- */
+.c2-primary {
+  flex: none; min-height: 60px; width: 100%; border-radius: 20px; padding: 10px 16px;
+  background: var(--c2-accent); color: var(--c2-accent-ink); font-size: clamp(20px, 5.8vw, 24px); font-weight: 800; text-wrap: balance;
 }
-.c2-digit.on { background: var(--c2-accent); color: var(--c2-accent-ink); border-color: transparent; }
-.c2-count[data-phase='rest'] .c2-digit { opacity: 0.45; }
-.c2-rest { margin: 0; min-height: 1.3em; font-size: 16px; font-weight: 600; color: var(--c2-ink-2); text-align: center; }
-
-/* ---- handover placeholder ---- */
-.c2-summary { display: flex; flex-direction: column; gap: 14px; }
+.c2-sound {
+  flex: none; align-self: center; padding: 8px 16px; border-radius: 999px; background: var(--c2-ink); color: var(--c2-bg);
+  font-size: 15px; font-weight: 700;
+}
 .c2-summary-card {
-  border: 2px dashed var(--c2-line); border-radius: 22px; padding: 22px 16px; text-align: center;
-  color: var(--c2-ink-2); font-size: 18px; font-weight: 600; background: var(--c2-surface);
+  border: 2px dashed var(--c2-line); border-radius: 20px; padding: 18px 14px; text-align: center;
+  color: var(--c2-ink-2); font-size: 17px; font-weight: 600; background: var(--c2-surface);
 }
+.c2-leash { align-self: center; color: var(--c2-ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; }
 
-/* ---- two large stop buttons, always at the bottom, never covered ---- */
-.c2-stops { flex: none; display: flex; flex-direction: column; gap: 10px; }
+/* ---- two large stop buttons, at the bottom of the sheet, never covered ---- */
+.c2-stops { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .c2-stop {
-  min-height: 64px; padding: 10px 18px; border-radius: 22px; width: 100%;
-  font-size: clamp(20px, 5.8vw, 26px); font-weight: 700; line-height: 1.15; text-wrap: balance;
+  min-height: 58px; padding: 8px 16px; border-radius: 18px; width: 100%;
+  font-size: clamp(19px, 5.4vw, 24px); font-weight: 700; line-height: 1.15; text-wrap: balance;
 }
 .c2-stop-a { background: var(--c2-calm); color: var(--c2-calm-ink); }
 .c2-stop-b { background: var(--c2-crew); color: var(--c2-crew-ink); }
 
 .c2-toast {
-  position: absolute; left: 16px; right: 16px; bottom: calc(max(14px, var(--safe-b)) + 160px); z-index: 5;
-  background: var(--c2-ink); color: var(--c2-bg); border-radius: 18px; padding: 14px 16px;
-  font-size: 17px; font-weight: 600; text-align: center;
+  position: absolute; left: 16px; right: 16px; top: max(56px, calc(var(--safe-t) + 48px)); z-index: 5;
+  background: var(--c2-ink); color: var(--c2-bg); border-radius: 18px; padding: 12px 16px;
+  font-size: 16px; font-weight: 600; text-align: center;
 }
 
-/* ---- preview driver: small, in a corner, not part of the design ---- */
+/* ---- preview driver: small, in a corner of the video, not part of the design ---- */
 .c2-next {
-  position: absolute; top: max(10px, var(--safe-t)); right: 12px; z-index: 6; padding: 6px 12px; border-radius: 999px;
-  background: var(--c2-surface); color: var(--c2-ink-2); font-size: 14px; font-weight: 600; opacity: 0.8;
-  border: 1px solid var(--c2-line);
+  position: absolute; right: 12px; bottom: 36px; z-index: 6; padding: 6px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85); color: #3a2a1d; font-size: 14px; font-weight: 600;
 }
 
-@media (max-height: 600px) {
-  .c2 { gap: 8px; padding-top: 8px; padding-bottom: 10px; }
-  .c2-main { gap: 8px; }
-  .c2-clip { max-height: 24dvh; border-radius: 20px; }
-  .c2-stop { min-height: 54px; padding: 6px 14px; font-size: 19px; border-radius: 18px; }
-  .c2-stops { gap: 8px; }
-  .c2-digit { width: 52px; border-radius: 16px; font-size: 30px; }
-  .c2-instruction { font-size: 22px; }
-  .c2-instruction-push { font-size: 20px; }
+/* ---- small phones (320 x 568): the video gives way, the sheet keeps every control ---- */
+@media (max-height: 640px) {
+  .c2-video { flex-basis: 30dvh; min-height: 120px; }
+  .c2-sheet { padding-top: 16px; gap: 8px; }
+  .c2-instruction { font-size: 24px; }
+  .c2-digit { max-height: 52px; border-radius: 14px; font-size: 24px; }
+  .c2-stop { min-height: 50px; font-size: 18px; border-radius: 16px; }
+  .c2-primary { min-height: 52px; font-size: 19px; }
+  .c2-start-btn { min-height: 72px; }
+  .c2-rest { font-size: 13px; min-height: 1.1em; }
 }

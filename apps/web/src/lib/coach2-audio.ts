@@ -87,8 +87,10 @@ export interface PlayEvent {
 }
 
 export interface ClipAudio {
-  onended: (() => void) | null;
-  onerror: (() => void) | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onended: ((this: any, ev: Event) => any) | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onerror: ((this: any, ev: any) => any) | null;
   play(): Promise<unknown>;
   pause(): void;
 }

@@ -1,0 +1,24 @@
+/* The presenter's leash page: plain, large, readable across a room. Scoped under .leash. */
+.leash {
+  --l-bg: #fbf3e7; --l-ink: #2d2118; --l-ink2: #6a5646; --l-line: rgba(45, 33, 24, 0.16);
+  --l-ok: #1f6b4f; --l-ok-bg: #d8efe4; --l-no: #a3341f; --l-no-bg: #f8dcd5;
+  min-height: 100dvh; background: var(--l-bg); color: var(--l-ink); font-family: var(--font); padding: 24px clamp(16px, 4vw, 48px) 48px;
+}
+@media (prefers-color-scheme: dark) {
+  .leash { --l-bg: #17110d; --l-ink: #f6ecdd; --l-ink2: #c4b19c; --l-line: rgba(246, 236, 221, 0.18); --l-ok: #7ed9ae; --l-ok-bg: #173a2d; --l-no: #ff9d8a; --l-no-bg: #4a2018; }
+}
+.leash-title { font-size: clamp(22px, 3vw, 34px); font-weight: 800; margin-bottom: 14px; }
+.leash-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+.leash-chip { font-size: clamp(18px, 2.4vw, 26px); font-weight: 700; padding: 8px 18px; border-radius: 999px; border: 2px solid var(--l-line); }
+.leash-chip.on { border-color: var(--l-ok); color: var(--l-ok); }
+.leash-chip.ok { background: var(--l-ok-bg); color: var(--l-ok); border-color: transparent; }
+.leash-chip.no { background: var(--l-no-bg); color: var(--l-no); border-color: transparent; }
+.leash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.leash-row { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; padding: 14px 18px; border-radius: 16px; border: 2px solid var(--l-line); font-size: clamp(18px, 2.4vw, 28px); font-weight: 600; }
+.leash-row.no { border-color: var(--l-no); }
+.leash-time { color: var(--l-ink2); font-size: 0.8em; }
+.leash-sum small { display: block; font-size: 0.75em; font-weight: 500; color: var(--l-ink2); margin-top: 2px; }
+.leash-tag { font-weight: 800; padding: 4px 14px; border-radius: 999px; font-size: 0.85em; }
+.leash-tag.ok { background: var(--l-ok-bg); color: var(--l-ok); }
+.leash-tag.no { background: var(--l-no-bg); color: var(--l-no); }
+.leash-empty { color: var(--l-ink2); font-size: 22px; padding: 24px 0; }
