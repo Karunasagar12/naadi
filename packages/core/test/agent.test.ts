@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyEvidence } from '../src/index.js';
-import { applyCoachEvent, applyFallbackIntent, applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
+import { applyCoachEvent, applyFallbackIntent, applyTool as rawApplyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
+
+type Raw = typeof rawApplyTool;
+/**
+ * Legacy tests build replies with seq 0 on a state with no recorded utterance. The gate now requires the
+ * evidence to be bound to a recorded utterance, so this wrapper records one (as the server would) first.
+ * Tests of the binding itself use `rawApplyTool`.
+ */
+const applyTool: Raw = (a, call, ctx) => {
+  const c = call as unknown as { tool?: string; reply?: { seq?: number; at?: number } } | null;
+  if (c && c.tool === 'stop_cpr' && c.reply && c.reply.seq === 0 && a && a.callerSeq === 0 && Number.isFinite(c.reply.at)) {
+    const b = noteCallerSpoke(a, c.reply.at as number);
+    const offset = (ctx as { version: number }).version - a.version;
+    return rawApplyTool(b, { ...c, reply: { ...c.reply, seq: b.callerSeq } } as never, { ...ctx, version: b.version + offset });
+  }
+  return rawApplyTool(a, call, ctx);
+};
 
 const started = () => {
   const s = step(initialState('en'), { type: 'START', mode: 'practice', lang: 'en', now: 0 }).state;
@@ -127,7 +143,8 @@ describe('agent gate: locked stop', () => {
     const again = applyTool(r.state, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 8000, version: r.state.version });
     expect(again.outcome.accepted).toBe(true);
     a = notePlayed(again.state, again.state.confirmation!.id, 9000);
-    r = stop(a, { ...good(9500), verdict: 'unclear' as const }, 10000);
+    a = noteCallerSpoke(a, 9500); // a new utterance, so a new reply
+    r = stop(a, { ...good(9500), seq: a.callerSeq, verdict: 'unclear' as const }, 10000);
     expect(r.outcome).toMatchObject({ accepted: false, pointToButtons: true });
     const third = applyTool(r.state, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 11000, version: r.state.version });
     expect(third.outcome).toEqual({ accepted: false, reason: 'wrong_phase' });
@@ -181,7 +198,8 @@ describe('agent gate: review fixes', () => {
   it('applyCoachEvent ignores a raw voice intent, so speech cannot skip the gate', () => {
     const a = inCpr();
     const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 3000 }, 'user');
-    expect(r.state).toBe(a);
+    expect({ ...r.state, ledger: null }).toEqual({ ...a, ledger: null });
+    expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'origin_not_allowed' });
     expect(r.effects).toEqual([]);
   });
 
@@ -288,7 +306,7 @@ describe('agent gate: review fixes', () => {
       const out = go(a, r as ReplyEvidence, now);
       expect(out.outcome.accepted).toBe(false);
       expect(out.state.confirmation!.refusals).toBe(0);
-      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null });
+      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null, version: null, callerSeq: null, callerAt: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null, version: null, callerSeq: null, callerAt: null });
     });
     it('stale and not-yet-played do not count', () => {
       const a = open();
@@ -306,7 +324,7 @@ describe('agent gate: review fixes', () => {
       const out = go(a, r);
       expect(out.state.confirmation!.refusals).toBe(1);
       expect(out.state.coach).toEqual(a.coach);
-      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null });
+      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null, version: null, callerSeq: null, callerAt: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null, version: null, callerSeq: null, callerAt: null });
     });
   });
 });
@@ -526,7 +544,7 @@ describe('agent gate: round 4', () => {
     it('applyCoachEvent and notePlayed ignore a rolled-back now', () => {
       let a = inCpr();
       a = applyTool(a, { tool: 'record', fact: 'x' }, { now: 9000, version: a.version }).state;
-      const e = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 8000 }, 'timer');
+      const e = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 8000 }, 'network');
       expect(e.state.coach).toEqual(a.coach);
       expect(e.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
       const q = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 9500, version: a.version }).state;
@@ -538,7 +556,7 @@ describe('agent gate: round 4', () => {
       a = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer').state;
       expect(a.lastNow).toBe(3000);
       a = noteCallerSpoke(a, 4000);
-      expect(a.lastNow).toBe(4000);
+      expect(a.lastNow).toBe(3000); // an utterance time never moves the clock
     });
   });
 
@@ -594,21 +612,19 @@ describe('agent gate: round 4', () => {
 
   describe('the retry is not used up by a repeat', () => {
     it('the same refused stop sent twice counts once; a new utterance counts again', () => {
-      let a = asked();
-      const bad = rep('he is breathing normally', 6000, 0, { verdict: 'unclear' });
-      let r = stop(a, bad);
-      r = stop(r.state, bad);
+      let a = noteCallerSpoke(asked(), 6000);
+      const bad = rep('he is breathing normally', 6000, a.callerSeq, { verdict: 'unclear' });
+      let r = rawApplyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: bad }, { now: 7000, version: a.version });
+      r = rawApplyTool(r.state, { tool: 'stop_cpr', kind: 'breathing', reply: bad }, { now: 7000, version: r.state.version });
       expect(r.state.confirmation!.refusals).toBe(1);
       expect(r.outcome.pointToButtons).toBeUndefined();
       a = noteCallerSpoke(r.state, 7100);
-      r = stop(a, rep('he is breathing normally', 7100, a.callerSeq, { verdict: 'unclear' }), 7200);
+      r = rawApplyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: rep('he is breathing normally', 7100, a.callerSeq, { verdict: 'unclear' }) }, { now: 7200, version: a.version });
       expect(r.state.confirmation!.refusals).toBe(2);
       expect(r.outcome.pointToButtons).toBe(true);
     });
   });
 });
-
-type CoachEventLike = Parameters<typeof applyCoachEvent>[1];
 
 describe('agent gate: round 5', () => {
   const inCpr = (): ReturnType<typeof started> => {
@@ -820,3 +836,139 @@ describe('agent gate: never throws on malformed input', () => {
     expect(applyTool(a, { tool: 'record', fact: 'x' }, { now: 5, version: a.version + 7 }).outcome.reason).toBe('stale');
   });
 });
+
+describe('agent gate: round 7 (clock freeze and evidence binding)', () => {
+  const inCpr = (): ReturnType<typeof started> => {
+    const a = started();
+    return rawApplyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const confirmBreathing = () => {
+    const a = inCpr();
+    const r = rawApplyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version });
+    return notePlayed(r.state, r.state.confirmation!.id, 5000);
+  };
+
+  describe('a refused call never moves the clock', () => {
+    it('an unknown tool with now = 1e15 leaves lastNow alone and the buttons still stop the beat', () => {
+      const a = confirmBreathing();
+      const r = rawApplyTool(a, { tool: 'give_drugs' } as never, { now: 1e15, version: a.version });
+      expect(r.outcome.accepted).toBe(false);
+      expect(r.state.lastNow).toBe(a.lastNow);
+      const stop = applyCoachEvent(r.state, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 6000 }, 'user');
+      expect(stop.state.coach.phase).toBe('RECOVERY');
+      expect(stop.state.coach.beatOn).toBe(false);
+    });
+    it('every kind of refusal leaves lastNow where it was', () => {
+      const a = confirmBreathing();
+      const cases = [
+        rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: 6000, version: a.version - 1 }), // stale
+        rawApplyTool(a, { tool: 'restart_cpr' }, { now: 6000, version: a.version }), // wrong phase
+        rawApplyTool(a, { tool: 'record', fact: 'x'.repeat(3000) }, { now: 6000, version: a.version }), // bad args
+      ];
+      for (const r of cases) {
+        expect(r.outcome.accepted).toBe(false);
+        expect(r.state.lastNow).toBe(a.lastNow);
+      }
+    });
+  });
+
+  describe('an utterance time never moves the clock', () => {
+    it('with an utterance stamped 60 s ahead, start_compressions, the position timer and READY all work', () => {
+      let a = started();
+      a = noteCallerSpoke(a, 60_000);
+      expect(a.lastNow).toBe(0);
+      expect(rawApplyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).outcome.accepted).toBe(true);
+      // position timer and READY
+      let b = started();
+      b = rawApplyTool(b, { tool: 'report_responsive', answer: 'no' }, { now: 1, version: b.version }).state;
+      b = rawApplyTool(b, { tool: 'report_breathing', answer: 'not_normal' }, { now: 2, version: b.version }).state;
+      b = noteCallerSpoke(b, 60_000);
+      expect(b.coach.phase).toBe('POSITION');
+      expect(applyCoachEvent(b, { type: 'TIMER', id: 'position', now: 3000 }, 'timer').state.coach.phase).toBe('CPR');
+      expect(applyCoachEvent(b, { type: 'READY', now: 3000 }, 'user').state.coach.phase).toBe('CPR');
+    });
+  });
+
+  describe('human actions and timers are never refused for the clock', () => {
+    it('a user event with an earlier or absurd now is applied at the clamped effective time', () => {
+      let a = confirmBreathing(); // lastNow 5000
+      const back = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 10 }, 'user');
+      expect(back.state.coach.phase).toBe('RECOVERY');
+      expect(back.state.lastNow).toBe(5000);
+      const far = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 1e15 }, 'user');
+      expect(far.state.coach.phase).toBe('RECOVERY');
+      expect(far.state.lastNow).toBe(5000 + 10 * 60 * 1000);
+      const junk = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'button', now: 'x' } as never, 'user');
+      expect(junk.state.coach.phase).toBe('RECOVERY');
+      a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 1 }, 'timer').state;
+      expect(a.coach.phase).toBe('CPR');
+    });
+    it('RESET and a rolled-back timer are not refused either', () => {
+      const a = confirmBreathing();
+      expect(applyCoachEvent(a, { type: 'RESET' }, 'user').state.coach.phase).toBe('IDLE');
+      expect(applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 0 }, 'timer').state.ledger.length).toBe(a.ledger.length);
+    });
+  });
+
+  describe('tool calls, network events and fallback intents are bounded', () => {
+    const TEN_MIN = 10 * 60 * 1000;
+    it('a tool call more than 10 minutes ahead is refused and does not move the clock', () => {
+      const a = inCpr();
+      const r = rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow + TEN_MIN + 1, version: a.version });
+      expect(r.outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
+      expect(r.state.lastNow).toBe(a.lastNow);
+      expect(rawApplyTool(a, { tool: 'record', fact: 'x' }, { now: a.lastNow + TEN_MIN, version: a.version }).outcome.accepted).toBe(true);
+    });
+    it('a network event is refused when behind or more than 10 minutes ahead', () => {
+      const a = inCpr();
+      for (const now of [a.lastNow - 1, a.lastNow + TEN_MIN + 1]) {
+        const r = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now }, 'network');
+        expect(r.state.coach).toEqual(a.coach);
+        expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
+        expect(r.state.lastNow).toBe(a.lastNow);
+      }
+    });
+    it('a fallback intent follows the same rules', () => {
+      const a = inCpr();
+      for (const now of [a.lastNow - 1, a.lastNow + TEN_MIN + 1]) {
+        const r = applyFallbackIntent(a, 'TIRED', now);
+        expect(r.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'bad_arguments' });
+        expect(r.state.lastNow).toBe(a.lastNow);
+      }
+    });
+    it('notePlayed ignores a time more than 10 minutes ahead', () => {
+      const a = inCpr();
+      const q = rawApplyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version }).state;
+      expect(notePlayed(q, q.confirmation!.id, q.lastNow + TEN_MIN + 1)).toBe(q);
+    });
+  });
+
+  describe('evidence is bound to the recorded utterance', () => {
+    const rep = (at: number, seq: number): ReplyEvidence => ({ text: 'he is breathing normally', at, seq, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
+    const go = (a: ReturnType<typeof started>, r: ReplyEvidence) =>
+      rawApplyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: r }, { now: 7000, version: a.version });
+    it('refuses when the server never recorded an utterance (callerSeq 0)', () => {
+      const a = confirmBreathing();
+      expect(a.callerSeq).toBe(0);
+      expect(go(a, rep(6000, 0)).outcome).toEqual({ accepted: false, reason: 'reply_superseded' });
+    });
+    it('refuses when reply.at is not the recorded utterance time, accepts when it is', () => {
+      const a = noteCallerSpoke(confirmBreathing(), 6000);
+      expect(a.callerAt).toBe(6000);
+      expect(go(a, rep(6001, a.callerSeq)).outcome.reason).toBe('reply_superseded');
+      expect(go(a, rep(6000, a.callerSeq)).outcome).toEqual({ accepted: true });
+    });
+    it('refuses when seq is wrong even though the time matches', () => {
+      const a = noteCallerSpoke(confirmBreathing(), 6000);
+      expect(go(a, rep(6000, a.callerSeq + 1)).outcome.reason).toBe('reply_superseded');
+      expect(go(a, rep(6000, a.callerSeq - 1)).outcome.reason).toBe('reply_superseded');
+    });
+    it('an utterance with an unusable time can never be bound to', () => {
+      const a = noteCallerSpoke(confirmBreathing(), NaN);
+      expect(a.callerAt).toBeNull();
+      expect(go(a, rep(6000, a.callerSeq)).outcome.reason).toBe('reply_superseded');
+    });
+  });
+});
+
+type CoachEventLike = Parameters<typeof applyCoachEvent>[1];

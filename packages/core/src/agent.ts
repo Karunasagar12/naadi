@@ -27,6 +27,8 @@ export const CONFIRM_TTL_MS = 12000;
 export const STOP_MIN_CONFIDENCE = 0.85;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
 export const MAX_STOP_REFUSALS = 4;
+/** The most a non-human clock may jump ahead of the high-water mark in one call. */
+export const MAX_CLOCK_JUMP_MS = 10 * 60 * 1000;
 
 export type StopKind = 'breathing' | 'crew';
 
@@ -43,7 +45,8 @@ export interface ReplyEvidence {
   /**
    * The `AgentState.callerSeq` after `noteCallerSpoke` ran for the utterance this evidence comes from.
    * The server calls `noteCallerSpoke` for EVERY caller utterance, including the reply itself, before it
-   * builds evidence from it. A later utterance (a correction) makes this stale: `reply_superseded`.
+   * builds evidence from it, with `seq` = the new `callerSeq` and `at` = the time it passed to
+   * `noteCallerSpoke`. A later utterance (a correction) makes this stale: `reply_superseded`.
    */
   seq: number;
   /** False when the text is the agent's own speech or the count picked up by the mic. */
@@ -110,9 +113,24 @@ export interface AgentState {
   episode: number;
   /** Increases on every caller utterance (noteCallerSpoke). */
   callerSeq: number;
+  /** The utterance time given to noteCallerSpoke for the latest utterance; null if unusable or none yet. */
+  callerAt: number | null;
   /** Every refused stop_cpr since compressions last started; at 4 the outcomes point to the buttons. */
   stopRefusalsThisCpr: number;
-  /** High-water mark of every `now` seen; a call with an earlier `now` is refused (clock rollback). */
+  /**
+   * High-water mark of the clock, so expired evidence cannot be revived by sending an earlier `now`.
+   * Rules (all tested):
+   * - Only ACCEPTED work moves it: an accepted tool call, a machine event the gate let through,
+   *   `applyFallbackIntent`, or a successful `notePlayed`. A refused call never moves it, so one bad call
+   *   with a huge `now` cannot lock the session.
+   * - `noteCallerSpoke` never moves it: its `at` is an utterance time and may come from another clock;
+   *   it is stored in `callerAt` only.
+   * - Tool calls, network events, fallback intents and `notePlayed` are refused (ignored) when `now` is
+   *   before it or more than 10 minutes ahead of it (once it is above 0): `bad_arguments`.
+   * - Human actions (origin 'user') and timers (origin 'timer') are NEVER refused for clock reasons: the
+   *   machine gets the effective time, clamped into [lastNow, lastNow + 10 min], so the stop buttons can
+   *   never be dead.
+   */
   lastNow: number;
   facts: string[];
   ledger: LedgerEntry[];
@@ -125,22 +143,37 @@ export interface ToolContext {
 }
 
 export function initialAgentState(coach: CoachState): AgentState {
-  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, episode: 0, callerSeq: 0, stopRefusalsThisCpr: 0, lastNow: 0, facts: [], ledger: [] };
+  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, episode: 0, callerSeq: 0, callerAt: null, stopRefusalsThisCpr: 0, lastNow: 0, facts: [], ledger: [] };
 }
 
 /**
  * The caller said something new (call this for EVERY utterance, including the one a reply is built from):
  * bump the version so in-flight tool calls go stale, and the sequence so earlier replies are superseded.
- * An unusable or backwards `at` still counts as an utterance; it just does not move the clock.
+ * `at` is the utterance time and is stored as `callerAt`; the evidence built from this utterance must carry
+ * the same `seq` and `at`. It never moves the clock. An unusable `at` still counts as an utterance (so
+ * earlier replies are superseded) but nothing can then be bound to it.
  */
 export function noteCallerSpoke(s: AgentState, at: number): AgentState {
   if (!isState(s)) return s;
-  return { ...s, version: s.version + 1, callerSeq: s.callerSeq + 1, lastNow: advance(s.lastNow, at) };
+  const usable = typeof at === 'number' && Number.isFinite(at);
+  return { ...s, version: s.version + 1, callerSeq: s.callerSeq + 1, callerAt: usable ? at : null };
 }
 
 /** Defensive: a state the caller passed may be null or the wrong type; the pure functions never throw. */
 function isState(s: unknown): s is AgentState {
   return typeof s === 'object' && s !== null && typeof (s as AgentState).version === 'number' && typeof (s as AgentState).coach === 'object' && (s as AgentState).coach !== null;
+}
+
+/** A non-human `now` is usable when finite, not before the high-water mark and not absurdly far ahead. */
+function clockOk(lastNow: number, now: unknown): now is number {
+  return typeof now === 'number' && Number.isFinite(now) && now >= lastNow && (lastNow === 0 || now <= lastNow + MAX_CLOCK_JUMP_MS);
+}
+
+/** The time a human action or timer is applied at: never refused, clamped into [lastNow, lastNow + 10 min]. */
+function effectiveTime(lastNow: number, now: unknown): number {
+  let n = typeof now === 'number' && Number.isFinite(now) ? now : lastNow;
+  n = Math.max(n, lastNow);
+  return lastNow > 0 ? Math.min(n, lastNow + MAX_CLOCK_JUMP_MS) : n;
 }
 
 /** The high-water mark after seeing `now`; unusable values leave it alone. */
@@ -152,7 +185,7 @@ function advance(lastNow: number, now: unknown): number {
 export function notePlayed(s: AgentState, confirmationId: number, now: number): AgentState {
   if (!isState(s)) return s;
   const c = s.confirmation;
-  if (!Number.isFinite(now) || now < s.lastNow || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
+  if (!clockOk(s.lastNow, now) || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
   return { ...s, lastNow: now, confirmation: { ...c, playedAt: now } };
 }
 
@@ -242,7 +275,8 @@ function refuse(s: AgentState, call: unknown, ctx: ToolContext, reason: RefusalR
     phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
   };
   return {
-    state: { ...s, confirmation, lastNow: advance(s.lastNow, ctx.now), ledger: [...s.ledger, entry] },
+    // A refused call never moves the clock.
+    state: { ...s, confirmation, ledger: [...s.ledger, entry] },
     effects: [],
     outcome: { accepted: false, reason, ...extra },
   };
@@ -303,7 +337,9 @@ function originAllowed(e: CoachEvent, origin: EventOrigin): boolean {
  * 'user' (a button, RESET, READY, RESUME, language pick: a human action), 'timer' (the runtime's timers),
  * or 'network' (the simulated network and news). An event from the wrong origin is ignored and written
  * to the ledger as refused (`origin_not_allowed`). Voice-sourced INTENT events are ignored: speech only
- * counts through `applyTool`. A `now` earlier than the high-water mark is ignored (`bad_arguments`).
+ * counts through `applyTool`; the drop is written to the ledger as refused (`origin_not_allowed`).
+ * Clock: origin 'network' with a `now` before the high-water mark or over 10 minutes ahead is ignored
+ * (`bad_arguments`); origins 'user' and 'timer' are never refused for the clock (see `AgentState.lastNow`).
  * It runs the machine, bumps the version, and ends any open confirmation whenever the phase enters or
  * leaves a CONFIRM_* phase, so a reply that answered an earlier question can never answer a new one.
  */
@@ -326,11 +362,20 @@ export function applyCoachEvent(s: AgentState, rawEvent: CoachEvent, origin: Eve
   }
   if (typeof e.type !== 'string' || !EVENT_TYPES.includes(e.type)) return refused('bad_arguments', s.lastNow, 'unknown');
   // What the caller says reaches the machine only as a tool call, never as a raw voice event.
-  if (e.type === 'INTENT' && e.source === 'voice') return { state: s, effects: [] };
-  const stamp = 'now' in e ? e.now : s.lastNow;
-  if (!originAllowed(e, origin)) return refused('origin_not_allowed', typeof stamp === 'number' ? stamp : s.lastNow, e.type);
-  if (typeof stamp !== 'number' || !Number.isFinite(stamp) || stamp < s.lastNow) return refused('bad_arguments', typeof stamp === 'number' ? stamp : s.lastNow, e.type);
-  if (e.type === 'INTENT' && !(INTENTS as unknown[]).includes(e.intent)) return refused('bad_arguments', stamp, e.type);
+  const raw = 'now' in e ? e.now : s.lastNow;
+  const rawAt = typeof raw === 'number' ? raw : s.lastNow;
+  if (e.type === 'INTENT' && e.source === 'voice') return refused('origin_not_allowed', rawAt, e.type);
+  if (!originAllowed(e, origin)) return refused('origin_not_allowed', rawAt, e.type);
+  if (e.type === 'INTENT' && !(INTENTS as unknown[]).includes(e.intent)) return refused('bad_arguments', rawAt, e.type);
+  let stamp: number;
+  if (origin === 'user' || origin === 'timer') {
+    // Human actions and timers are never refused for clock reasons.
+    stamp = effectiveTime(s.lastNow, raw);
+    if ('now' in e) e = { ...e, now: stamp } as CoachEvent;
+  } else {
+    if (!clockOk(s.lastNow, raw)) return refused('bad_arguments', rawAt, e.type);
+    stamp = raw;
+  }
   return runMachineEvent(s, e, stamp);
 }
 
@@ -363,10 +408,12 @@ function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool
 }
 
 /**
- * The keyword coach's route, for a turn the agent cannot handle (it is down): sends the intent to the
+ * The keyword coach's route, for a turn the agent cannot handle (it is down). The server may call this
+ * ONLY while the agent is unavailable for that turn; it is not a second way for the agent to act. Every
+ * call is written to the ledger (tool name 'fallback_intent'). It sends the intent sends the intent to the
  * machine as a voice event under the machine's own rules, which already require the thing itself
  * ("breathing normally", "the ambulance is here"), never a bare yes. Confirmation clearing, the clock and
- * the ledger (tool name 'fallback_intent') work as in `applyCoachEvent`.
+ * the ledger work as in `applyCoachEvent`; the clock rules are those of a tool call.
  */
 export function applyFallbackIntent(s: AgentState, intent: Intent, now: number): { state: AgentState; effects: Effect[] } {
   if (!isState(s)) return { state: s, effects: [] };
@@ -377,7 +424,7 @@ export function applyFallbackIntent(s: AgentState, intent: Intent, now: number):
     };
     return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] };
   }
-  if (typeof now !== 'number' || !Number.isFinite(now) || now < s.lastNow) {
+  if (!clockOk(s.lastNow, now)) {
     const entry: LedgerEntry = {
       at: typeof now === 'number' && Number.isFinite(now) ? now : s.lastNow, version: s.version, tool: 'fallback_intent', accepted: false,
       reason: 'bad_arguments', phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
@@ -445,7 +492,7 @@ function applyToolInner(s: AgentState, call: ToolCall, rawCtx: ToolContext): Res
   } catch {
     return refuse(s, { tool: 'unknown' }, { now: s.lastNow, version: NaN }, 'bad_arguments');
   }
-  if (!Number.isFinite(ctx.now) || !Number.isFinite(ctx.version) || ctx.now < s.lastNow) {
+  if (!clockOk(s.lastNow, ctx.now) || !Number.isFinite(ctx.version)) {
     // Unusable or rolled-back clock: expiry is measured in real elapsed time, so never go backwards.
     const name = (() => { try { const t = (call as { tool?: unknown } | null)?.tool; return typeof t === 'string' ? t.slice(0, 64) : 'unknown'; } catch { return 'unknown'; } })();
     return refuse(s, { tool: name }, { now: Number.isFinite(ctx.now) ? ctx.now : s.lastNow, version: ctx.version }, 'bad_arguments');
@@ -583,7 +630,9 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   if (!conf) return refuse(s, t, ctx, 'no_confirmation_asked');
   if (conf.kind !== t.kind || phaseForKind(conf.kind) !== s.coach.phase) return fail('confirmation_kind_mismatch');
   if (conf.episode !== s.episode) return fail('confirmation_superseded');
-  if (reply.seq !== s.callerSeq) return refuse(s, t, ctx, 'reply_superseded');
+  // The evidence must come from the latest recorded utterance: same sequence AND same time. Zero means
+  // the server never recorded an utterance at all.
+  if (s.callerSeq === 0 || reply.seq !== s.callerSeq || reply.at !== s.callerAt) return refuse(s, t, ctx, 'reply_superseded');
   if (conf.playedAt === null) return fail('question_not_finished');
   if (!(ctx.now >= conf.playedAt && conf.playedAt >= conf.askedAt)) return fail('bad_arguments');
   if (ctx.now - conf.playedAt > CONFIRM_TTL_MS) return fail('confirmation_expired');
