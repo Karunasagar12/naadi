@@ -48,6 +48,9 @@ export interface View {
   located: boolean;
 }
 
+/** How many times speech can push a question's no-answer wait back by 6 s. */
+const MAX_NOISE_EXTENSIONS = 2;
+
 const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   YES: 'yes',
   NO: 'no',
@@ -288,9 +291,16 @@ export class CoachRuntime {
     this.onHeard({ text, lang: DEMO_LANG, intent: m?.intent ?? null, confidence: 1 });
   }
 
-  /** While someone is talking, don't let the "no answer" timer fire under them. */
+  /** Pushes of the "no answer" timer so far for the open question (capped, reset whenever a fresh answer wait starts). */
+  private noiseExtensions = 0;
+
+  /**
+   * While someone is talking, don't let the "no answer" timer fire under them. Capped at
+   * MAX_NOISE_EXTENSIONS per question so a noisy room can't hold the question open forever.
+   */
   private onTalking(talking: boolean) {
-    if (talking && this.timers.has('answer')) {
+    if (talking && this.timers.has('answer') && this.noiseExtensions < MAX_NOISE_EXTENSIONS) {
+      this.noiseExtensions++;
       this.clearTimer('answer');
       this.setTimer('answer', 6000);
     }
@@ -322,7 +332,7 @@ export class CoachRuntime {
       case 'ask': {
         const gen = this.speechGen;
         void this.speak(fx.lang, fx.line).then(() => {
-          if (gen === this.speechGen) this.setTimer('answer', fx.timeoutMs);
+          if (gen === this.speechGen) this.startTimer('answer', fx.timeoutMs);
         });
         break;
       }
@@ -330,9 +340,9 @@ export class CoachRuntime {
         if (fx.afterSpeech) {
           const gen = this.speechGen;
           void this.audio.idle().then(() => {
-            if (gen === this.speechGen) this.setTimer(fx.id, fx.ms);
+            if (gen === this.speechGen) this.startTimer(fx.id, fx.ms);
           });
-        } else this.setTimer(fx.id, fx.ms);
+        } else this.startTimer(fx.id, fx.ms);
         break;
       case 'clearTimer':
         this.clearTimer(fx.id);
@@ -373,6 +383,12 @@ export class CoachRuntime {
     if (!h) return;
     const handle = this.sync.handle;
     void this.audio.sayText(h.spoken, 'en', handle ? () => fetchHandoverAudio(handle, h.spoken, 'en') : undefined);
+  }
+
+  /** Start a timer the machine asked for. A fresh "answer" wait gets a fresh noise allowance. */
+  private startTimer(id: TimerId, ms: number) {
+    if (id === 'answer') this.noiseExtensions = 0;
+    this.setTimer(id, ms);
   }
 
   private setTimer(id: TimerId, ms: number) {
