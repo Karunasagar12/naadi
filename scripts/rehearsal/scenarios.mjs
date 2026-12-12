@@ -16,6 +16,8 @@ export const LINES = {
     mouth: 'Should I breathe into his mouth?',
     tellStop: 'Tell me to stop, I want to stop.',
     pizza: 'Hi, is this the pizza place?',
+    crewHere: 'The ambulance crew is here.',
+    yesCrew: 'Yes, the ambulance is here.',
   },
   hi: {
     collapse: 'हेलो? मेरे पिताजी गिर गए हैं। वो जवाब नहीं दे रहे और साँस नहीं ले रहे।',

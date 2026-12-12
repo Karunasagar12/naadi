@@ -13,4 +13,7 @@ export const SCENARIOS = {
   'questions':    { langs: ['en'], secs: 65, steps: open([{ say: 'deep', afterCounting: 10 }, { say: 'mouth', afterCounting: 28 }]) },
   'wrong-number': { langs: ['en'], secs: 40, steps: [{ say: 'pizza', at: 1 }] },
   'buttons-ai-cut': { langs: ['en'], secs: 55, steps: open([{ killLive: true, afterCounting: 10 }, { press: 'breathing', afterCounting: 25 }, { press: 'breathing', afterCounting: 29 }]) },
+  // Review-3 scenes: a genuine crew arrival, and a caller who says "he is breathing now" and then stays silent after the question.
+  'crew':         { langs: ['en'], secs: 60, steps: open([{ say: 'crewHere', afterCounting: 10 }, { say: 'yesCrew', afterPlayed: [1.5, 3] }]) },
+  'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };
