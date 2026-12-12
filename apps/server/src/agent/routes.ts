@@ -29,15 +29,12 @@ const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
 const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
 
-/** A session lasts about two hours at OpenAI; cap ours the same. */
-const SESSION_MAX_MS = 2 * 3600_000;
 const KEEPALIVE_MS = 15_000;
 const MAX_HUBS = 500;
 
 interface Hub {
   session: AgentSession | null;
   subs: Set<(ev: AgentStreamEvent) => void>;
-  maxTimer: unknown;
 }
 
 export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
@@ -53,6 +50,13 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     clear: (h) => clearTimeout(h as NodeJS.Timeout),
   };
   const hubs = new Map<string, Hub>();
+  /** Sessions each incident has started, for its lifetime cap. */
+  const startedPer = new Map<string, number>();
+  const liveCount = () => {
+    let n = 0;
+    for (const h of hubs.values()) if (h.session?.live) n++;
+    return n;
+  };
 
   const hubFor = (id: string): Hub => {
     let h = hubs.get(id);
@@ -65,7 +69,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
           }
         }
       }
-      h = { session: null, subs: new Set(), maxTimer: null };
+      h = { session: null, subs: new Set() };
       hubs.set(id, h);
     }
     return h;
@@ -97,6 +101,10 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     if (!openai) return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = hubFor(inc.id);
     if (hub.session?.live) return reply.code(409).send({ error: 'session_live' });
+    // Costs are capped. A live session is never evicted to make room: the newcomer is refused.
+    if (liveCount() >= ctx.config.agentMaxSessions || (startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) {
+      return reply.code(503).send({ reason: 'agent_unavailable' });
+    }
     const session = new AgentSession({
       incidentId: inc.id,
       lang: body.data.lang,
@@ -109,16 +117,19 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
       timers,
       fixedLines: ctx.config.agentFixedLines,
       brainModel: ctx.config.agentBrainModel,
+      maxMs: ctx.config.agentMaxMinutes * 60_000,
     });
     // Claim the slot before the first await so a second request gets 409.
     hub.session = session;
+    startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
+    if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
     try {
       const sdp = await session.start(body.data.sdp);
-      hub.maxTimer = timers.set(() => session.close('max_duration'), SESSION_MAX_MS);
       return reply.code(201).send({ sdp });
     } catch {
       session.close('start_failed');
       hub.session = null;
+      startedPer.set(inc.id, (startedPer.get(inc.id) ?? 1) - 1);
       return reply.code(503).send({ reason: 'agent_unavailable' });
     }
   });
@@ -185,7 +196,6 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     closeAll() {
       for (const h of hubs.values()) {
         h.session?.close('server_closing');
-        if (h.maxTimer != null) timers.clear(h.maxTimer);
       }
     },
   };

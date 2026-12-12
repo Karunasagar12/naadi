@@ -7,6 +7,8 @@
 
 export const UTTERANCE_GAP_MS = 700;
 export const TRANSCRIPT_LAG_MS = 900;
+/** An utterance is cut at this length and finished, so one endless stream of words cannot grow without bound. */
+export const MAX_UTTERANCE_CHARS = 2000;
 /** How far back a coach line still counts as something the microphone could be hearing. */
 export const ECHO_WINDOW_MS = 8000;
 
@@ -33,6 +35,7 @@ export class Utterances {
   constructor(
     private readonly gapMs = UTTERANCE_GAP_MS,
     private readonly lagMs = TRANSCRIPT_LAG_MS,
+    private readonly maxChars = MAX_UTTERANCE_CHARS,
   ) {}
 
   private close(): Utterance {
@@ -49,7 +52,7 @@ export class Utterances {
     let finished: Utterance | null = null;
     if (this.open && arrivedAt - this.open.lastArrival >= this.gapMs) finished = this.close();
     if (!this.open) this.open = { text: '', firstArrival: arrivedAt, lastArrival: arrivedAt };
-    this.open.text += delta;
+    this.open.text = (this.open.text + delta).slice(0, this.maxChars);
     this.open.lastArrival = arrivedAt;
     if (eventId !== undefined) this.open.lastEventId = eventId;
     return finished;
@@ -59,6 +62,16 @@ export class Utterances {
   flush(now: number): Utterance | null {
     if (!this.open || now - this.open.lastArrival < this.gapMs) return null;
     return this.close();
+  }
+
+  /** True once the open utterance reached the cap: finish it with `flushNow`. */
+  get full(): boolean {
+    return this.open !== null && this.open.text.length >= this.maxChars;
+  }
+
+  /** Finish the open utterance now, whatever the silence. */
+  flushNow(): Utterance | null {
+    return this.open ? this.close() : null;
   }
 
   /** True while an utterance is still being collected. */

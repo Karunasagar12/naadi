@@ -81,3 +81,23 @@ describe('isEcho', () => {
     expect(isEcho(u('...'), [], COUNT)).toBe(true);
   });
 });
+
+describe('Utterances cap', () => {
+  it('cuts at the cap and is full', () => {
+    const x = new Utterances(700, 900, 2000);
+    expect(x.push('x'.repeat(2500), 1000)).toBeNull();
+    expect(x.full).toBe(true);
+    const u = x.flushNow()!;
+    expect(u.text.length).toBe(2000);
+    expect(x.full).toBe(false);
+    expect(x.pending).toBe(false);
+  });
+  it('joins deltas until the cap', () => {
+    const x = new Utterances(700, 900, 10);
+    x.push('abcdef', 1000);
+    expect(x.full).toBe(false);
+    x.push('ghijklmn', 1100);
+    expect(x.full).toBe(true);
+    expect(x.flushNow()!.text).toBe('abcdefghij');
+  });
+});

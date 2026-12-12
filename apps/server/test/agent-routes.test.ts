@@ -15,11 +15,26 @@ let app: FastifyInstance;
 let fake: FakeOpenAI;
 let base: string;
 
+let manual: ReturnType<typeof clockOf> | null = null;
+function clockOf() {
+  let t = 0;
+  let id = 0;
+  const q = new Map<number, { at: number; fn: () => void }>();
+  return {
+    timers: { set: (fn: () => void, ms: number) => { q.set(++id, { at: t + ms, fn }); return id; }, clear: (h: unknown) => void q.delete(h as number) },
+    advance(ms: number) {
+      t += ms;
+      for (const [h, e] of [...q]) if (e.at <= t) { q.delete(h); e.fn(); }
+    },
+  };
+}
+
 async function boot(env: Record<string, string> = {}, withFake = true) {
+  manual = clockOf();
   dir = mkdtempSync(path.join(tmpdir(), 'naadi-routes-'));
   const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), ...env });
   fake = fakeOpenAI();
-  app = await buildApp({ config, store: new Store(dir, config.retentionMs), agent: withFake ? { openai: fake } : {}, synth: null });
+  app = await buildApp({ config, store: new Store(dir, config.retentionMs), agent: withFake ? { openai: fake, timers: manual!.timers } : {}, synth: null });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 }
@@ -206,6 +221,34 @@ describe('agent routes', () => {
   });
 });
 
+describe('caps', () => {
+  it('503 agent_unavailable beyond AGENT_MAX_SESSIONS, and the live session is not evicted', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '1' });
+    const a = await incident();
+    const b = await incident();
+    expect((await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+    const r = await post(`/api/agent/${b.id}/session`, b.token, { sdp: 'x', lang: 'en' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ reason: 'agent_unavailable' });
+    expect((await post(`/api/agent/${a.id}/button`, a.token, { action: 'not_breathing' })).status).toBe(204);
+    // a slot frees when the first session ends
+    manual!.advance(3 * 60_000);
+    expect((await post(`/api/agent/${b.id}/session`, b.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+  });
+
+  it('at most 3 sessions per incident over its lifetime', async () => {
+    await boot({});
+    const a = await incident();
+    for (let i = 0; i < 3; i++) {
+      expect((await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+      manual!.advance(3 * 60_000); // idle close
+    }
+    const r = await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ reason: 'agent_unavailable' });
+  });
+});
+
 describe('without a key', () => {
   beforeEach(() => boot({}, false));
 
@@ -229,6 +272,10 @@ describe('config', () => {
     expect(d.agentBrainModel).toBe('gpt-6.3-astra');
     expect(d.agentFixedLines).toBe('clip');
     expect(loadConfig({ AGENT_FIXED_LINES: 'nonsense' }).agentFixedLines).toBe('clip');
+    expect([d.agentMaxSessions, d.agentMaxPerIncident, d.agentMaxMinutes]).toEqual([20, 3, 30]);
+    const e = loadConfig({ AGENT_MAX_SESSIONS: '5', AGENT_MAX_SESSIONS_PER_INCIDENT: '2', AGENT_SESSION_MAX_MINUTES: '10' });
+    expect([e.agentMaxSessions, e.agentMaxPerIncident, e.agentMaxMinutes]).toEqual([5, 2, 10]);
+    expect(loadConfig({ AGENT_MAX_SESSIONS: '0' }).agentMaxSessions).toBe(20);
   });
 });
 void reportTokenOf;

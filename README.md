@@ -54,6 +54,9 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `OPENAI_API_KEY` | Live coach on `/coach2` (agent-coach branch): the server starts GPT-Live sessions and checks stop replies with the Decisions API. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
 | `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach | `gpt-6.3-astra` |
 | `AGENT_FIXED_LINES` | `clip` plays the fixed lines as recorded clips in the browser; `live` has the Live voice read them exactly | `clip` |
+| `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
+| `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
+| `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
 | `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
 | `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
 | `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |

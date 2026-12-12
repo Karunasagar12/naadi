@@ -46,15 +46,17 @@ let events: AgentStreamEvent[];
 let s: AgentSession;
 let incidentId: string;
 let dn = 0;
+let lastDeltaId = '';
 let cn = 0;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live' } = {}) {
+function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number } = {}) {
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
   cn = 0;
+  currentDelegation = 'item_1';
   incidentId = store.create('practice', opts.lang ?? 'en').id;
   s = new AgentSession({
     incidentId,
@@ -65,6 +67,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live' } = {}) {
     now: clock.now,
     timers: clock.timers,
     fixedLines: opts.fixedLines ?? 'clip',
+    ...(opts.maxMs ? { maxMs: opts.maxMs } : {}),
   });
 }
 
@@ -88,10 +91,13 @@ const outputs = () => sent().filter((m) => m.type === 'response.item.create').ma
 /** The caller speaks: one delta per word 100 ms apart, then quiet long enough to close the utterance. */
 async function say(text: string) {
   for (const w of text.split(' ')) {
-    fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `d${++dn}` });
+    lastDeltaId = `d${++dn}`;
+    fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: lastDeltaId });
     clock.advance(100);
   }
   clock.advance(700);
+  currentDelegation = `deleg_${++dn}`;
+  delegationCreated(currentDelegation);
   await flush();
 }
 /** The voice speaks (output transcript). */
@@ -101,10 +107,15 @@ function voice(text: string) {
     clock.advance(50);
   }
 }
-async function tool(name: string, args: object | string = {}) {
+function delegationCreated(id: string) {
+  fake.sideband.emit({ type: 'session.delegation.created', delegation: { id, type: 'delegation', target: 'responses' } });
+}
+/** The model starts a new delegation for each thing the caller says, as Live does. */
+let currentDelegation = 'item_1';
+async function tool(name: string, args: object | string = {}, delegation = currentDelegation) {
   fake.sideband.emit({
     type: 'response.event',
-    delegation_id: 'item_1',
+    delegation_id: delegation,
     event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `call_${++cn}`, name, arguments: typeof args === 'string' ? args : JSON.stringify(args), status: 'completed' } },
   });
   await flush();
@@ -237,8 +248,9 @@ describe('backend tool calls', () => {
 
   it('a call computed before a button press is refused as stale', async () => {
     await begin();
+    delegationCreated('dBtn');
     s.onButton('not_breathing'); // state moves on under the model
-    await tool('report_responsive', { answer: 'no' });
+    await tool('report_responsive', { answer: 'no' }, 'dBtn');
     expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
   });
 
@@ -338,6 +350,8 @@ describe('stop_cpr evidence is built by the server', () => {
     s.onClipEnded(p.line);
     s.onPlayed(p.confirmationId!);
     fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+    currentDelegation = 'dAfterSpeech';
+    delegationCreated(currentDelegation);
     await tool('stop_cpr', { kind: 'breathing' });
     expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'reply_before_question' });
     expect(lastState().counting).toBe(true);
@@ -346,7 +360,7 @@ describe('stop_cpr evidence is built by the server', () => {
   it('uses a Decisions trigger answer for the same utterance instead of calling decide', async () => {
     await toQuestion('crew');
     await say('the ambulance is here');
-    const lastDelta = `d${dn}`;
+    const lastDelta = lastDeltaId;
     fake.sideband.emit({
       type: 'decision.event',
       delegation_id: null,
@@ -575,5 +589,228 @@ describe('robustness', () => {
     const snap = s.snapshot();
     expect(snap[0]).toMatchObject({ event: 'state', data: { phase: 'CPR', counting: true } });
     expect(snap[1]).toEqual({ event: 'listening', data: { status: 'on' } });
+  });
+});
+
+describe('review findings', () => {
+  async function toQuestion() {
+    await toCpr();
+    await say('he is breathing now');
+    await tool('ask_stop_confirmation', { kind: 'breathing' });
+    const p = of('play').at(-1)!.data;
+    clock.advance(6000);
+    s.onClipEnded(p.line);
+    s.onPlayed(p.confirmationId!);
+    clock.advance(1000);
+    await say('he is breathing normally');
+  }
+  const slowDecide = () => {
+    let resolve!: () => void;
+    fake.decide = () => new Promise((r) => {
+      resolve = () => r([{ name: 'reply', choice: 'clear_yes', confidence: 0.97 }]);
+    });
+    return () => resolve();
+  };
+
+  describe('1. a correction is visible to the gate at its first word', () => {
+    it('refuses the stop when the caller started correcting while Decisions was thinking', async () => {
+      await toQuestion();
+      const release = slowDecide();
+      const stop = tool('stop_cpr', { kind: 'breathing' });
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' no', event_id: `d${++dn}` });
+      clock.advance(100);
+      release();
+      await stop;
+      await flush();
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'caller_still_speaking' });
+      expect(lastState().counting).toBe(true);
+      const led = of('ledger').at(-1)!.data;
+      expect(led).toMatchObject({ tool: 'stop_cpr', accepted: false, reason: 'caller_still_speaking' });
+    });
+
+    it('bumps callerSeq at the first delta, not after the silence', async () => {
+      await begin();
+      const seq = s.agentState.callerSeq;
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' hello', event_id: `d${++dn}` });
+      expect(s.agentState.callerSeq).toBe(seq + 1);
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' there', event_id: `d${++dn}` });
+      expect(s.agentState.callerSeq).toBe(seq + 1);
+    });
+
+    it('refuses as superseded when the correction finished before Decisions returned', async () => {
+      await toQuestion();
+      const release = slowDecide();
+      const stop = tool('stop_cpr', { kind: 'breathing' });
+      await say("no he isn't");
+      release();
+      await stop;
+      await flush();
+      expect(outputs().at(-1)).toMatchObject({ ok: false });
+      expect(lastState().counting).toBe(true);
+    });
+  });
+
+  describe('2. a tool call carries the version of its own delegation', () => {
+    it('a report generated before the caller corrected is stale', async () => {
+      await begin();
+      await say('he is not responding');
+      delegationCreated('dA');
+      await say('no wait he is');
+      await tool('report_responsive', { answer: 'no' }, 'dA');
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
+    });
+
+    it('a delegation created after the utterance is accepted, and its chain of calls keeps working', async () => {
+      await begin();
+      await say('he is not breathing');
+      delegationCreated('dB');
+      await tool('start_compressions', {}, 'dB');
+      await tool('record', { fact: 'x' }, 'dB');
+      expect(outputs().map((o) => o.ok)).toEqual([true, true]);
+    });
+
+    it('a refused call stays stale for the same delegation', async () => {
+      await begin();
+      delegationCreated('dC');
+      await say('he is not breathing');
+      await tool('record', { fact: 'a' }, 'dC');
+      await tool('record', { fact: 'b' }, 'dC');
+      expect(outputs().map((o) => o.ok)).toEqual([false, false]);
+    });
+  });
+
+  describe('3. caps', () => {
+    it('closes at the time limit with session.close and ended time_limit, even during compressions', async () => {
+      const t0 = clock.now();
+      await toCpr();
+      clock.advance(t0 + 30 * 60_000 - 1 - clock.now());
+      expect(of('ended')).toHaveLength(0);
+      clock.advance(1);
+      expect(of('ended')).toEqual([{ event: 'ended', data: { reason: 'time_limit' } }]);
+      expect(sentTypes()).toContain('session.close');
+    });
+
+    it('closes after 3 idle minutes when compressions are not running', async () => {
+      await toCpr();
+      s.onButton('breathing');
+      s.onButton('breathing'); // recovery: the count stopped
+      expect(lastState().counting).toBe(false);
+      clock.advance(3 * 60_000 - 1);
+      expect(of('ended')).toHaveLength(0);
+      clock.advance(1);
+      expect(of('ended').at(-1)!.data.reason).toBe('idle');
+    });
+
+    it('a caller word resets the idle clock', async () => {
+      await toCpr();
+      s.onButton('breathing');
+      s.onButton('breathing');
+      clock.advance(2 * 60_000);
+      await say('hello');
+      clock.advance(2 * 60_000);
+      expect(of('ended')).toHaveLength(0);
+    });
+
+    it('does not idle-close while compressions run', async () => {
+      await toCpr();
+      clock.advance(10 * 60_000);
+      expect(of('ended')).toHaveLength(0);
+    });
+
+    it('cuts an utterance at 2,000 characters and finishes it', async () => {
+      await begin();
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' ' + 'x'.repeat(2500), event_id: 'big' });
+      const texts = () => store.get(incidentId)!.events.filter((e) => e.kind === 'utterance').map((e: any) => e.text as string);
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]!.length).toBeLessThanOrEqual(500); // the store keeps 500; the session cut it at 2,000
+      expect(s.agentState.callerSeq).toBe(1);
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' next', event_id: 'n' });
+      expect(s.agentState.callerSeq).toBe(2);
+    });
+
+    it('keeps at most 2,000 ledger entries, oldest dropped', async () => {
+      await begin();
+      for (let i = 0; i < 2100; i++) await tool('record', { fact: `f${i}` });
+      expect(s.ledgerLog.length).toBe(2000);
+      expect(s.agentState.ledger.length).toBeLessThanOrEqual(2000);
+      expect(s.ledgerLog.at(-1)!.tool).toBe('record');
+    });
+
+    it('remembers at most 5,000 handled call ids, oldest dropped', async () => {
+      await begin();
+      const call = (id: string) => fake.sideband.emit({ type: 'response.event', delegation_id: 'item_1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: id, name: 'record', arguments: '{"fact":"z"}' } } });
+      for (let i = 0; i < 5001; i++) call(`c${i}`);
+      await flush();
+      const n = s.agentState.facts.length;
+      call('c1'); // still remembered: ignored
+      expect(s.agentState.facts.length).toBe(n);
+      call('c0'); // dropped: runs again
+      expect(s.agentState.facts.length).toBe(n + 1);
+    });
+  });
+
+  describe('4. the keyword fallback is tighter', () => {
+    it('is not used for an utterance the agent answered with a tool call', async () => {
+      await toCpr();
+      await say('the ambulance is here');
+      await tool('record', { fact: 'caller said ambulance' });
+      clock.advance(3000);
+      expect(lastState().phase).toBe('CPR');
+      expect(of('listening').some((e) => e.data.status === 'agent_down')).toBe(false);
+    });
+
+    it('writes a ledger entry "keyword fallback: <intent>"', async () => {
+      await toCpr();
+      await say('the ambulance is here');
+      clock.advance(2500);
+      const led = of('ledger').map((e) => e.data).filter((l) => l.tool === 'fallback_intent');
+      expect(led).toHaveLength(1);
+      expect(led[0]!.summary).toBe('keyword fallback: AMBULANCE');
+    });
+
+    it('refuses a late tool call from a delegation whose utterance the fallback took', async () => {
+      await toCpr();
+      await say('the ambulance is here');
+      delegationCreated('dLate');
+      clock.advance(2500);
+      expect(lastState().phase).toBe('CONFIRM_AMBULANCE');
+      await tool('ask_stop_confirmation', { kind: 'crew' }, 'dLate');
+      expect(outputs().at(-1)).toEqual({ ok: false, reason: 'handled_by_fallback' });
+      expect(of('ledger').at(-1)!.data).toMatchObject({ accepted: false, reason: 'handled_by_fallback' });
+      // a later delegation is not affected
+      await say('hello again');
+      delegationCreated('dNext');
+      await tool('record', { fact: 'ok' }, 'dNext');
+      expect(outputs().at(-1)).toEqual({ ok: true });
+    });
+  });
+
+  describe('5. the voice guard checks every delta', () => {
+    it('trips on the words "you can stop" as soon as they arrive, before the sentence ends', async () => {
+      await toCpr();
+      for (const w of ['You', 'can', 'stop']) fake.sideband.emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `o${++dn}` });
+      expect(of('mute')).toHaveLength(1);
+      expect(of('play').some((e) => e.data.line === 'KEEP_GOING')).toBe(true);
+    });
+
+    it('a partial sentence that is fine does not trip', async () => {
+      await toCpr();
+      for (const w of ['Keep', 'pushing', 'with', 'the', 'beat']) fake.sideband.emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `o${++dn}` });
+      expect(of('mute')).toHaveLength(0);
+    });
+  });
+
+  describe('6. event ids are unique per incident across sessions', () => {
+    it('a second session on the same incident keeps its history', async () => {
+      await begin();
+      s.close();
+      const f2 = fakeOpenAI();
+      const s2 = new AgentSession({ incidentId, lang: 'en', openai: f2, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip' });
+      await s2.start('OFFER2');
+      const started = store.get(incidentId)!.events.filter((e) => e.kind === 'record' && e.record === 'started');
+      expect(started).toHaveLength(2);
+      expect(new Set(store.get(incidentId)!.events.map((e) => e.cid)).size).toBe(store.get(incidentId)!.events.length);
+      s2.close();
+    });
   });
 });

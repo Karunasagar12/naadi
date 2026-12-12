@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   applyCoachEvent,
   applyFallbackIntent,
@@ -27,7 +28,7 @@ import {
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, thinkingFor } from './prompts.js';
-import { ECHO_WINDOW_MS, Utterances, isEcho, type Utterance } from './utterances.js';
+import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, type Utterance } from './utterances.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -48,13 +49,22 @@ export const LIVE_PLAYED_GAP_MS = 2500;
 export const CLIP_FALLBACK_MS = 15_000;
 /** A rough length for a line the voice speaks itself, for timers that start after speech. */
 export const SPOKEN_ESTIMATE_MS = 4000;
+/** A session is closed after this long, whatever is happening (AGENT_SESSION_MAX_MINUTES). */
+export const DEFAULT_MAX_MS = 30 * 60_000;
+/** A session with no caller words and no compressions running is closed after this long. */
+export const IDLE_MS = 3 * 60_000;
+export const MAX_LEDGER_ENTRIES = 2000;
+export const MAX_HANDLED_CALLS = 5000;
+const MAX_DELEGATIONS = 200;
 /** How long a half-finished voice sentence may sit before it is checked anyway. */
 const SENTENCE_QUIET_MS = 900;
 
 export type Step = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
 export type ListeningStatus = 'on' | 'off' | 'agent_down';
 export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
-export type LedgerView = LedgerEntry & { summary: string };
+/** Reasons the session itself adds to the gate's `RefusalReason`s. */
+export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback';
+export type LedgerView = Omit<LedgerEntry, 'reason'> & { reason?: RefusalReason | SessionRefusal; summary: string };
 
 /** The contract with the browser (plan 2, "The contract between server and browser"). */
 export type AgentStreamEvent =
@@ -81,6 +91,8 @@ export interface AgentSessionDeps {
   fixedLines: 'clip' | 'live';
   /** The reasoning model for Responses delegation. */
   brainModel?: string;
+  /** Hard length of the session in ms. */
+  maxMs?: number;
 }
 
 export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
@@ -146,7 +158,8 @@ const ACCEPTED_TEXT: Record<string, string> = {
   fallback_intent: 'keyword fallback acted on what was heard',
 };
 
-export function summaryOf(e: Pick<LedgerEntry, 'tool' | 'accepted' | 'reason'>): string {
+export function summaryOf(e: Pick<LedgerEntry, 'tool' | 'accepted' | 'reason'>, fallbackIntent?: string): string {
+  if (e.tool === 'fallback_intent' && e.accepted && fallbackIntent) return `keyword fallback: ${fallbackIntent}`;
   const label = TOOL_LABEL[e.tool] ?? e.tool.replace(/^event:/, '').replace(/_/g, ' ');
   if (e.accepted) return ACCEPTED_TEXT[e.tool] ?? `${label} accepted`;
   return `${label} refused: ${e.reason ? REASON_TEXT[e.reason] : 'refused'}`;
@@ -178,7 +191,16 @@ export class AgentSession {
   private flushH: unknown = null;
   private lastUtt: { text: string; at: number; seq: number; fromCaller: boolean; eventId?: string } | null = null;
   private readonly answers = new Map<string, Answer>();
-  private callVersion = 0;
+  /** The utterance the caller is in the middle of, or just finished: its sequence and start time. */
+  private curUtt: { seq: number; at: number } | null = null;
+  /** The gate version each delegation was created at, and the caller sequence then. */
+  private readonly delegations = new Map<string, { version: number; seq: number }>();
+  /** Caller sequences whose utterance the keyword fallback took: later tool calls for them are refused. */
+  private readonly fallbackSeqs = new Set<number>();
+  private fallbackIntent: string | undefined;
+  private limitH: unknown = null;
+  private idleH: unknown = null;
+  private readonly cidPrefix = randomBytes(4).toString('hex');
   private readonly handled = new Set<string>();
   private readonly respTimers = new Set<unknown>();
 
@@ -242,7 +264,8 @@ export class AgentSession {
     this.d.store.append(this.d.incidentId, { kind: 'lang', lang: this.d.lang }, this.d.now(), this.nextCid());
     this.d.emit({ event: 'listening', data: { status: 'on' } });
     this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
-    this.callVersion = this.agent.version;
+    this.limitH = this.d.timers.set(() => this.close('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
+    this.armIdle();
     return created.sdp;
   }
 
@@ -251,7 +274,7 @@ export class AgentSession {
     this.closed = true;
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers, ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers, ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -260,6 +283,13 @@ export class AgentSession {
     this.clipQueue = [];
     this.clipPlaying = null;
     this.liveConfirm = null;
+    if (this.started) {
+      try {
+        this.sb?.send({ type: 'session.close' });
+      } catch {
+        /* already gone */
+      }
+    }
     try {
       this.sb?.close();
     } catch {
@@ -303,6 +333,16 @@ export class AgentSession {
     this.finishClip();
   }
 
+  /** Idle: no caller words for IDLE_MS and no compressions running. Compressions keep a session alive. */
+  private armIdle(): void {
+    if (this.idleH != null) this.d.timers.clear(this.idleH);
+    this.idleH = this.d.timers.set(() => {
+      this.idleH = null;
+      if (this.agent.coach.beatOn) this.armIdle();
+      else this.close('idle');
+    }, IDLE_MS);
+  }
+
   // ---------- Live events ----------
 
   private onLiveEvent(ev: any): void {
@@ -312,6 +352,7 @@ export class AgentSession {
       if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
       else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
       else if (type === 'decision.event') this.onDecision(ev);
+      else if (type === 'session.delegation.created') this.onDelegationCreated(ev);
       else if (type === 'response.event') this.onResponseEvent(ev);
     } catch {
       /* a malformed event never takes the session down */
@@ -339,14 +380,27 @@ export class AgentSession {
   // ----- caller speech
 
   private onInputDelta(ev: any): void {
-    const finished = this.utter.push(ev.delta, this.d.now(), typeof ev.event_id === 'string' ? ev.event_id : undefined);
-    if (finished) this.onUtterance(finished);
+    const arrival = this.d.now();
+    const wasOpen = this.utter.pending;
+    const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined);
+    if (finished) this.onUtteranceDone(finished);
+    if (!this.utter.pending) return; // an empty delta
+    this.armIdle();
+    // A new utterance begins at its FIRST word, so a correction is visible to the gate at once
+    // (evidence built from an earlier reply is then superseded) instead of after the silence.
+    if (!wasOpen || finished) this.onUtteranceStart(arrival - TRANSCRIPT_LAG_MS);
+    if (this.utter.full) {
+      const cut = this.utter.flushNow();
+      if (cut) this.onUtteranceDone(cut);
+    }
     if (this.flushH != null) this.d.timers.clear(this.flushH);
-    this.flushH = this.d.timers.set(() => {
-      this.flushH = null;
-      const u = this.utter.flush(this.d.now());
-      if (u) this.onUtterance(u);
-    }, 700);
+    this.flushH = this.utter.pending
+      ? this.d.timers.set(() => {
+          this.flushH = null;
+          const u = this.utter.flush(this.d.now());
+          if (u) this.onUtteranceDone(u);
+        }, 700)
+      : null;
   }
 
   private recentCoach(at: number): string[] {
@@ -355,35 +409,60 @@ export class AgentSession {
     return out;
   }
 
-  private onUtterance(u: Utterance): void {
-    if (!u.text) return;
-    const echo = isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
-    // Before anything else uses it: the version moves on and earlier replies are superseded.
-    this.agent = noteCallerSpoke(this.agent, u.at);
-    this.callVersion = this.agent.version;
-    this.lastUtt = { text: u.text, at: u.at, seq: this.agent.callerSeq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
-    this.d.store.append(this.d.incidentId, { kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now(), this.nextCid());
+  /** The caller began speaking. Before anything else uses it: the version moves on, earlier replies are superseded. */
+  private onUtteranceStart(at: number): void {
+    this.agent = noteCallerSpoke(this.agent, at);
+    this.curUtt = { seq: this.agent.callerSeq, at };
     this.emitState();
+  }
+
+  private onUtteranceDone(u: Utterance): void {
+    const cur = this.curUtt;
+    if (!u.text || !cur || cur.at !== u.at) return;
+    const echo = isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
+    this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.d.store.append(this.d.incidentId, { kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now(), this.nextCid());
     const h = this.d.timers.set(() => {
       this.respTimers.delete(h);
-      this.onNoResponse(u.text, echo);
+      this.onNoResponse(u.text, echo, cur.seq);
     }, AGENT_TIMEOUT_MS);
     this.respTimers.add(h);
   }
 
   /** No tool call and no speech in time: the keyword coach handles this turn. The count is unaffected. */
-  private onNoResponse(text: string, echo: boolean): void {
+  private onNoResponse(text: string, echo: boolean, seq: number): void {
     if (this.closed) return;
     this.setListening('agent_down');
-    if (echo) return;
+    if (echo) return; // never feed the fallback the coach's own voice
     const match = matchIntent(text, this.d.lang);
     if (!match) return;
     const before = this.agent.ledger.length;
     const r = applyFallbackIntent(this.agent, match.intent, this.d.now());
     this.agent = r.state;
+    this.fallbackIntent = match.intent;
     this.flushLedger(before);
+    this.fallbackIntent = undefined;
+    // A late tool call from the agent for this same utterance is refused: the fallback already took it.
+    this.fallbackSeqs.add(seq);
     this.runEffects(r.effects);
     this.afterChange();
+  }
+
+  private onDelegationCreated(ev: any): void {
+    const id = ev?.delegation?.id;
+    if (typeof id !== 'string') return;
+    this.delegationAt(id);
+  }
+
+  /** The gate version and caller sequence a delegation was created at (recorded the first time it is seen). */
+  private delegationAt(id: string): { version: number; seq: number } {
+    let d = this.delegations.get(id);
+    if (!d) {
+      d = { version: this.agent.version, seq: this.agent.callerSeq };
+      this.delegations.set(id, d);
+      if (this.delegations.size > MAX_DELEGATIONS) this.delegations.delete(this.delegations.keys().next().value!);
+    }
+    return d;
   }
 
   private onDecision(ev: any): void {
@@ -408,11 +487,14 @@ export class AgentSession {
     this.outBuf += ev.delta;
     const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
     const rest = /[.!?।]\s*$/.test(this.outBuf) ? '' : (parts.pop() ?? '');
-    for (const sentence of parts) this.checkSentence(sentence, this.outPhase);
     this.outBuf = rest;
+    for (const sentence of parts) this.checkSentence(sentence, this.outPhase);
+    // Every delta: the sentence so far is checked too, so "you can stop" trips as its words arrive.
+    // Limit: audio already sent cannot be retracted. The mute plus KEEP_GOING is a correction, not a guarantee.
+    if (this.outBuf) this.guard(this.outBuf, this.outPhase);
     if (this.outH != null) this.d.timers.clear(this.outH);
     this.outH = null;
-    if (rest) {
+    if (this.outBuf) {
       this.outH = this.d.timers.set(() => {
         this.outH = null;
         const s = this.outBuf;
@@ -427,7 +509,11 @@ export class AgentSession {
     if (!text) return;
     this.coachRecent.push({ text, at: this.d.now() });
     if (this.coachRecent.length > 20) this.coachRecent.shift();
-    const v = guardSpeech(text, this.d.lang, phase);
+    this.guard(text, phase);
+  }
+
+  private guard(text: string, phase: Phase): void {
+    const v = guardSpeech(text.trim(), this.d.lang, phase);
     if (v.ok) return;
     const now = this.d.now();
     if (now < this.guardUntil) return; // already corrected this stretch of speech
@@ -463,12 +549,20 @@ export class AgentSession {
     if (!item || item.type !== 'function_call' || typeof item.call_id !== 'string' || typeof item.name !== 'string') return;
     if (this.handled.has(item.call_id)) return;
     this.handled.add(item.call_id);
+    if (this.handled.size > MAX_HANDLED_CALLS) this.handled.delete(this.handled.values().next().value!);
     this.agentResponded();
-    this.onToolCall(item.call_id, item.name, typeof item.arguments === 'string' ? item.arguments : '').catch(() => {});
+    const delegation = typeof ev.delegation_id === 'string' ? ev.delegation_id : 'none';
+    this.onToolCall(item.call_id, item.name, typeof item.arguments === 'string' ? item.arguments : '', delegation).catch(() => {});
   }
 
-  private async onToolCall(callId: string, name: string, rawArgs: string): Promise<void> {
-    const version = this.callVersion;
+  private async onToolCall(callId: string, name: string, rawArgs: string, delegationId: string): Promise<void> {
+    // The version this call was generated for: that of its own delegation, not whatever is current now.
+    const d = this.delegationAt(delegationId);
+    if (this.fallbackSeqs.has(d.seq)) {
+      this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[name] ?? name} refused: the keyword fallback already handled what the caller said`);
+      return;
+    }
+    const version = d.version;
     let args: Record<string, unknown> = {};
     try {
       const parsed = JSON.parse(rawArgs || '{}');
@@ -484,7 +578,15 @@ export class AgentSession {
       case 'report_breathing': call = { tool: name, answer: args.answer }; break;
       case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
       case 'start_compressions': case 'restart_cpr': call = { tool: name }; break;
-      case 'stop_cpr': call = await this.stopCall(args.kind); break;
+      case 'stop_cpr': {
+        call = await this.stopCall(args.kind);
+        // A stop may only rest on a COMPLETED reply that is still the latest thing the caller said.
+        if (call === null) {
+          this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking');
+          return;
+        }
+        break;
+      }
       default: call = { tool: name };
     }
     const before = this.agent.ledger.length;
@@ -496,14 +598,33 @@ export class AgentSession {
     this.afterChange();
     const out: Record<string, unknown> = r.outcome.accepted ? { ok: true } : { ok: false, reason: r.outcome.reason };
     if (r.outcome.pointToButtons) out.use_buttons = true;
-    this.sendLive({ type: 'response.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(out) } });
-    this.sendLive({ type: 'response.create' });
-    // The model has now been told the outcome, so its next call is computed against this state.
-    this.callVersion = this.agent.version;
+    this.replyToModel(callId, out);
+    // The model has now been told an accepted outcome, so this delegation's next call is computed against this state.
+    if (r.outcome.accepted) d.version = this.agent.version;
   }
 
-  /** `stop_cpr` with evidence the server built: the latest caller utterance and the Decisions answer. */
+  private replyToModel(callId: string, out: Record<string, unknown>): void {
+    this.sendLive({ type: 'response.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(out) } });
+    this.sendLive({ type: 'response.create' });
+  }
+
+  /** A refusal the session itself makes (the gate is not asked): written to the ledger and told to the model. */
+  private refuseHere(callId: string, tool: string, reason: SessionRefusal, summary: string): void {
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool, accepted: false, reason,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
+    });
+    this.replyToModel(callId, { ok: false, reason });
+  }
+
+  /** True while the caller is mid-utterance, or began a new one after the last completed utterance. */
+  private callerSpeaking(): boolean {
+    return this.utter.pending || (this.lastUtt !== null && this.lastUtt.seq !== this.agent.callerSeq);
+  }
+
+  /** `stop_cpr` with evidence the server built; `null` when the caller is still speaking. */
   private async stopCall(kind: unknown): Promise<unknown> {
+    if (this.callerSpeaking()) return null;
     const u = this.lastUtt;
     const now = this.d.now();
     if (!u || (kind !== 'breathing' && kind !== 'crew')) {
@@ -526,6 +647,8 @@ export class AgentSession {
       } catch {
         /* Decisions down: the stop is refused, compressions continue */
       }
+      // The caller may have started correcting while Decisions was thinking: nothing is applied on the old reply.
+      if (this.callerSpeaking()) return null;
     }
     return { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } };
   }
@@ -669,17 +792,21 @@ export class AgentSession {
     const phase = this.agent.coach.phase;
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
+      if (!this.closed && this.started) this.armIdle();
       this.d.store.append(this.d.incidentId, { kind: 'phase', phase }, this.d.now(), this.nextCid());
     }
     this.emitState();
   }
 
   private flushLedger(from: number): void {
-    for (const e of this.agent.ledger.slice(from)) this.pushLedger({ ...e, summary: summaryOf(e) });
+    for (const e of this.agent.ledger.slice(from)) this.pushLedger({ ...e, summary: summaryOf(e, this.fallbackIntent) });
+    // The gate's own ledger is capped too, after the new entries were read.
+    if (this.agent.ledger.length > MAX_LEDGER_ENTRIES) this.agent = { ...this.agent, ledger: this.agent.ledger.slice(-MAX_LEDGER_ENTRIES) };
   }
 
   private pushLedger(v: LedgerView): void {
     this.ledgerLog.push(v);
+    if (this.ledgerLog.length > MAX_LEDGER_ENTRIES) this.ledgerLog.splice(0, this.ledgerLog.length - MAX_LEDGER_ENTRIES);
     this.d.emit({ event: 'ledger', data: v });
   }
 
@@ -693,7 +820,7 @@ export class AgentSession {
   }
 
   private nextCid(): string {
-    return `s:agent:${this.d.incidentId}:${++this.cid}`;
+    return `s:agent:${this.d.incidentId}:${this.cidPrefix}:${++this.cid}`;
   }
 }
 
