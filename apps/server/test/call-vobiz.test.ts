@@ -105,12 +105,12 @@ describe('vobiz hangup api', () => {
   });
   it('an error never carries the token, the call id or the body', async () => {
     const { base } = await serve(500);
-    const err = await realVobiz({ authId: 'MA_TEST', authToken: TOKEN, apiBase: base }).hangup('CALL-SECRET-9').catch((e) => e as Error);
+    const err = await realVobiz({ authId: 'MA_TEST', authToken: TOKEN, apiBase: base }).hangup('CALL-SECRET-9').then(() => new Error('no error'), (e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect(String(err.message)).not.toMatch(/NEVER-LEAK|CALL-SECRET|secret|MA_TEST/);
   });
   it('a network failure is an error without the token', async () => {
-    const err = await realVobiz({ authId: 'MA_TEST', authToken: TOKEN, apiBase: 'http://127.0.0.1:1/api/v1' }).hangup('c').catch((e) => e as Error);
+    const err = await realVobiz({ authId: 'MA_TEST', authToken: TOKEN, apiBase: 'http://127.0.0.1:1/api/v1' }).hangup('c').then(() => new Error('no error'), (e: Error) => e);
     expect(String(err.message)).not.toContain(TOKEN);
   });
 });
