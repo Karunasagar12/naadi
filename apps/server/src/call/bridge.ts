@@ -2,7 +2,7 @@ import type { Lang, LineId } from '@naadi/core';
 import type { LiveCallSocket, OpenAIClient } from '../agent/openai.js';
 import { readExactly } from '../agent/prompts.js';
 import type { AgentSession, AgentTimers } from '../agent/session.js';
-import type { AgentTransport } from '../agent/transport.js';
+import type { AgentTransport, OperatorHooks } from '../agent/transport.js';
 import { bufferToPcm, downsample24to8, pcmToBuffer, peak, ulawDecode, ulawEncode, upsample8to24 } from './g711.js';
 import type { VobizClient } from './vobiz.js';
 
@@ -28,6 +28,8 @@ export interface CallBridgeDeps {
   vobiz: VobizClient;
   openai: OpenAIClient;
   agent: AgentSession;
+  /** The operator's tools (send_link, end_call) for this call's session. */
+  operator?: OperatorHooks;
   /** Vobiz's call id, for hanging up. Never logged. */
   callId: string;
   liveConfig: (format: LiveFormat) => object;
@@ -89,7 +91,7 @@ export class CallBridge implements AgentTransport {
     }
     this.sock = r.sock;
     try {
-      this.d.agent.startCall(r.sock, this, { sessionId: r.id, maxMs: this.d.maxMs });
+      this.d.agent.startCall(r.sock, this, { sessionId: r.id, maxMs: this.d.maxMs, ...(this.d.operator ? { operator: this.d.operator } : {}) });
     } catch {
       r.sock.close();
       this.finish('live_unavailable');
@@ -304,6 +306,7 @@ export class CallBridge implements AgentTransport {
   private finish(reason: string): void {
     if (this.finished) return;
     this.finished = true;
+    const sock = this.sock;
     this.sock = null;
     for (const s of this.says.splice(0)) {
       if (s.startH != null) this.d.timers.clear(s.startH);
@@ -314,6 +317,15 @@ export class CallBridge implements AgentTransport {
     this.closing = null;
     // The Live voice ends; the machine and the count carry on in the incident (buttons only).
     this.d.agent.releaseLive(reason);
+    // The call's own Live socket is closed here as well: after a handover the session no longer owns it.
+    if (sock) {
+      try {
+        sock.send({ type: 'session.close' });
+        sock.close();
+      } catch {
+        /* already gone */
+      }
+    }
     if (reason !== 'call_closed') {
       // The error never carries the call id or credentials.
       this.d.vobiz.hangup(this.d.callId).catch(() => {});

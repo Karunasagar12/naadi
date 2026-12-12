@@ -36,6 +36,17 @@ export interface Config {
   agentMaxPerIncident: number;
   /** Hard length of one live coach session, in minutes (AGENT_SESSION_MAX_MINUTES). */
   agentMaxMinutes: number;
+  /** The phone line. Names only in the repo; values come from the environment and never reach a response or a log. */
+  vobizAuthId: string | null;
+  vobizAuthToken: string | null;
+  twilioAccountSid: string | null;
+  twilioApiKeySid: string | null;
+  twilioApiKeySecret: string | null;
+  twilioFrom: string | null;
+  /** After a text message is sent, how long with no screen join before the operator mentions it again (CALL_LINK_TIMEOUT_MS). */
+  callLinkTimeoutMs: number;
+  /** The longest one call may last, in minutes (CALL_MAX_MINUTES). */
+  callMaxMinutes: number;
 }
 
 export interface RateConfig {
@@ -89,6 +100,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     agentMaxSessions: perMin(env.AGENT_MAX_SESSIONS, 20),
     agentMaxPerIncident: perMin(env.AGENT_MAX_SESSIONS_PER_INCIDENT, 3),
     agentMaxMinutes: perMin(env.AGENT_SESSION_MAX_MINUTES, 30),
+    vobizAuthId: blank(env.VOBIZ_AUTH_ID),
+    vobizAuthToken: blank(env.VOBIZ_AUTH_TOKEN),
+    twilioAccountSid: blank(env.TWILIO_ACCOUNT_SID),
+    twilioApiKeySid: blank(env.TWILIO_API_KEY_SID),
+    twilioApiKeySecret: blank(env.TWILIO_API_KEY_SECRET),
+    twilioFrom: blank(env.TWILIO_FROM),
+    callLinkTimeoutMs: perMin(env.CALL_LINK_TIMEOUT_MS, 40_000),
+    callMaxMinutes: perMin(env.CALL_MAX_MINUTES, 20),
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),

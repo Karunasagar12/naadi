@@ -24,6 +24,7 @@ import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
 import { registerAgentRoutes, type AgentDeps } from './agent/routes.js';
+import { registerCallRoutes, type CallDeps } from './call/routes.js';
 import { Store, consoleView, reportTokenOf, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
 
 const LangZ = z.enum(LANGS);
@@ -57,6 +58,8 @@ export interface AppDeps {
   logger?: boolean;
   /** Injected in tests so nothing calls OpenAI. Without `openai`, a key in the config turns the real client on. */
   agent?: AgentDeps;
+  /** The phone line: Vobiz and Twilio, faked in tests. */
+  call?: CallDeps;
 }
 
 function bearer(req: FastifyRequest): string | undefined {
@@ -711,6 +714,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     address: who,
   });
   app.addHook('onClose', async () => agentRoutes.closeAll());
+
+  // ---------- phone line ----------
+
+  registerCallRoutes({
+    app,
+    config,
+    store,
+    deps: deps.call ?? {},
+    agent: agentRoutes.hub,
+    now: deps.agent?.now ?? Date.now,
+    timers: deps.agent?.timers ?? {
+      set: (fn, ms) => {
+        const h = setTimeout(fn, ms);
+        h.unref?.();
+        return h;
+      },
+      clear: (h) => clearTimeout(h as NodeJS.Timeout),
+    },
+    address: who,
+  });
 
   // ---------- the web app ----------
 

@@ -510,6 +510,16 @@ export class AgentSession {
 
   // ---------- the phone line: a call as the incident's transport ----------
 
+  /** The language of the machine's lines now (a call's operator may have switched it). */
+  get language(): 'en' | 'hi' {
+    return this.lang;
+  }
+
+  /** A web session was prepared during a call and waits to take the floor. */
+  get hasPendingWeb(): boolean {
+    return this.pendingWeb?.id != null;
+  }
+
   /** Who holds the floor now. Only that transport's caller audio, tool calls and speech count. */
   get floor(): Floor {
     return this.floorOf;
@@ -575,6 +585,8 @@ export class AgentSession {
 
   /** The call is over: end the Live voice only. The machine, its timers and the count carry on (buttons only). */
   releaseLive(reason: string): void {
+    // Only the call's own Live session: after the screen took the floor this is no longer the call's to end.
+    if (this.floorOf !== 'call') return;
     this.guarded(() => this.endLive(reason));
   }
 

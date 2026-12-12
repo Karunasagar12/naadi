@@ -57,6 +57,10 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
 | `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
+| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN` | Phone line (agent-coach branch): the Vobiz account id and auth token. The token verifies Vobiz's signed webhooks (Answer and Hangup) and ends a call through Vobiz's REST API. Held on the server only | Every call webhook is refused (`403`): the phone line is off |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM` | Phone line: the Twilio account, an API key pair and the sending number, for the text message with the link. Held on the server only | The text message fails and the operator coaches by voice only |
+| `CALL_LINK_TIMEOUT_MS` | Phone line: after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
+| `CALL_MAX_MINUTES` | Phone line: the longest one call may last | 20 |
 | `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
 | `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
 | `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |

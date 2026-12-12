@@ -12,6 +12,19 @@ export interface AgentDeps {
   openai?: OpenAIClient | null;
   now?: () => number;
   timers?: AgentTimers;
+  /** Tests: receives a function that finds the live session of an incident. */
+  sessionLookup?: (find: (id: string) => AgentSession | null) => void;
+}
+
+/** What the phone line needs from the agent routes. */
+export interface AgentHubApi {
+  openai: OpenAIClient | null;
+  /** Live sessions now, counting calls that are up. */
+  liveCount(): number;
+  /** Creates the incident's session for a call, if the global caps allow. `null` means refused. */
+  adoptCall(incidentId: string, addr: string, build: (emit: (ev: AgentStreamEvent) => void) => AgentSession): AgentSession | null;
+  /** What to do once the screen has taken the floor from this incident's call. */
+  setHandover(incidentId: string, fn: (() => Promise<void>) | null): void;
 }
 
 export interface AgentRouteCtx {
@@ -46,10 +59,17 @@ interface Hub {
   addr: string;
   /** A revive is in flight. */
   reviving: boolean;
+  /** A web session is being prepared, or waits to take the floor from a call: the timer that cancels it. */
+  preparing: boolean;
+  pending: unknown;
+  handover: (() => Promise<void>) | null;
   subs: Set<(ev: AgentStreamEvent) => void>;
 }
 
-export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; available(): boolean } {
+/** The screen has this long, after it joins a call's incident, to prove it can speak and hear. */
+export const HANDOVER_READY_MS = 15_000;
+
+export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; available(): boolean; hub: AgentHubApi } {
   const { app, store } = ctx;
   const openai: OpenAIClient | null = ctx.deps.openai !== undefined ? ctx.deps.openai : ctx.config.openaiKey ? realOpenAI(ctx.config.openaiKey) : null;
   const now = ctx.deps.now ?? Date.now;
@@ -102,7 +122,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
           }
         }
       }
-      h = { session: null, addr: '', reviving: false, subs: new Set() };
+      h = { session: null, addr: '', reviving: false, preparing: false, pending: null, handover: null, subs: new Set() };
       hubs.set(id, h);
     }
     return h;
@@ -133,9 +153,31 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     if (!openai) return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = hubFor(inc.id);
-    if (hub.session?.live || hub.reviving) return reply.code(409).send({ error: 'session_live' });
     // Too close to the purge: the incident would vanish under the session.
     if (inc.createdAt + ctx.config.retentionMs - PURGE_MARGIN_MS < now()) return reply.code(503).send({ reason: 'agent_unavailable' });
+    // A call holds the floor: the screen joins as a prepared session and waits, listened to by no one, until it is ready.
+    const call = hub.session;
+    if (call && call.floor === 'call' && call.live && !hub.reviving) {
+      if (hub.preparing || hub.pending != null) return reply.code(409).send({ error: 'handover_pending' });
+      if ((startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) return reply.code(503).send({ reason: 'agent_unavailable' });
+      startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
+      hub.preparing = true;
+      try {
+        const answer = await call.prepareWeb(body.data.sdp);
+        hub.pending = timers.set(() => {
+          hub.pending = null;
+          hub.session?.discardWeb();
+          if (hub.session) startedPer.set(inc.id, Math.max(0, (startedPer.get(inc.id) ?? 1) - 1));
+        }, HANDOVER_READY_MS);
+        return reply.code(201).send({ sdp: answer });
+      } catch {
+        startedPer.set(inc.id, Math.max(0, (startedPer.get(inc.id) ?? 1) - 1));
+        return reply.code(503).send({ reason: 'agent_unavailable' });
+      } finally {
+        hub.preparing = false;
+      }
+    }
+    if (hub.session?.live || hub.reviving) return reply.code(409).send({ error: 'session_live' });
     // Costs are capped. A live session is never evicted to make room: the newcomer is refused.
     const addr = ctx.address(req);
     if (
@@ -260,7 +302,55 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
 
+  // The screen reports it can speak and hear. If a call holds the floor, the floor passes to the screen now.
+  app.post<{ Params: { id: string } }>('/api/agent/:id/ready', async (req, reply) => {
+    if (ctx.limitedEvents(req, reply)) return;
+    const inc = ctx.incidentFor(req);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    const hub = hubs.get(inc.id);
+    const session = hub?.session;
+    if (!hub || !session) return reply.code(404).send({ error: 'no_session' });
+    // Nothing to take over (a plain web session, or the floor already passed): harmless.
+    if (session.floor !== 'call') return reply.code(204).send();
+    if (!session.hasPendingWeb) return reply.code(409).send({ error: 'no_handover' });
+    if (hub.pending != null) timers.clear(hub.pending);
+    hub.pending = null;
+    try {
+      await session.takeFloorForWeb();
+    } catch {
+      return reply.code(409).send({ error: 'handover_failed' });
+    }
+    const after = hub.handover;
+    hub.handover = null;
+    if (after) void after().catch(() => {});
+    return reply.code(204).send();
+  });
+
+  ctx.deps.sessionLookup?.((id) => hubs.get(id)?.session ?? null);
+
+  const hubApi: AgentHubApi = {
+    openai,
+    liveCount,
+    adoptCall(incidentId, addr, build) {
+      if (liveCount() >= ctx.config.agentMaxSessions) return null;
+      if ((startedPer.get(incidentId) ?? 0) >= ctx.config.agentMaxPerIncident) return null;
+      const hub = hubFor(incidentId);
+      if (hub.session && !hub.session.isClosed) return null;
+      startedPer.set(incidentId, (startedPer.get(incidentId) ?? 0) + 1);
+      const session = build((ev) => {
+        for (const sub of [...hub.subs]) sub(ev);
+      });
+      hub.session = session;
+      hub.addr = addr;
+      return session;
+    },
+    setHandover(incidentId, fn) {
+      hubFor(incidentId).handover = fn;
+    },
+  };
+
   return {
+    hub: hubApi,
     /** Whether a new live session could start right now (what /api/config reports). */
     available: () => openai !== null && liveCount() < ctx.config.agentMaxSessions,
     closeAll() {
