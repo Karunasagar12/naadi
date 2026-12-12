@@ -23,5 +23,5 @@ export const DEMO_SCRIPT: ScriptLine[] = [
   { phase: 'POSITION', afterMs: 1500, text: 'ஆமாம், கை வச்சுட்டேன்', en: "Yes, I've put my hands there" },
   { phase: 'CPR', afterMs: 14_000, text: 'எனக்கு பயமா இருக்கு', en: "I'm scared" },
   { phase: 'CPR', afterMs: 45_000, text: 'கை வலிக்குது, முடியல', en: "My arms hurt, I can't" },
-  { phase: 'CONFIRM_AMBULANCE', afterMs: 1500, text: 'ஆமாம், வந்துட்டாங்க', en: "Yes, they're here" },
+  { phase: 'CONFIRM_AMBULANCE', afterMs: 1500, text: 'ஆமாம், ஆம்புலன்ஸ் வந்துடுச்சு', en: "Yes, the ambulance is here" },
 ];

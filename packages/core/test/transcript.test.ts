@@ -38,6 +38,9 @@ describe('from transcript to coach state', () => {
     ['hi', ['एम्बुलेंस आ गई', 'हाँ', 'जी']],
     ['hi', ['ambulance bulao', 'haan']],
     ['ta', ['ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆமா']],
+    ['en', ['the ambulance is here', 'they are here']],
+    ['hi', ['एम्बुलेंस आ गई', 'वे आ गए']],
+    ['ta', ['ஆம்புலன்ஸ் வந்துடுச்சு', 'வந்துட்டாங்க']],
   ];
   it.each(keepsPushing)('%s: %j keeps CPR going', (lang, lines) => {
     const s = hear(lines, lang, cpr(lang));
@@ -46,10 +49,10 @@ describe('from transcript to coach state', () => {
   });
 
   const stops: Array<[Lang, string[], string]> = [
-    ['en', ['the ambulance is here', 'they are here'], 'HANDOVER'],
+    ['en', ['the ambulance is here', 'the ambulance is here'], 'HANDOVER'],
     ['en', ['he is breathing normally', 'breathing normally'], 'RECOVERY'],
-    ['hi', ['एम्बुलेंस आ गई', 'वे आ गए'], 'HANDOVER'],
-    ['ta', ['ஆம்புலன்ஸ் வந்துடுச்சு', 'வந்துட்டாங்க'], 'HANDOVER'],
+    ['hi', ['एम्बुलेंस आ गई', 'एम्बुलेंस आ गई'], 'HANDOVER'],
+    ['ta', ['ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆம்புலன்ஸ் வந்துடுச்சு'], 'HANDOVER'],
   ];
   it.each(stops)('%s: %j stops on a clear second answer', (lang, lines, phase) => {
     const s = hear(lines, lang, cpr(lang));

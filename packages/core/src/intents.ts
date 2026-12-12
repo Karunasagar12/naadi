@@ -170,6 +170,14 @@ const PHRASES: Record<Lang, Phrases> = {
       'सांस ले रहे',
       'साँस ले रही',
       'सांस ले रही',
+      'साँस ले रहा',
+      'सांस ले रहा',
+      'साँस चल रही',
+      'सांस चल रही',
+      'साँस चल रहा',
+      'सांस चल रहा',
+      'साँस चल रहे',
+      'सांस चल रहे',
       'साँस आ',
       'सांस आ',
       'होश आ',
@@ -177,6 +185,10 @@ const PHRASES: Record<Lang, Phrases> = {
       'आंखें खोल',
       'saans le rahe',
       'saans le rahi',
+      'saans le raha',
+      'saans chal rahi',
+      'saans chal raha',
+      'saans chal rahe',
       'saans aa',
       'hosh aa',
     ],
@@ -597,8 +609,10 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     ],
     breathes: ['ho rahi', 'chal rahi', 'chal raha', 'aa gayi', 'aa gai', 'le rahe', 'le raha', 'le rahi', 'shuru ho gayi', 'हो रही', 'चल रही', 'चल रहा', 'आ गई', 'आ गयी', 'ले रहे', 'ले रहा', 'ले रही', 'शुरू हो गई'],
     negation: ['nahi', 'nahin', 'band', 'ruk', 'नहीं', 'नही', 'बंद', 'रुक'],
-    weak: ['thoda', 'thodi', 'thodaa', 'halki', 'halka', 'dheere', 'dhire', 'kam', 'थोड़ा', 'थोड़ी', 'हल्की', 'हल्का', 'धीरे', 'कम'],
-    doubt: ['lagta', 'lag raha', 'lag rahi', 'jaise', 'लगता', 'लग रहा', 'लग रही', 'जैसे'],
+    weak: ['thoda', 'thodi', 'thodaa', 'halki', 'halka', 'dheere', 'dhire', 'kam', 'थोड़ा', 'थोड़ी', 'हल्की', 'हल्का', 'धीरे', 'कम',
+      // intermittent, noisy or hiccup-like breathing is not normal breathing
+      'kabhi kabhi', 'kabhi', 'awaaz', 'awaz', 'hichki', 'कभी कभी', 'कभी', 'आवाज', 'हिचकी'],
+    doubt: ['lagta', 'lag raha', 'lag rahi', 'jaise', 'jaisi', 'jaisa', 'लगता', 'लग रहा', 'लग रही', 'जैसे', 'जैसी', 'जैसा'],
   },
   ta: {
     ambulance: ['ம்புலன்', 'ம்புலென்', 'ம்புலேன்'],
@@ -607,8 +621,13 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     arrivedWord: /^van[dt]h?(uchu|uchi|uduchu|uduchi|uruchu|uruchi|aachu|aachi|achu|achi|utu|uttu|iruchu|irukku|iruku|utaanga|uttaanga|utanga|uttanga)$/,
     breathes: ['irukku', 'iruku', 'varudhu', 'varuthu', 'vidraanga', 'vidurar', 'இருக்கு', 'வருது', 'விடுறாங்க', 'விடுது'],
     negation: ['illa', 'illai', 'vidala', 'இல்ல', 'இல்லை', 'விடல', 'விடவில்லை'],
-    weak: ['konjam', 'kammi', 'kammiya', 'mella', 'meduvaa', 'கொஞ்சம்', 'குறைவா', 'குறைவாக', 'மெல்ல', 'கம்மி', 'கம்மியா'],
-    doubt: ['maadhiri', 'madhiri', 'maathiri', 'மாதிரி', 'தெரியுது'],
+    weak: ['konjam', 'kammi', 'kammiya', 'mella', 'meduvaa', 'கொஞ்சம்', 'குறைவா', 'குறைவாக', 'மெல்ல', 'கம்மி', 'கம்மியா', 'sathama', 'sathamaa', 'satham', 'சத்தமா', 'சத்தம்'],
+    doubt: [
+      'maadhiri', 'madhiri', 'maathiri', 'மாதிரி', 'தெரியுது',
+      'ninaikiren', 'ninaikkiren', 'nenaikiren', 'நினைக்கிறேன்', 'நெனைக்கிறேன்',
+      // "please look" / "isn't it": a request or a tag question, not a report
+      'paarunga', 'paarungal', 'பாருங்க', 'பாருங்கள்', 'thaane', 'தானே',
+    ],
   },
   te: {
     ambulance: ['బులెన్స', 'బులేన్స', 'బులన్స'],
@@ -617,8 +636,8 @@ const LOANWORDS: Record<LoanLang, Loanwords> = {
     arrivedWord: /^vac{1,2}h{0,2}(es|esh|ey)?indh?i$/,
     breathes: ['undi', 'vastondi', 'vastundi', 'vachindi', 'vachesindi', 'ఉంది', 'వస్తోంది', 'వచ్చింది', 'తీసుకుంటున్నారు'],
     negation: ['ledu', 'ledhu', 'లేదు'],
-    weak: ['koncham', 'konchem', 'takkuva', 'nemmadi', 'nemmadiga', 'కొంచెం', 'తక్కువ', 'నెమ్మది', 'నెమ్మదిగా'],
-    doubt: ['anipistondi', 'anipistundi', 'అనిపిస్తోంది', 'అనిపిస్తుంది'],
+    weak: ['koncham', 'konchem', 'takkuva', 'nemmadi', 'nemmadiga', 'కొంచెం', 'తక్కువ', 'నెమ్మది', 'నెమ్మదిగా', 'sabdam', 'sabdham', 'శబ్దం', 'appudappudu', 'అప్పుడప్పుడు'],
+    doubt: ['anipistondi', 'anipistundi', 'అనిపిస్తోంది', 'అనిపిస్తుంది', 'emo', 'ఏమో', 'kada', 'కదా', 'chuste', 'చూస్తే'],
   },
 };
 
@@ -723,6 +742,56 @@ function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' 
   return null;
 }
 
+/**
+ * Native-path breathing guard (issue #2). The same weak, negation and doubt words that guard the
+ * loanword path now guard the plain phrases too: "saans le rahe hai kabhi kabhi" (sometimes),
+ * "moochu vidraanga sathama" (noisy), "oopiri teesukuntunnaru emo" (maybe) are not "breathing normally".
+ * Abnormal or negated gives NOT_BREATHING, a guess gives UNSURE; both only keep CPR going.
+ */
+function nativeBreathingDoubt(norm: string, langs: LoanLang[]): 'NOT_BREATHING' | 'UNSURE' | null {
+  const has = (pick: (l: Loanwords) => string[]) => langs.some((l) => pick(LOANWORDS[l]).some((n) => containsPhrase(norm, n)));
+  if (has((l) => l.negation) || has((l) => l.weak) || EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return 'NOT_BREATHING';
+  if (has((l) => l.doubt) || EN_DOUBT.test(norm)) return 'UNSURE';
+  return null;
+}
+
+/** Question words that, anywhere in a short answer, make it a question: "kya woh jawab de rahe hain". */
+const QUESTION_WORDS = new Set([
+  'kya', 'kyaa', 'kaise', 'kab', 'kahan', 'kaun', 'kyun', 'kyu', 'क्या', 'कैसे', 'कब', 'कहाँ', 'कौन', 'क्यों',
+  'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
+  'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
+  // tag questions: "..., na?", "... kada?", "... thaane?", "... illaya?"
+  'na', 'ना', 'kada', 'కదా', 'thaane', 'தானే', 'illaya', 'இல்லையா',
+]);
+/** Tamil and Telugu write the question "-aa" as a vowel sign on the last word (and Tamil tags "-lla") ("சொல்றாங்களா", "స్పందిస్తున్నారా"). */
+const TA_TE_QUESTION_END = /[ாా]$|ல்ல$/;
+/** A bare "yes" with a question mark is still a yes. */
+const BARE_YES = new Set(['yes', 'yeah', 'yep', 'yup', 'haan', 'han', 'haanji', 'haan ji', 'ji', 'हाँ', 'हां', 'जी', 'हाँ जी', 'aama', 'aamaa', 'aamam', 'ஆமா', 'ஆமாம்', 'avunu', 'అవును']);
+function yesIsAQuestion(text: string, phrase: string): boolean {
+  const norm = normalize(text);
+  if (BARE_YES.has(norm)) return false;
+  // Judge only the sentence that holds the "yes": "Yes, he is awake. What do I do now?" is an answer.
+  const sentences = text.split(/(?<=[.!?？।])\s+/);
+  const own = sentences.find((sent) => containsPhrase(normalize(sent), phrase));
+  const sentence = own ?? text;
+  const sn = normalize(sentence);
+  if (/[?？]\s*$/.test(sentence.trim()) || EN_QUESTION.test(sn)) return true;
+  return sn.split(' ').some((w) => QUESTION_WORDS.has(w) || (TA_TE_QUESTION_END.test(w) && w !== 'ஆமா'));
+}
+
+/** Crew words within the two words before a bare arrival phrase ("ambulance wale aa gaye"). "Papa aa gaye" has none. */
+function crewJustBefore(norm: string, phrase: string): boolean {
+  const words = norm.split(' ');
+  const p = normalize(phrase).split(' ');
+  for (let i = 0; i + p.length <= words.length; i++) {
+    if (!p.every((w, k) => words[i + k] === w)) continue;
+    const before = words.slice(Math.max(0, i - 2), i);
+    const text = before.join(' ');
+    if (CREW.some((c) => (LATIN.test(normalize(c)) ? containsPhrase(text, c) : text.includes(normalize(c))))) return true;
+  }
+  return false;
+}
+
 /** Intents that can stop the beat or would be wrong to act on when negated or asked about. */
 const GUARDED: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED', 'TIRED', 'SCARED', 'YES'];
 /** Intents that a question can never be: "is the ambulance here yet?", "saans le rahe hai kya?". */
@@ -751,10 +820,25 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
   const loanBreath = loanLangs.map((l) => ({ l, r: loanBreathing(norm, l) })).find((x) => x.r);
   // "breathing ho rahi hai, ambulance aa gayi" has always been AMBULANCE; a loanword breathing report does not outrank it.
   const loanArrival = loanLangs.some((l) => loanAmbulanceArrival(norm, l) !== null);
+  // A plain native or romanised breathing phrase that comes with an abnormal or uncertain word is NOT_BREATHING or UNSURE.
+  const guardLangs: LoanLang[] = lang === null || lang === 'en' ? LOAN_LANGS : LOAN_LANGS.filter((l) => l === lang);
+  const nativeBreathingHit = sets.some((set) => set !== EN && (set.BREATHING ?? []).some((p) => containsPhrase(norm, p)));
+  const nativeDoubt = nativeBreathingHit ? nativeBreathingDoubt(norm, guardLangs) : null;
 
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
+    // A question is never a yes: "is he responding?", "kya woh jawab de rahe hain".
+    if (intent === 'YES' && yesIsAQuestion(text, phrase)) return false;
     if (asked && NOT_A_QUESTION.includes(intent)) return false;
+    // Plain native or romanised breathing phrases get the same refusals as the loanword form:
+    // conditionals, questions without "?", tag questions, other times, and a past or future marker after the phrase.
+    if (intent === 'BREATHING' && set !== EN) {
+      const words = norm.split(' ');
+      if (words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, set !== PHRASES.hi)) return false;
+      const p = normalize(phrase);
+      const at = norm.indexOf(p);
+      if (at >= 0 && norm.slice(at + p.length).trim().split(' ').slice(0, 3).some((w) => NOT_NOW.has(w))) return false;
+    }
     if (cancelled(norm, intent, cancelLangs)) return false;
     // News, calls, plans and the past are not the crew standing there ("ambulance ka phone aaya", "... aayi thi kal").
     if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' '), set !== PHRASES.hi))) return false;
@@ -770,11 +854,13 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
 
   for (const intent of INTENT_ORDER) {
     if (intent === 'NOT_BREATHING' && enBreath === 'NOT_BREATHING') return { intent, phrase: 'breathing (negated)' };
+    if (intent === 'NOT_BREATHING' && nativeDoubt === 'NOT_BREATHING') return { intent, phrase: 'breathing (abnormal or negated)' };
+    if (intent === 'UNSURE' && nativeDoubt === 'UNSURE') return { intent, phrase: 'breathing (a guess)' };
     if (intent === 'SCARED' && enResponsive === 'NO') return { intent: 'NO', phrase: 'responding (negated)' };
     for (const set of sets) {
       for (const phrase of set[intent] ?? []) {
         if (containsPhrase(norm, phrase) && allowed(intent, phrase, set)) {
-          if (intent === 'ARRIVED' && CREW.some((c) => containsPhrase(norm, c) || norm.includes(normalize(c)))) return { intent: 'AMBULANCE', phrase };
+          if (intent === 'ARRIVED' && crewJustBefore(norm, phrase)) return { intent: 'AMBULANCE', phrase };
           return { intent, phrase };
         }
       }

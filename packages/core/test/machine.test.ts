@@ -277,8 +277,12 @@ describe('beat stop invariant (randomised)', () => {
             (before.phase === 'CONFIRM_BREATHING' || before.phase === 'CONFIRM_AMBULANCE') &&
             ((ev.intent === 'YES' && ev.source === 'button') ||
               (before.phase === 'CONFIRM_BREATHING' && ev.intent === 'BREATHING') ||
-              (before.phase === 'CONFIRM_AMBULANCE' && (ev.intent === 'AMBULANCE' || ev.intent === 'ARRIVED')));
+              (before.phase === 'CONFIRM_AMBULANCE' && ev.intent === 'AMBULANCE'));
           expect(confirmedYes, `run ${run_} step ${i}: ${before.phase} + ${JSON.stringify(ev)}`).toBe(true);
+        }
+        // Someone who was breathing is only put back on CPR by "not breathing" (or the Resume button), never by a "no".
+        if (before.phase === 'RECOVERY' && s.phase === 'POSITION') {
+          expect(ev.type === 'RESUME' || (ev.type === 'INTENT' && ev.intent === 'NOT_BREATHING'), `run ${run_} step ${i}: RECOVERY + ${JSON.stringify(ev)}`).toBe(true);
         }
         // The beat flag and beat effects never disagree.
         const on = res.effects.filter((e) => e.type === 'beat');

@@ -94,7 +94,7 @@ describe('29 Nov retest: arrival needs the crew named', () => {
     expect(s.beatOn).toBe(true);
   });
 
-  it('once the crew is named, "aa gaye" confirms it', () => {
+  it('a bare "aa gaye" after the question no longer confirms it; naming the ambulance does', () => {
     const { s } = run([
       { type: 'START', mode: 'live', lang: 'hi', now: 0 },
       { type: 'INTENT', intent: 'NOT_BREATHING', source: 'voice', now: 2000 },
@@ -102,7 +102,9 @@ describe('29 Nov retest: arrival needs the crew named', () => {
       said('ambulance aa gayi', 'hi', 20000),
       said('haan, aa gaye', 'hi', 24000),
     ]);
-    expect(s.phase).toBe('HANDOVER');
+    expect(s.phase).toBe('CONFIRM_AMBULANCE');
+    expect(s.beatOn).toBe(true);
+    expect(run([said('ambulance aa gayi', 'hi', 26000)], s).s.phase).toBe('HANDOVER');
   });
 });
 
