@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ReplyEvidence } from '../src/index.js';
 import { applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
 
 const started = () => {
@@ -77,7 +78,7 @@ describe('agent gate: locked stop', () => {
     expect(r.state.coach.beatOn).toBe(true);
     return notePlayed(r.state, r.state.confirmation!.id, 5000);
   };
-  const stop = (a: ReturnType<typeof asked>, reply: ReturnType<typeof good>, now = 7000) =>
+  const stop = (a: ReturnType<typeof asked>, reply: ReplyEvidence, now = 7000) =>
     applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply }, { now, version: a.version });
 
   it('stops only with every piece of evidence', () => {
