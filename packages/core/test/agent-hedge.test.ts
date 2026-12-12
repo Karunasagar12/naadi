@@ -53,6 +53,78 @@ describe('isHedged', () => {
   });
 });
 
+describe('isHedged sees through the ways a hedge can be dressed up', () => {
+  const ZWSP = '\u200B', ZWJ = '\u200D', ZWNJ = '\u200C', NBSP = '\u00A0', WJ = '\u2060', BOM = '\uFEFF', SHY = '\u00AD';
+  it.each([
+    ['hyphen', 'I-think the ambulance is here'],
+    ['underscore', 'i_think the ambulance is here'],
+    ['zero-width space', `I${ZWSP}think the ambulance is here`],
+    ['zero-width space after the space', `I ${ZWSP}think the ambulance is here`],
+    ['zero-width non-joiner', `I${ZWNJ}think the ambulance is here`],
+    ['word joiner', `I${WJ}think the ambulance is here`],
+    ['byte-order mark', `I${BOM}think the ambulance is here`],
+    ['soft hyphen inside a word', `may${SHY}be the ambulance is here`],
+    ['non-breaking space', `I${NBSP}think the ambulance is here`],
+    ['double and mixed spaces', 'I   think  the ambulance is here'],
+    ['tabs and newlines', 'I\t\nthink the ambulance is here'],
+    ['capitals', 'MAYBE the ambulance is here'],
+    ['split word with a hyphen', 'may-be the ambulance is here'],
+    ['en and em dashes', 'I\u2013think the ambulance is here, perhaps\u2014yes'],
+    ['punctuation between the words', 'I. think the ambulance is here'],
+    ['full-width letters', '\uFF29 \uFF54\uFF48\uFF49\uFF4E\uFF4B the ambulance is here'],
+    ['zero-width joiner in a Devanagari marker', `शा${ZWJ}यद ambulance aa gayi`],
+    ['zero-width joiner at the end', `ambulance aa gayi शायद${ZWJ}`],
+    ['zero-width non-joiner in a Devanagari marker', `शा${ZWNJ}यद ambulance aa gayi`],
+    ['nukta on a marker letter', 'शाय\u093Cद ambulance aa gayi'],
+    ['precomposed nukta letter inside a marker', 'ambulance aa gayi शा\u095Fद'],
+    ['candrabindu for anusvara', 'एम्बुलेंस आ गई होँगे'],
+    ['Devanagari with hyphens', 'लगता-है एम्बुलेंस आ गई'],
+    ['Hindi phrase with underscore', 'ambulance aa gayi lagta_hai'],
+  ])('%s', (_n, text) => {
+    expect(isHedged(text), JSON.stringify(text)).toBe(true);
+  });
+
+  it('plain unhedged sentences, and look-alikes, are still not hedged', () => {
+    for (const t of ['yes he is breathing normally', 'the ambulance is here', 'ambulance-wale aa gaye', 'he is breathing, normally', 'I thin the ambulance', 'may bee', 'ambulance aa gayi hai', 'एम्बुलेंस आ गई']) {
+      expect(isHedged(t), t).toBe(false);
+    }
+  });
+});
+
+describe('stop_cpr refuses the dressed-up hedges at confidence 0.99', () => {
+  const ZWSP = '\u200B', ZWJ = '\u200D', NBSP = '\u00A0';
+  const inCpr = () => {
+    const s0 = step(initialState('en'), { type: 'START', mode: 'practice', lang: 'en', now: 0 }).state;
+    const a = initialAgentState(s0);
+    return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const stop = (kind: StopKind, text: string) => {
+    const a0 = inCpr();
+    const q = applyTool(a0, { tool: 'ask_stop_confirmation', kind }, { now: 2000, version: a0.version });
+    const a = noteCallerSpoke(notePlayed(q.state, q.state.confirmation!.id, 5000), 6000);
+    const reply: ReplyEvidence = { text, at: 6000, seq: a.callerSeq, fromCaller: true, verdict: 'clear_yes', confidence: 0.99 };
+    return applyTool(a, { tool: 'stop_cpr', kind, reply }, { now: 6500, version: a.version });
+  };
+  it.each([
+    'I-think the ambulance is here', 'i_think the ambulance is here', `I${ZWSP}think the ambulance is here`, `I${NBSP}think the ambulance is here`,
+    'I  think  the ambulance is here', 'MAYBE the ambulance is here', 'may-be the ambulance is here', `शा${ZWJ}यद the ambulance is here`,
+  ])('crew: %j', (text) => {
+    const r = stop('crew', text);
+    expect(r.outcome).toMatchObject({ accepted: false, reason: 'reply_is_hedged' });
+    expect(r.state.coach.beatOn).toBe(true);
+  });
+  it.each([
+    'I-think he is breathing normally', 'i_think he is breathing normally', `I${ZWSP}think he is breathing normally`, `I${NBSP}think he is breathing normally`,
+    'I  think  he is breathing normally', 'MAYBE he is breathing normally', 'may-be he is breathing normally', `शा${ZWJ}यद he is breathing normally`,
+  ])('breathing: %j', (text) => {
+    expect(stop('breathing', text).outcome).toMatchObject({ accepted: false, reason: 'reply_is_hedged' });
+  });
+  it('the plain sentences still stop', () => {
+    expect(stop('breathing', 'yes he is breathing normally').outcome.accepted).toBe(true);
+    expect(stop('crew', 'the ambulance is here').outcome.accepted).toBe(true);
+  });
+});
+
 describe('stop_cpr refuses a hedged reply', () => {
   const inCpr = () => {
     const s0 = step(initialState('en'), { type: 'START', mode: 'practice', lang: 'en', now: 0 }).state;

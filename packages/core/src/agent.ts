@@ -628,8 +628,9 @@ const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confiden
 /**
  * Doubt markers. A reply containing one is never evidence for a stop, whatever the confidence: "I think the ambulance is
  * here" is a guess, and a guess must not stop compressions. English, then Hindi in Latin letters, then Devanagari.
- * Matched as whole words or phrases (spaces inside a phrase may be any run of whitespace): "maybelline" and "hogaya" are
- * not hedges, "hogi" and "hoga" are only as whole words.
+ * Matched as whole words or phrases on the normalised text (see `hedgeForm`: case, width, dashes, underscores, punctuation,
+ * zero-width characters and runs of whitespace are all smoothed out): "maybelline" and "hogaya" are not hedges, "hogi" and
+ * "hoga" are only as whole words.
  */
 const HEDGE_MARKERS: readonly string[] = [
   'i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully',
@@ -637,16 +638,38 @@ const HEDGE_MARKERS: readonly string[] = [
   'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
   'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
 ];
-// A "word" character is a letter, a combining mark (Devanagari vowel signs are marks), a digit or an underscore.
-const WORD = '[\\p{L}\\p{M}\\p{N}_]';
-const HEDGE_RE = new RegExp(
-  `(?<!${WORD})(?:${HEDGE_MARKERS.map((m) => m.normalize('NFC').split(' ').join('\\s+')).join('|')})(?!${WORD})`,
-  'iu',
-);
+/**
+ * The form a reply is checked in: the same clean-up the intent matcher does, and more, so a hedge cannot be dressed up
+ * while the matcher still reads the arrival. NFKC (full-width letters become plain), lower-case, the Devanagari nukta and
+ * candrabindu folded to their base forms, every format character (Unicode category Cf: zero-width space, joiner,
+ * non-joiner, word joiner, soft hyphen, byte-order mark) replaced by `formatAs`, and everything that is not a letter, a
+ * combining mark or a digit (hyphens, dashes, underscores, punctuation, any run of whitespace) turned into one space.
+ */
+function hedgeForm(text: string, formatAs: ' ' | ''): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\u0307/g, '') // the dot a capital dotted I leaves behind when lower-cased
+    .replace(/\p{Cf}/gu, formatAs)
+    .replace(/\u093C/g, '') // nukta
+    .replace(/\u0901/g, '\u0902') // candrabindu -> anusvara
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+}
 
-/** True when the reply contains a doubt marker (see HEDGE_MARKERS). Never throws. */
+const HEDGE_FORMS: readonly string[] = HEDGE_MARKERS.map((m) => ` ${hedgeForm(m, ' ')} `);
+
+/**
+ * True when the reply contains a doubt marker (see HEDGE_MARKERS), on whole words. A format character might be meant as
+ * a space ("I<zero-width space>think") or as nothing (a zero-width joiner inside a Hindi word), so both readings are
+ * checked. Never throws.
+ */
 export function isHedged(text: string): boolean {
-  return typeof text === 'string' && HEDGE_RE.test(text.normalize('NFC'));
+  if (typeof text !== 'string') return false;
+  return (['', ' '] as const).some((formatAs) => {
+    const padded = ` ${hedgeForm(text, formatAs)} `;
+    return HEDGE_FORMS.some((m) => padded.includes(m));
+  });
 }
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {

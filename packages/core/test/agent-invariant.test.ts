@@ -16,6 +16,8 @@ const TEXTS = [
   'yes', 'no', 'is he breathing?', 'he is breathing normally', 'the ambulance is here', 'breathing ho rahi hai, thoda thoda', 'they are here',
   'yes he opened his eyes', 'haan saans le rahe hain', 'ambulance aa gayi', 'the paramedics are here', '',
   'I think he is breathing normally', 'maybe the ambulance is here', 'shayad saans le rahe hain', 'ambulance aa gayi hogi',
+  'I-think the ambulance is here', 'i_think he is breathing normally', 'I\u200Bthink the ambulance is here', 'MAYBE he is breathing normally',
+  'may-be the ambulance is here', 'शा\u200Dयद ambulance aa gayi', 'I\u00A0think he is breathing normally', 'I  think  the ambulance is here',
 ];
 const GOOD_BREATHING = ['he is breathing normally', 'yes he is breathing normally', 'she is breathing normally now'];
 const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here', 'the doctors are here'];
@@ -41,8 +43,24 @@ const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|doctor|medical team|ड
  */
 const ORACLE_HEDGES = HEDGES.map((h) => h.toLowerCase().split(' '));
 function oracleHedged(text: string): boolean {
-  const w = text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}_]+/u).filter(Boolean);
-  return ORACLE_HEDGES.some((m) => w.some((_, i) => m.every((x, j) => w[i + j] === x)));
+  // A format character (zero-width space or joiner) may stand for a space or for nothing: look both ways.
+  return ['', ' '].some((fmt) => {
+    const w = text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, fmt).replace(/\u093C/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+    return ORACLE_HEDGES.some((m) => w.some((_, i) => m.every((x, j) => w[i + j] === x)));
+  });
+}
+/** A hedge written the way a caller or a transcript might disguise it. */
+function dressUp(h: string, pick: <T>(xs: readonly T[]) => T): string {
+  switch (pick(['plain', 'hyphen', 'underscore', 'zwsp', 'nbsp', 'double', 'upper', 'zwj'] as const)) {
+    case 'hyphen': return h.split(' ').join('-');
+    case 'underscore': return h.split(' ').join('_');
+    case 'zwsp': return h.split(' ').join('\u200B');
+    case 'nbsp': return h.split(' ').join('\u00A0');
+    case 'double': return h.split(' ').join('  ');
+    case 'upper': return h.toUpperCase();
+    case 'zwj': return h.length > 2 ? `${h.slice(0, 2)}\u200D${h.slice(2)}` : h;
+    default: return h;
+  }
 }
 
 /** Exactly one thing wrong with an otherwise valid stop. The expected refusal is known. */
@@ -144,7 +162,7 @@ describe('agent gate invariant (randomised)', () => {
               case 'unclear': rep = { ...good, verdict: pick(['unclear', 'clear_no'] as const) }; break;
               case 'low_confidence': rep = { ...good, confidence: r() * (STOP_MIN_CONFIDENCE - 0.01) }; break;
               case 'hedged': {
-                const h = pick(HEDGES);
+                const h = dressUp(pick(HEDGES), pick);
                 rep = { ...good, text: r() < 0.5 ? `${h} ${good.text}` : `${good.text}, ${h}`, confidence: 0.9 + r() * 0.1 };
                 break;
               }
