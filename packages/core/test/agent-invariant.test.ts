@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFIRM_TTL_MS, STOP_MIN_CONFIDENCE, INTENTS, LANGS, applyCoachEvent, applyTool, initialAgentState, initialState, matchIntent, noteCallerSpoke, notePlayed, step,
 } from '../src/index.js';
-import type { AgentState, CoachEvent, TimerId, ToolCall } from '../src/index.js';
+import type { AgentState, CoachEvent, RefusalReason, ReplyEvidence, TimerId, ToolCall } from '../src/index.js';
 
 function rng(seed: number) {
   return () => {
@@ -15,27 +15,55 @@ const TEXTS = [
   'yes', 'no', 'is he breathing?', 'he is breathing normally', 'the ambulance is here', 'breathing ho rahi hai, thoda thoda', 'they are here',
   'yes he opened his eyes', 'haan saans le rahe hain', 'ambulance aa gayi', 'the paramedics are here', '',
 ];
-const GOOD_BREATHING = ['he is breathing normally', 'yes he opened his eyes', 'haan saans le rahe hain', 'yes', 'is he breathing?'];
-const GOOD_CREW = ['the ambulance is here', 'ambulance aa gayi', 'they are here', 'the paramedics are here', 'yes'];
+const GOOD_BREATHING = ['he is breathing normally', 'yes he is breathing normally', 'she is breathing normally now'];
+const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here'];
+const BAD_BREATHING = ['yes', 'yes he opened his eyes', 'is he breathing?', 'no', ''];
+const BAD_CREW = ['yes', 'they are here', 'they are here, the crew', 'they are here 108', 'they came, ambulance', 'the doctor is on the phone', ''];
 const TIMERS: TimerId[] = ['answer', 'position', 'encourage', 'switch', 'confirm'];
 const WEIRD = [NaN, Infinity, -Infinity, -1, 2, 1e12];
+const AT_BAD = [NaN, Infinity, -Infinity, 1e12];
+const CONF_BAD = [NaN, Infinity, -Infinity, -1, 2];
+const NOW_BAD = [NaN, Infinity, -Infinity];
 
 /** The oracle's own word check, independent of the gate's. */
 const BREATH = /breath|saans|sans|साँस|सांस|மூச்சு|moochu|ఊపిరి|శ్వాస|oopiri|ಉಸಿರು|ശ്വാസം|শ্বাস|श्वास/i;
 const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|बुलेंस|बुलैंस|ம்புலன்|బులెన్స/i;
 
+/** Exactly one thing wrong with an otherwise valid stop. The expected refusal is known. */
+type Defect =
+  | 'none' | 'kind_mismatch' | 'not_finished' | 'stale' | 'expired' | 'not_from_caller' | 'before_question' | 'unclear'
+  | 'low_confidence' | 'wrong_words' | 'bad_number' | 'superseded' | 'phase_mismatch' | 'clock_backwards' | 'wrong_phase' | 'no_confirmation';
+const DEFECTS: Defect[] = [
+  'none', 'none', 'none', 'kind_mismatch', 'not_finished', 'stale', 'expired', 'not_from_caller', 'before_question', 'unclear',
+  'low_confidence', 'wrong_words', 'bad_number', 'superseded', 'phase_mismatch', 'clock_backwards', 'wrong_phase', 'no_confirmation',
+];
+const EXPECT: Record<Defect, RefusalReason | 'accepted'> = {
+  none: 'accepted', kind_mismatch: 'confirmation_kind_mismatch', not_finished: 'question_not_finished', stale: 'stale',
+  expired: 'confirmation_expired', not_from_caller: 'reply_not_from_caller', before_question: 'reply_before_question',
+  unclear: 'verdict_not_clear_yes', low_confidence: 'low_confidence', wrong_words: 'reply_does_not_say_it', bad_number: 'bad_arguments',
+  superseded: 'confirmation_superseded', phase_mismatch: 'confirmation_kind_mismatch', clock_backwards: 'bad_arguments', wrong_phase: 'wrong_phase', no_confirmation: 'no_confirmation_asked',
+};
+
+const MIN_PER_REASON = 300;
+const MIN_ACCEPTED_STOPS = 1000;
+
 describe('agent gate invariant (randomised)', () => {
   it('holds for 3000 random tool-call sequences', () => {
-    let stops = 0;
+    const tally = new Map<string, number>();
+    const count = (k: string) => tally.set(k, (tally.get(k) ?? 0) + 1);
     let buttonStops = 0;
+
     for (let run = 0; run < 3000; run++) {
       const r = rng(run + 1);
       const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
       let now = 0;
-      const start = step(initialState('en'), {
-        type: 'START', mode: r() < 0.5 ? 'live' : 'practice', lang: r() < 0.3 ? null : pick(LANGS), now,
-      });
-      let a: AgentState = initialAgentState(start.state);
+      const fresh = (): AgentState => {
+        const start = step(initialState('en'), {
+          type: 'START', mode: r() < 0.5 ? 'live' : 'practice', lang: r() < 0.3 ? null : pick(LANGS), now,
+        });
+        return initialAgentState(start.state);
+      };
+      let a: AgentState = fresh();
 
       for (let i = 0; i < 80; i++) {
         now += Math.floor(r() * 8000);
@@ -45,62 +73,114 @@ describe('agent gate invariant (randomised)', () => {
         let ctxNow = now;
         let version = a.version;
         let buttonPressed = false;
+        let defect: Defect | null = null;
+        let stopState: AgentState = a; // the state the gate is called with
 
         if (p < 0.6) {
+          // Directed: walk towards a confirmed question, then send a stop with exactly one thing wrong.
+          const ph = a.coach.phase;
+          const conf = a.confirmation;
+          if (ph === 'HANDOVER') {
+            a = fresh();
+          } else if (ph === 'RECOVERY') {
+            call = { tool: 'restart_cpr' };
+          } else if (ph === 'CPR') {
+            const q = r();
+            if (q < 0.55) call = { tool: 'ask_stop_confirmation', kind: pick(['breathing', 'crew'] as const) };
+            else if (q < 0.75) {
+              // A stop with no question asked (wrong phase), or the machine's own question raised by the network.
+              if (r() < 0.5) defect = 'wrong_phase';
+              else a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now }).state;
+            } else if (q < 0.85) a = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now }).state;
+            else call = { tool: 'record', fact: 'x' };
+          } else if (ph === 'CONFIRM_BREATHING' || ph === 'CONFIRM_AMBULANCE') {
+            if (!conf) defect = 'no_confirmation';
+            else if (conf.playedAt === null) {
+              if (r() < 0.25) defect = 'not_finished';
+              else a = notePlayed(a, conf.id, now + 1);
+            } else defect = pick(DEFECTS.filter((d) => d !== 'wrong_phase' && d !== 'no_confirmation' && d !== 'not_finished'));
+          } else {
+            call = { tool: 'start_compressions' };
+          }
+
+          if (defect) {
+            const c = stopState.confirmation;
+            const kind = c?.kind ?? (ph === 'CONFIRM_AMBULANCE' ? 'crew' : 'breathing');
+            const playedAt = c?.playedAt ?? now;
+            ctxNow = playedAt + 100; // inside the 12 s window unless the defect is expiry
+            const good: ReplyEvidence = {
+              text: pick(kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW),
+              at: playedAt + Math.floor(r() * 50), fromCaller: true, verdict: 'clear_yes', confidence: 0.85 + r() * 0.15,
+            };
+            let useKind = kind;
+            let rep = good;
+            switch (defect) {
+              case 'kind_mismatch': useKind = kind === 'breathing' ? 'crew' : 'breathing'; rep = { ...good, text: pick(useKind === 'breathing' ? GOOD_BREATHING : GOOD_CREW) }; break;
+              case 'stale': version = a.version - 1; break;
+              case 'expired': ctxNow = playedAt + CONFIRM_TTL_MS + 1 + Math.floor(r() * 5000); break;
+              case 'not_from_caller': rep = { ...good, fromCaller: false }; break;
+              case 'before_question': rep = { ...good, at: playedAt - 1 - Math.floor(r() * 500) }; break;
+              case 'unclear': rep = { ...good, verdict: pick(['unclear', 'clear_no'] as const) }; break;
+              case 'low_confidence': rep = { ...good, confidence: r() * 0.84 }; break;
+              case 'wrong_words': rep = { ...good, text: pick(kind === 'breathing' ? BAD_BREATHING : BAD_CREW) }; break;
+              case 'bad_number': {
+                const w = r();
+                if (w < 0.25) rep = { ...good, confidence: pick(CONF_BAD) };
+                else if (w < 0.5) rep = { ...good, at: pick(AT_BAD) };
+                else if (w < 0.75) ctxNow = pick(NOW_BAD);
+                else rep = { ...good, text: 'breathing '.repeat(60) };
+                break;
+              }
+              // States the public API cannot produce (so the second layer is exercised too); never persisted.
+              case 'superseded': stopState = { ...a, episode: a.episode + 1 }; break;
+              case 'phase_mismatch':
+                stopState = { ...a, coach: { ...a.coach, phase: a.coach.phase === 'CONFIRM_BREATHING' ? 'CONFIRM_AMBULANCE' : 'CONFIRM_BREATHING' } };
+                break;
+              case 'clock_backwards': stopState = { ...a, confirmation: { ...a.confirmation!, playedAt: a.confirmation!.askedAt - 1 } }; break;
+              default: break;
+            }
+            // not_finished: the question has not played, so the reply cannot be tied to it.
+            if (defect === 'not_finished') {
+              rep = { ...good, at: now };
+              ctxNow = now;
+            }
+            call = { tool: 'stop_cpr', kind: useKind, reply: rep };
+            if (defect === 'wrong_phase' || defect === 'no_confirmation') call = { tool: 'stop_cpr', kind, reply: { ...good, at: now } };
+            if (defect === 'wrong_phase' || defect === 'no_confirmation' || defect === 'not_finished') ctxNow = now;
+          }
+        } else if (p < 0.7) {
           const q = r();
           if (q < 0.4) {
-            const kind = pick(['breathing', 'crew'] as const);
-            const weird = r() < 0.1;
             call = {
               tool: 'stop_cpr',
-              kind: r() < 0.8 ? (a.confirmation?.kind ?? kind) : kind,
+              kind: r() < 0.8 ? (a.confirmation?.kind ?? pick(['breathing', 'crew'] as const)) : pick(['breathing', 'crew'] as const),
               reply: {
                 text: pick(TEXTS),
                 at: r() < 0.1 ? now + 1000 : now - 20000 + Math.floor(r() * 20000),
                 fromCaller: r() < 0.7,
                 verdict: pick(['clear_yes', 'clear_yes', 'clear_no', 'unclear'] as const),
-                confidence: weird ? pick(WEIRD) : r(),
+                confidence: r() < 0.1 ? pick(WEIRD) : r(),
               },
             };
-            // Half the time, build a reply that is good on every axis except possibly the words,
-            // so the test reaches accepted stops and the words/episode/kind checks do the work.
-            if (a.confirmation && r() < 0.5) {
-              const c = a.confirmation;
-              call = {
-                tool: 'stop_cpr',
-                kind: c.kind,
-                reply: {
-                  text: pick(c.kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW),
-                  at: (c.playedAt ?? c.askedAt) + Math.floor(r() * 3000),
-                  fromCaller: true, verdict: 'clear_yes', confidence: 0.85 + r() * 0.15,
-                },
-              };
-              ctxNow = Math.max(now, (c.playedAt ?? 0) + 3000);
-              version = a.version;
-            }
-            if (r() < 0.05) (call.reply as { at: number }).at = pick(WEIRD);
             if (r() < 0.05) ctxNow = pick(WEIRD);
           } else if (q < 0.6) {
             call = { tool: 'ask_stop_confirmation', kind: pick(['breathing', 'crew'] as const) };
           } else {
             call = pick<ToolCall>([
-              { tool: 'start_compressions' },
-              { tool: 'restart_cpr' },
-              { tool: 'record', fact: 'x' },
+              { tool: 'start_compressions' }, { tool: 'restart_cpr' }, { tool: 'record', fact: 'x' },
               { tool: 'set_language', lang: pick(LANGS) },
               { tool: 'report_responsive', answer: pick(['yes', 'no', 'unsure'] as const) },
               { tool: 'report_breathing', answer: pick(['normal', 'not_normal', 'unsure'] as const) },
             ]);
           }
           if (r() < 0.15) version = a.version - 1; // stale
-        } else if (p < 0.68) {
+        } else if (p < 0.76) {
           a = noteCallerSpoke(a);
-        } else if (p < 0.78) {
+        } else if (p < 0.84) {
           const id = a.confirmation && r() < 0.6 ? a.confirmation.id : Math.floor(r() * 50);
           a = notePlayed(a, id, r() < 0.1 ? pick(WEIRD) : now);
-          if (a.confirmation && a.confirmation.playedAt === null && r() < 0.7) a = notePlayed(a, a.confirmation.id, now);
         } else {
-          // Timers, buttons, network and news all go through applyCoachEvent.
+          // Timers, buttons, network, news and raw voice events all go through applyCoachEvent.
           const q = r();
           let ev: CoachEvent;
           if (q < 0.35) ev = { type: 'TIMER', id: pick(TIMERS), now };
@@ -115,31 +195,49 @@ describe('agent gate invariant (randomised)', () => {
         }
 
         if (call) {
-          const res = applyTool(a, call, { now: ctxNow, version });
+          const synthetic = defect === 'superseded' || defect === 'phase_mismatch' || defect === 'clock_backwards';
+          const callState = synthetic ? stopState : a;
+          const real = a;
+          const res = applyTool(callState, call, { now: ctxNow, version });
           a = res.state;
+          // The doctored state was only for this call; the real state carries on unchanged.
+          if (synthetic) a = { ...a, episode: real.episode, coach: real.coach, confirmation: real.confirmation };
           expect(a.ledger.length).toBe(before.ledger.length + 1);
-          if (!res.outcome.accepted) expect(a.coach).toEqual(before.coach);
+          if (!res.outcome.accepted) expect(res.state.coach).toEqual(callState.coach);
+          if (call.tool === 'stop_cpr') {
+            const key = res.outcome.accepted ? 'accepted' : res.outcome.reason!;
+            count(key);
+            if (defect) {
+              expect(key, `directed defect ${defect}`).toBe(EXPECT[defect]);
+              count(`defect:${defect}`);
+            }
+          }
+          // An accepted stop that leaves the beat running would be a lie to the caller.
+          if (call.tool === 'stop_cpr' && res.outcome.accepted && before.coach.beatOn) expect(a.coach.beatOn).toBe(false);
           if (before.coach.beatOn && !a.coach.beatOn) {
-            stops++;
             // Only an accepted stop_cpr with every piece of evidence may stop the beat.
             expect(call.tool).toBe('stop_cpr');
             expect(res.outcome.accepted).toBe(true);
             const stop = call as Extract<ToolCall, { tool: 'stop_cpr' }>;
-            const conf = before.confirmation!;
+            const conf = callState.confirmation!;
             expect(conf).not.toBeNull();
+            expect(version).toBe(callState.version);
+            expect(['CONFIRM_BREATHING', 'CONFIRM_AMBULANCE']).toContain(callState.coach.phase);
+            expect(callState.coach.phase).toBe(stop.kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
             expect(conf.kind).toBe(stop.kind);
-            expect(conf.episode).toBe(before.episode);
+            expect(conf.episode).toBe(callState.episode);
             expect(Number.isFinite(ctxNow) && Number.isFinite(stop.reply.at) && Number.isFinite(stop.reply.confidence)).toBe(true);
             expect(stop.reply.fromCaller).toBe(true);
             expect(stop.reply.verdict).toBe('clear_yes');
             expect(stop.reply.confidence).toBeGreaterThanOrEqual(STOP_MIN_CONFIDENCE);
             expect(stop.reply.confidence).toBeLessThanOrEqual(1);
+            expect(stop.reply.text.length).toBeLessThanOrEqual(500);
             expect(conf.playedAt).not.toBeNull();
             expect(conf.playedAt!).toBeGreaterThanOrEqual(conf.askedAt);
             expect(stop.reply.at).toBeGreaterThanOrEqual(conf.playedAt!);
             expect(stop.reply.at).toBeLessThanOrEqual(ctxNow);
             expect(ctxNow - conf.playedAt!).toBeLessThanOrEqual(CONFIRM_TTL_MS);
-            const m = matchIntent(stop.reply.text, before.coach.lang)?.intent;
+            const m = matchIntent(stop.reply.text, callState.coach.lang)?.intent;
             // Crew needs AMBULANCE exactly (not ARRIVED), and the reply must name the thing itself.
             if (stop.kind === 'breathing') {
               expect(m).toBe('BREATHING');
@@ -149,7 +247,7 @@ describe('agent gate invariant (randomised)', () => {
               expect(CREW.test(stop.reply.text)).toBe(true);
             }
           }
-        } else if (before.coach.beatOn && !a.coach.beatOn) {
+        } else if (before.coach.beatOn && !a.coach.beatOn && !defect) {
           // Without a tool call only a button press may end the beat; a timer, the network or a
           // spoken event passed through applyCoachEvent never may.
           expect(buttonPressed, `beat stopped by a non-button event (run ${run}, step ${i})`).toBe(true);
@@ -157,8 +255,18 @@ describe('agent gate invariant (randomised)', () => {
         }
       }
     }
-    // The test must actually reach stops, or it proves nothing.
-    expect(stops).toBeGreaterThan(0);
+
+    // The test must actually reach every path, or it proves nothing about it.
+    expect(tally.get('accepted') ?? 0).toBeGreaterThanOrEqual(MIN_ACCEPTED_STOPS);
     expect(buttonStops).toBeGreaterThan(0);
-  });
+    const reasons: RefusalReason[] = [
+      'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch', 'question_not_finished',
+      'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes', 'low_confidence',
+      'reply_does_not_say_it', 'confirmation_superseded',
+    ];
+    for (const reason of reasons) expect(tally.get(reason) ?? 0, `refusals: ${reason}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
+    for (const d of DEFECTS) expect(tally.get(`defect:${d}`) ?? 0, `directed: ${d}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
+    const proc = (globalThis as { process?: { env: Record<string, string | undefined>; stderr: { write(s: string): void } } }).process;
+    if (proc?.env.INVARIANT_TALLY) proc.stderr.write(`invariant tally ${JSON.stringify(Object.fromEntries([...tally].sort()))}\n`);
+  }, 120_000);
 });

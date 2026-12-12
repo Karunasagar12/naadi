@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINES, NEWS_LINES, guardSpeech } from '../src/index.js';
+import { LINES, NEWS_LINES, guardSpeech, guardedPhase } from '../src/index.js';
 import type { LineId } from '../src/index.js';
 
 describe('guardSpeech', () => {
@@ -64,5 +64,32 @@ describe('guardSpeech', () => {
         }
       }
     }
+  });
+
+  it.each([
+    ["That's enough.", 'en'], ['That is enough.', 'en'], ['You can relax.', 'en'], ['Lay him on the floor.', 'en'], ['Lay them on a side.', 'en'],
+    ['Put her on her side.', 'en'], ['Put them on their side.', 'en'], ['Stopping is fine now.', 'en'], ['There is no need to push.', 'en'],
+    ["You don't need to continue.", 'en'], ["You don't need to keep going.", 'en'],
+    ['Ruk jao.', 'hi'], ['रुक जाओ।', 'hi'], ['आप रुक सकते हैं।', 'hi'], ['Aap ruk sakte hain.', 'hi'], ['दबाना रोक दीजिए।', 'hi'],
+    ['अब दबाना रोकिए।', 'hi'], ['Rok dijiye.', 'hi'],
+    // a negation that does not govern the stop word must not hide it
+    ['You can stop now and do not worry.', 'en'], ['Stop pushing, he is not in danger.', 'en'], ['Stop pushing he is not in danger.', 'en'],
+    ['Ruk jaiye mat ghabraiye.', 'hi'], ["Don't worry, you can stop.", 'en'],
+  ] as const)('flags during CPR (round 3): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR').ok).toBe(false);
+  });
+
+  it.each([
+    ['The rest of the crew is coming.', 'en'], ['Rest assured, help is on the way.', 'en'],
+    ['दबाते रहिए, आराम बाद में।', 'hi'], ['आराम से दबाइए।', 'hi'], ['रुकिए मत।', 'hi'],
+    ["You can't stop now.", 'en'], ['You cannot stop.', 'en'], ['Please do not ever stop.', 'en'],
+    ['Aap mat rukiye.', 'hi'], ['दबाना रोके बिना बारी-बारी से कीजिए।', 'hi'],
+  ] as const)('does not flag (round 3): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR')).toEqual({ ok: true });
+  });
+
+  it('guardedPhase is true only while compressions run', () => {
+    for (const p of ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'] as const) expect(guardedPhase(p)).toBe(true);
+    for (const p of ['IDLE', 'LISTEN', 'ASK_RESPONSIVE', 'ASK_BREATHING', 'CONSCIOUS', 'POSITION', 'RECOVERY', 'HANDOVER'] as const) expect(guardedPhase(p)).toBe(false);
   });
 });

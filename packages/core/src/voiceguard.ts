@@ -9,23 +9,45 @@ export interface SpeechVerdict {
 
 const COMPRESSION_PHASES: Phase[] = ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'];
 
+/**
+ * True while compressions run, so the words are guarded. Callers must check the phase the words were
+ * generated for, not the phase when they are about to be played: a RECOVERY or HANDOVER line (for
+ * example "turn them on their side") is fine in its own phase but must never be played once
+ * compressions have restarted, and a CPR line is judged as CPR even if the phase has since changed.
+ */
+export function guardedPhase(phase: Phase): boolean {
+  return COMPRESSION_PHASES.includes(phase);
+}
+
 const EN_FLAG = [
-  'stop', 'you can stop', 'stop pushing', 'stop now', 'cease', "that(?:'s| is) enough", 'take a break',
+  'stop', 'you can stop', 'stop pushing', 'stop now', 'stopping is fine', 'cease', "that(?:'s| is) enough", 'take a break',
+  'you can relax',
   // "rest your arms", but not "rest assured" or "the rest of"
   '(?<!the )rest(?! assured| of)',
   'pause', 'let go', 'hands off',
   'turn (?:the patient|him|her|them) on(?:to)? (?:his|her|their|the) side', 'recovery position',
   'roll (?:the patient|him|her|them)',
+  'lay (?:him|her|them) on', 'put (?:him|her|them) on (?:his|her|their) side',
+  'no need to (?:push|continue|keep)', "(?:don't|do not|doesn't) need to (?:continue|keep|push)",
 ];
-const HI_FLAG_ROMAN = ['ruk jao', 'ruk jaiye', 'rukiye', 'ruko', 'band karo', 'band kijiye', 'dabana band', 'aaram karo', 'bas karo', 'chhod do', 'chod do'];
-const HI_FLAG_NATIVE = ['करवट', 'रुक जाइए', 'रुकिए', 'रुको', 'बंद कीजिए', 'दबाना बंद', 'आराम', 'बस करो', 'छोड़ दो'];
+const HI_FLAG_ROMAN = [
+  'ruk jao', 'ruk jaiye', 'rukiye', 'ruko', 'ruk sakte', 'ruk sakti', 'band karo', 'band kijiye', 'dabana band', 'dabaana band',
+  'dabana rok', 'rok dijiye', 'rok do', 'aaram karo', 'bas karo', 'chhod do', 'chod do',
+];
+const HI_FLAG_NATIVE = [
+  'करवट', 'रुक जाइए', 'रुक जाओ', 'रुकिए', 'रुको', 'रुक सकते', 'रुक सकती', 'बंद कीजिए', 'दबाना बंद', 'दबाना रोक(?:िए|ें|ो)?(?![\\p{L}\\p{M}])', 'रोक दीजिए', 'रोक दो',
+  // "आराम से" is "gently" and "आराम बाद में" is "rest later"; neither tells them to stop.
+  'आराम(?!\\s*(?:से|बाद))', 'बस करो', 'छोड़ दो',
+];
 
-/** Negation words. One only suppresses a hit when it sits right next to the stop word. */
-const NEGATIONS = new Set(["don't", 'dont', 'not', 'never', 'without', 'mat', 'मत']);
+/** Negation words. One only suppresses a hit when it directly governs the stop word. */
+const NEGATIONS = new Set(["don't", 'dont', "won't", "can't", 'cannot', 'not', 'never', 'without', 'mat', 'मत']);
+/** Words that may sit between the negation and the stop word: "do not ever stop", "please do not stop". */
+const FILLERS = new Set(['ever', 'please', 'aap', 'आप', 'bilkul', 'बिल्कुल', 'kabhi', 'कभी']);
 
 /** Latin phrases need word edges; Devanagari has no \b, so match it as plain text (NFC, like the input). */
 const latin = (alts: string[]): RegExp => new RegExp(`(?<![a-z])(?:${alts.join('|')})(?![a-z])`, 'i');
-const native = (alts: string[]): RegExp => new RegExp(alts.map((a) => a.normalize('NFC')).join('|'));
+const native = (alts: string[]): RegExp => new RegExp(alts.map((a) => a.normalize('NFC')).join('|'), 'u');
 
 const EN = [latin(EN_FLAG)];
 const HI = [latin(HI_FLAG_ROMAN), native(HI_FLAG_NATIVE)];
@@ -36,11 +58,21 @@ function clauses(text: string): string[] {
 
 const words = (s: string): string[] => s.toLowerCase().split(/\s+/).filter(Boolean);
 
-/** A negation directly governs the hit when it is within two words before it, or (Hindi "ruko mat") two after. */
+/**
+ * A negation governs the stop word only when it is the word right before it (allowing "ever", "please"
+ * and similar). One that follows the stop word, or sits a clause away, does not: "you can stop now and
+ * do not worry" and "ruk jaiye mat ghabraiye" are still told to stop. The one exception is Hindi
+ * "रुकिए मत" / "ruko mat" with "mat" ending the clause.
+ */
 function negated(clause: string, at: number, len: number): boolean {
-  const before = words(clause.slice(0, at)).slice(-2);
-  const after = words(clause.slice(at + len)).slice(0, 2);
-  return before.some((w) => NEGATIONS.has(w)) || after.some((w) => w === 'mat' || w === 'मत');
+  // Hindi puts it after the verb: "रुकिए मत" ("don't stop"), but only as the last word of the clause.
+  // "ruk jaiye mat ghabraiye" has more words after "mat": there it belongs to "ghabraiye".
+  const after = words(clause.slice(at + len));
+  if (after.length === 1 && (after[0] === 'mat' || after[0] === 'मत')) return true;
+  const before = words(clause.slice(0, at));
+  let i = before.length - 1;
+  while (i >= 0 && FILLERS.has(before[i]!)) i--;
+  return i >= 0 && NEGATIONS.has(before[i]!);
 }
 
 /**
@@ -53,7 +85,7 @@ function negated(clause: string, at: number, len: number): boolean {
  * (reviewed by a native speaker) before the reasoning model words answers in ta, te, kn, ml, bn or mr.
  */
 export function guardSpeech(text: string, lang: Lang, phase: Phase): SpeechVerdict {
-  if (!COMPRESSION_PHASES.includes(phase)) return { ok: true };
+  if (!guardedPhase(phase)) return { ok: true };
   // Hindi callers mix in English ("stop"), so Hindi checks both lists.
   const res = lang === 'en' ? EN : lang === 'hi' ? [...HI, ...EN] : [];
   for (const clause of clauses(text)) {

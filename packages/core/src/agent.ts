@@ -12,6 +12,11 @@ import { matchIntent } from './intents.js';
  * Safety: once compressions start, only a confirmed "breathing" or "ambulance crew is here" stops them.
  * The gate never emits an event with source 'button'.
  *
+ * Evidence provenance: the server builds `ReplyEvidence` (`text`, `at`, `fromCaller`, `verdict`,
+ * `confidence`) itself, from the caller's transcript and the Decisions result. It must never pass through
+ * evidence the model wrote into its own tool arguments: the gate cannot tell a real reply from an
+ * invented one, so a `stop_cpr` call's `reply` must always be overwritten by the server's own record.
+ *
  * Callers must never call `step()` on `AgentState.coach` directly. Tools go through `applyTool`; every
  * other event (buttons, timers, network, news) goes through `applyCoachEvent`, which keeps the
  * confirmation and episode bookkeeping in step with the machine. Bypassing it can leave an old
@@ -23,6 +28,11 @@ export const STOP_MIN_CONFIDENCE = 0.85;
 
 export type StopKind = 'breathing' | 'crew';
 
+/**
+ * Built by the server, never by the model: `text`, `at`, `fromCaller`, `verdict` and `confidence` come
+ * from the transcript and the Decisions result. Do not forward a `reply` the model supplied in its own
+ * tool arguments.
+ */
 export interface ReplyEvidence {
   /** What the caller said, as transcribed. */
   text: string;
@@ -125,38 +135,70 @@ function isObj(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null;
 }
 
-function validReply(r: unknown): r is ReplyEvidence {
-  return (
-    isObj(r) &&
-    typeof r.text === 'string' &&
-    typeof r.at === 'number' && Number.isFinite(r.at) &&
-    typeof r.fromCaller === 'boolean' &&
-    (r.verdict === 'clear_yes' || r.verdict === 'clear_no' || r.verdict === 'unclear') &&
-    typeof r.confidence === 'number' && Number.isFinite(r.confidence)
-  );
-}
+/** Longest reply text and fact accepted: matching a multi-megabyte string took seconds. */
+export const MAX_REPLY_TEXT = 500;
+export const MAX_FACT = 2000;
 
-/** Null when the arguments are well formed. */
-function badArguments(c: Record<string, unknown>, now: number): boolean {
-  if (!Number.isFinite(now)) return true;
-  switch (c.tool) {
-    case 'record':
-      return typeof c.fact !== 'string';
-    case 'set_language':
-      return !(LANGS as readonly unknown[]).includes(c.lang);
-    case 'report_responsive':
-      return !['yes', 'no', 'unsure'].includes(c.answer as string);
-    case 'report_breathing':
-      return !['normal', 'not_normal', 'unsure'].includes(c.answer as string);
-    case 'ask_stop_confirmation':
-      return c.kind !== 'breathing' && c.kind !== 'crew';
-    case 'stop_cpr':
-      return (
-        (c.kind !== 'breathing' && c.kind !== 'crew') || !validReply(c.reply) ||
-        c.reply.confidence < 0 || c.reply.confidence > 1 || c.reply.at > now
-      );
-    default:
-      return false;
+type Snapshot = { call: ToolCall } | { refusal: 'unknown_tool' | 'bad_arguments'; name: string };
+
+/**
+ * Copies the call into plain local values, reading every field exactly once, so a getter or proxy
+ * cannot show the gate one value and the machine another. Everything after this uses the copy.
+ */
+function snapshot(input: unknown, now: number): Snapshot {
+  let name = 'unknown';
+  try {
+    if (!isObj(input)) return { refusal: 'unknown_tool', name };
+    const tool = input.tool;
+    if (typeof tool !== 'string') return { refusal: 'unknown_tool', name };
+    name = tool.slice(0, 64);
+    if (!(KNOWN_TOOLS as readonly unknown[]).includes(tool)) return { refusal: 'unknown_tool', name };
+    const bad = { refusal: 'bad_arguments' as const, name };
+    if (!Number.isFinite(now)) return bad;
+    switch (tool) {
+      case 'record': {
+        const fact = input.fact;
+        return typeof fact === 'string' && fact.length <= MAX_FACT ? { call: { tool, fact } } : bad;
+      }
+      case 'set_language': {
+        const lang = input.lang;
+        return (LANGS as readonly unknown[]).includes(lang) ? { call: { tool, lang: lang as Lang } } : bad;
+      }
+      case 'report_responsive': {
+        const answer = input.answer;
+        return answer === 'yes' || answer === 'no' || answer === 'unsure' ? { call: { tool, answer } } : bad;
+      }
+      case 'report_breathing': {
+        const answer = input.answer;
+        return answer === 'normal' || answer === 'not_normal' || answer === 'unsure' ? { call: { tool, answer } } : bad;
+      }
+      case 'ask_stop_confirmation': {
+        const kind = input.kind;
+        return kind === 'breathing' || kind === 'crew' ? { call: { tool, kind } } : bad;
+      }
+      case 'stop_cpr': {
+        const kind = input.kind;
+        const r = input.reply;
+        if ((kind !== 'breathing' && kind !== 'crew') || !isObj(r)) return bad;
+        const text = r.text, at = r.at, fromCaller = r.fromCaller, verdict = r.verdict, confidence = r.confidence;
+        if (
+          typeof text !== 'string' || text.length > MAX_REPLY_TEXT ||
+          typeof at !== 'number' || !Number.isFinite(at) || at > now ||
+          typeof fromCaller !== 'boolean' ||
+          (verdict !== 'clear_yes' && verdict !== 'clear_no' && verdict !== 'unclear') ||
+          typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1
+        ) return bad;
+        return { call: { tool, kind, reply: { text, at, fromCaller, verdict, confidence } } };
+      }
+      case 'start_compressions':
+      case 'restart_cpr':
+        return { call: { tool } };
+      default:
+        return { refusal: 'unknown_tool', name };
+    }
+  } catch {
+    // A getter that throws is a malformed call.
+    return { refusal: 'bad_arguments', name };
   }
 }
 
@@ -231,15 +273,43 @@ const intentEv = (intent: Intent, now: number): CoachEvent => ({ type: 'INTENT',
 const CONFIRM_PHASES: Phase[] = ['CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'];
 const phaseForKind = (k: StopKind): Phase => (k === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
 
-export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Result {
-  const c: unknown = call;
-  if (!isObj(c) || !(KNOWN_TOOLS as readonly unknown[]).includes(c.tool)) return refuse(s, c, ctx, 'unknown_tool');
-  if (badArguments(c, ctx.now)) return refuse(s, c, ctx, 'bad_arguments');
+/**
+ * start_compressions replays the machine's own path, which would ask questions the agent has decided
+ * to skip and record that the caller answered them. Drop the questions, and replace the records of
+ * those answers with one honest record: the agent judged, the caller did not answer.
+ */
+function skipQuestions(effects: Effect[]): Effect[] {
+  const skipped = (e: Effect) =>
+    e.type === 'record' && (e.kind === 'unresponsive' || e.kind === 'responsive' || e.kind === 'not_breathing');
+  const hadRecords = effects.some(skipped);
+  const out: Effect[] = [];
+  for (const e of effects) {
+    if (e.type === 'ask') continue;
+    if (skipped(e)) {
+      if (hadRecords && !out.some((x) => x.type === 'record' && x.kind === 'not_breathing')) {
+        out.push({ type: 'record', kind: 'not_breathing', detail: 'agent judged from the call' });
+      }
+      continue;
+    }
+    // The walk clears the answer timer once per step (one is enough), and sets then immediately
+    // clears the "get into position" timer (a no-op pair).
+    if (e.type === 'clearTimer' && e.id === 'answer' && out.some((x) => x.type === 'clearTimer' && x.id === 'answer')) continue;
+    if ((e.type === 'timer' || e.type === 'clearTimer') && e.id === 'position') continue;
+    out.push(e);
+  }
+  return out;
+}
+
+export function applyTool(s: AgentState, call: ToolCall, rawCtx: ToolContext): Result {
+  const ctx: ToolContext = { now: rawCtx.now, version: rawCtx.version };
+  const snap = snapshot(call, ctx.now);
+  if ('refusal' in snap) return refuse(s, { tool: snap.name }, ctx, snap.refusal);
+  const t = snap.call;
+  const c = t;
   if (ctx.version !== s.version) return refuse(s, c, ctx, 'stale');
 
   const now = ctx.now;
   const phase = s.coach.phase;
-  const t = call;
 
   switch (t.tool) {
     case 'record':
@@ -281,7 +351,7 @@ export function applyTool(s: AgentState, call: ToolCall, ctx: ToolContext): Resu
         effects.push(...r.effects);
       }
       if (coach.phase !== 'CPR') return refuse(s, c, ctx, 'wrong_phase');
-      return accept(s, t.tool, ctx, coach, effects);
+      return accept(s, t.tool, ctx, coach, skipQuestions(effects));
     }
 
     case 'restart_cpr': {
