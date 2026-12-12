@@ -218,8 +218,8 @@ describe('the stream socket', () => {
     st.send({ event: 'media', streamId: 'S1', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
     await until(() => live().audioIn.length === 1);
     live().emitAudio(Buffer.alloc(160, 0x10));
-    await until(() => st.got.length === 1);
-    expect(JSON.parse(st.got[0]!)).toMatchObject({ event: 'playAudio', streamId: 'S1' });
+    await until(() => st.got.some((g) => JSON.parse(g).event === 'playAudio'));
+    expect(JSON.parse(st.got.find((g) => JSON.parse(g).event === 'playAudio')!)).toMatchObject({ streamId: 'S1' });
     expect(fake.created).toHaveLength(0); // no WebRTC session: the call used its own socket
   });
 

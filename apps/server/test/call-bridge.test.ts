@@ -163,15 +163,16 @@ describe('the call bridge: audio both ways', () => {
 describe('mute', () => {
   it('drops Live frames for the time asked and sends one clear at the start', async () => {
     await up();
+    const base = clears().length; // the opening line's own request clears the queue once
     bridge.mute(2500);
-    expect(clears()).toHaveLength(1);
+    expect(clears()).toHaveLength(base + 1);
     expect(clears()[0].streamId).toBe('S1');
     live().emitAudio(LOUD);
     clock.advance(1000);
     bridge.mute(2500); // already muted: no second clear
     live().emitAudio(LOUD);
     expect(plays()).toHaveLength(0);
-    expect(clears()).toHaveLength(1);
+    expect(clears()).toHaveLength(base + 1);
     clock.advance(3600);
     live().emitAudio(LOUD);
     expect(plays()).toHaveLength(1);
@@ -199,7 +200,7 @@ describe('sayFixed: heard to the end, and it was that line', () => {
     await up();
     let done = false;
     void bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => (done = true));
-    speak(1000);
+    speak(2400);
     transcript(Q);
     silence(500);
     await flush();
@@ -212,7 +213,7 @@ describe('sayFixed: heard to the end, and it was that line', () => {
   it('case, punctuation and a few extra or missing words do not matter (80% of the words, in order)', async () => {
     await up();
     const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
-    speak(800);
+    speak(2400);
     transcript('okay SAY breathing normally if they are breathing normally');
     silence(700);
     expect(await out).toBe('heard');
@@ -257,7 +258,7 @@ describe('sayFixed: heard to the end, and it was that line', () => {
   it('the words in the right order, not the same words scrambled', async () => {
     await up();
     const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
-    speak(800);
+    speak(2400);
     transcript('now they are breathing normally if say normally breathing');
     silence(700);
     expect(await out).toBe('not heard');
@@ -267,7 +268,7 @@ describe('sayFixed: heard to the end, and it was that line', () => {
     await up();
     const line = 'क्या वे सामान्य रूप से सांस ले रहे हैं? बोलिए, सामान्य सांस।';
     const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'hi', line));
-    speak(800);
+    speak(3000);
     transcript('क्या वे सामान्य रूप से सांस ले रहे हैं बोलिए सामान्य सांस');
     silence(700);
     expect(await out).toBe('heard');
@@ -293,20 +294,56 @@ describe('sayFixed: heard to the end, and it was that line', () => {
     expect(await out).toBe('not heard');
   });
 
-  it('a line requested while another sentence is still being spoken is not credited with that sentence', async () => {
+  it('asking for a line clears what the caller was about to hear, so earlier speech is not credited to it', async () => {
     await up();
     speak(500);
-    let done = false;
-    void bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => (done = true));
-    speak(500);
+    const before = clears().length;
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    expect(clears()).toHaveLength(before + 1);
+    speak(500); // the earlier sentence goes on a moment
     silence(700);
-    await flush();
-    expect(done).toBe(false);
-    speak(800);
+    expect(await out).toBe('not heard');
+  });
+
+  it('a short loud burst with the whole line only in the transcript is not the line being heard (frames for 70% of its length are needed)', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(500);
     transcript(Q);
     silence(700);
-    await flush();
-    expect(done).toBe(true);
+    expect(await out).toBe('not heard');
+  });
+
+  it('70% of the expected length (words times 300 ms) is the line: 1.8 s of a 9-word line is not enough, 2.0 s is', async () => {
+    await up();
+    const short = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(1800);
+    transcript(Q);
+    silence(700);
+    expect(await short).toBe('not heard');
+    const enough = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(2000);
+    transcript(Q);
+    silence(700);
+    expect(await enough).toBe('heard');
+  });
+
+  it('the words were spoken but a mute dropped the frames: not heard', async () => {
+    await up();
+    bridge.mute(5000);
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(3000); // dropped, not forwarded
+    transcript(Q);
+    silence(1200);
+    expect(await out).toBe('not heard');
+    expect(plays()).toHaveLength(0);
+  });
+
+  it('a newer fixed line supersedes the one before it (the queue was cleared for it)', async () => {
+    await up();
+    const first = bridge.sayFixed('START', 'en', 'Push hard and fast in the centre of the chest.').then(() => 'heard', (e: Error) => e.message);
+    void bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).catch(() => {});
+    expect(await first).toBe('superseded');
   });
 });
 
@@ -358,7 +395,7 @@ describe('the playout clock: heard when the caller hears it, not when the audio 
     expect(await out).toBe('muted');
     clock.advance(3000);
     const next = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
-    speak(500);
+    speak(2200);
     transcript(Q);
     silence(700);
     expect(await next).toBe('heard'); // new line, clean clock
@@ -371,6 +408,45 @@ describe('the playout clock: heard when the caller hears it, not when the audio 
     silence(1500); // the voice stalls
     speak(600);
     expect(await out).toBe('not heard');
+  });
+});
+
+describe('a stream with no valid start (4)', () => {
+  const media2 = (n = 1) => {
+    for (let i = 0; i < n; i++) bridge.onVobizMessage(media(LOUD));
+  };
+  it('nothing is forwarded to Live until a valid start has been seen', async () => {
+    await bridge.start();
+    media2(5);
+    expect(live().audioIn).toHaveLength(0);
+    bridge.onVobizMessage(START);
+    media2(1);
+    expect(live().audioIn).toHaveLength(1);
+  });
+  it('a start for another call does not count, and nothing is forwarded', async () => {
+    await bridge.start();
+    bridge.onVobizMessage(JSON.stringify({ event: 'start', start: { callId: 'OTHER', streamId: 'X' } }));
+    media2(3);
+    expect(live().audioIn).toHaveLength(0);
+    expect(ended).toEqual(['call_mismatch']);
+  });
+  it('with media but no valid start within 2 s the socket is closed and the slot freed', async () => {
+    await bridge.start();
+    media2(3);
+    clock.advance(1900);
+    expect(ended).toEqual([]);
+    clock.advance(200);
+    expect(ended).toEqual(['no_start']);
+    expect(vobizClosed).toBe(1);
+    expect(live().closed).toBe(true);
+    expect(agent.live).toBe(false);
+  });
+  it('a start in time cancels it', async () => {
+    await bridge.start();
+    clock.advance(1500);
+    bridge.onVobizMessage(START);
+    clock.advance(60_000);
+    expect(ended).toEqual([]);
   });
 });
 

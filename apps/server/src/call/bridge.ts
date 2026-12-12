@@ -47,6 +47,8 @@ export interface CallBridgeDeps {
   reconnectMs?: number;
   /** The call is ended if no voice is heard this long after the stream starts, or after a reconnect (default 6 s). */
   noVoiceMs?: number;
+  /** The stream is closed if no valid `start` arrives this long after it opened (default 2 s). */
+  startWaitMs?: number;
   onEnded?: (reason: string) => void;
 }
 
@@ -78,8 +80,9 @@ interface Say {
   text: string;
   from: number;
   started: boolean;
-  /** Requested while another sentence was being spoken: begins only after a quiet gap. */
-  needQuiet: boolean;
+  /** How much loud audio (ms) was forwarded to the caller since this line was asked for, and how much a line this long needs. */
+  loudMs: number;
+  need: number;
   startH: unknown;
 }
 
@@ -99,6 +102,7 @@ export class CallBridge implements AgentTransport {
   private playEnd = 0;
   private voiceH: unknown = null;
   private capH: unknown = null;
+  private startH: unknown = null;
   private quietH: unknown = null;
   private readonly says: Say[] = [];
   /** Everything the Live voice has said, word by word (its own transcript). */
@@ -109,6 +113,11 @@ export class CallBridge implements AgentTransport {
 
   constructor(private readonly d: CallBridgeDeps) {
     this.startedAt = d.now();
+    // A stream that never sends a valid start is not a call we can answer: closed, and its slot freed.
+    this.startH = d.timers.set(() => {
+      this.startH = null;
+      if (!this.streamId) this.finish('no_start');
+    }, d.startWaitMs ?? 2000);
   }
 
   // ---------- starting ----------
@@ -209,10 +218,13 @@ export class CallBridge implements AgentTransport {
           return;
         }
         this.streamId = m.streamId;
+        if (this.startH != null) this.d.timers.clear(this.startH);
+        this.startH = null;
         this.greet();
       } else if (m.type === 'media') {
+        // Nothing reaches Live until a valid start has been seen: otherwise the caller could be heard but never answered.
         const s = this.sock;
-        if (!s || m.payload.length === 0) return;
+        if (!s || !this.streamId || m.payload.length === 0) return;
         s.sendAudio(this.format === 'pcmu' ? m.payload : pcmToBuffer(upsample8to24(ulawDecode(m.payload))));
       }
     } catch {
@@ -235,7 +247,10 @@ export class CallBridge implements AgentTransport {
       this.d.sendToVobiz(this.d.vobiz.play(this.streamId, ulaw));
       // 8 kHz mu-law is one byte per 1/8 ms: when this frame will have been played, behind everything already queued.
       this.playEnd = Math.max(this.d.now(), this.playEnd) + ulaw.length / 8;
-      if (peak(ulaw) > LOUD) this.heardLoud(this.playEnd);
+      if (peak(ulaw) > LOUD) {
+        for (const say of this.says) say.loudMs += ulaw.length / 8;
+        this.heardLoud(this.playEnd);
+      }
     } catch {
       /* one bad frame is dropped */
     }
@@ -257,7 +272,7 @@ export class CallBridge implements AgentTransport {
     if (this.voiceH != null) this.d.timers.clear(this.voiceH);
     this.voiceH = null;
     for (const s of this.says) {
-      if (!s.started && !s.needQuiet) {
+      if (!s.started) {
         s.started = true;
         if (s.startH != null) this.d.timers.clear(s.startH);
         s.startH = null;
@@ -272,11 +287,10 @@ export class CallBridge implements AgentTransport {
     this.quietH = null;
     for (const s of this.says.splice(0)) {
       if (s.started) {
-        // Loud audio is not enough: it must have been that line, in full.
-        if (saidLine(this.transcript.slice(Math.max(0, s.from - this.trimmed)), s.text)) s.resolve();
+        // Words in the transcript AND audio forwarded to the caller for 70% of the line's length: neither alone is the line.
+        if (s.loudMs >= s.need && saidLine(this.transcript.slice(Math.max(0, s.from - this.trimmed)), s.text)) s.resolve();
         else s.reject('not_the_line');
       } else {
-        s.needQuiet = false;
         this.says.push(s);
       }
     }
@@ -287,13 +301,25 @@ export class CallBridge implements AgentTransport {
   sayFixed(_line: LineId, _lang: Lang, text: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const t = this.d.now();
+      // Asking for a line clears what the caller was about to hear and restarts the playout clock, and any line still
+      // waiting is superseded: nothing earlier is credited to this one.
+      for (const old of this.says.splice(0)) {
+        if (old.startH != null) this.d.timers.clear(old.startH);
+        old.reject('superseded');
+      }
+      if (this.quietH != null) this.d.timers.clear(this.quietH);
+      this.quietH = null;
+      this.lastLoudEnd = null;
+      this.playEnd = t;
+      if (this.streamId && t >= this.mutedUntil) this.d.sendToVobiz(this.d.vobiz.clear(this.streamId));
       const say: Say = {
         resolve,
         reject: (why = 'not_heard') => reject(new Error(why)),
         text,
         from: this.trimmed + this.transcript.length,
         started: false,
-        needQuiet: this.lastLoudEnd !== null && t < this.lastLoudEnd + QUIET_MS,
+        loudMs: 0,
+        need: Math.max(1, wordsOf(text).length * 300 * 0.7),
         startH: null,
       };
       say.startH = this.d.timers.set(() => {
@@ -403,7 +429,8 @@ export class CallBridge implements AgentTransport {
     this.quietH = null;
     if (this.voiceH != null) this.d.timers.clear(this.voiceH);
     if (this.capH != null) this.d.timers.clear(this.capH);
-    this.voiceH = this.capH = null;
+    if (this.startH != null) this.d.timers.clear(this.startH);
+    this.voiceH = this.capH = this.startH = null;
     this.closing = null;
     // A call that ends with compressions running and no screen: the link is texted again at once (a no-op otherwise).
     if (reason !== 'handover' && reason !== 'operator_ended') this.d.agent.callDropped();

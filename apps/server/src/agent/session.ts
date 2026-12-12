@@ -663,6 +663,8 @@ export class AgentSession {
       }),
       (why: unknown) => this.guarded(() => {
         const c = this.agent.confirmation;
+        // A newer line cleared this one from the call: it is not asked again on top of that one.
+        if (why instanceof Error && why.message === 'superseded') return;
         if (!retry || confirmationId === undefined || this.closed || this.gen !== gen || this.transport !== t) return;
         if (!c || c.id !== confirmationId || c.playedAt !== null) return;
         const wait = why instanceof Error && why.message === 'muted' ? GUARD_MUTE_MS + 200 : 500;
