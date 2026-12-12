@@ -26,6 +26,8 @@ export interface CallDeps {
   vobiz?: VobizClient | null;
   /** A fake in tests. Without it, the TWILIO_* names turn the real client on; without them the operator's texts fail and it coaches by voice. */
   sms?: SmsClient | null;
+  /** Tests: how many CallUUIDs are remembered (default 50,000). */
+  maxSeenCalls?: number;
 }
 
 export interface CallRouteCtx {
@@ -42,6 +44,10 @@ export interface CallRouteCtx {
 /** A stream key unused after this long is dead, and its number is free again. */
 export const STREAM_KEY_MS = 60_000;
 export const MAX_CALLS_PER_NUMBER_PER_HOUR = 5;
+/** A CallUUID is accepted at /answer once, for this long. */
+export const CALL_ID_MEMORY_MS = 24 * 3600_000;
+/** A number we can text: digits, an optional leading +. Anything else (withheld, "anonymous") shares one bucket. */
+const USABLE_NUMBER = /^\+?[0-9]{6,15}$/;
 /** The closing line of a handover is cut at this long if it never finishes. */
 export const CLOSING_LINE_MS = 8000;
 
@@ -90,6 +96,11 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   /** Numbers (as keyed hashes) with a call in progress, and when each number's recent calls began. */
   const active = new Set<string>();
   const recent = new Map<string, number[]>();
+  const recentAll: number[] = [];
+  /** CallUUIDs already answered, with when each may be forgotten. */
+  const seenCalls = new Map<string, number>();
+  const maxSeen = ctx.deps.maxSeenCalls ?? 50_000;
+  agent.setExternalLoad(() => byIncident.size);
   const numberKey = (n: string) => createHmac('sha256', config.cookieSecret).update(n).digest('hex');
 
   const finish = (c: CallRec) => {
@@ -117,12 +128,22 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     const refuse = () => reply.type('text/xml; charset=utf-8').send(vobiz.hangupXml());
     // A withheld number is still answered: an emergency line does not hang up on hidden caller id. Such a call has
     // no number to text and is not lumped with other withheld ones in the per-number limits.
-    const from = (form.From ?? '').trim();
+    const raw = (form.From ?? '').trim();
     const callId = form.CallUUID;
-    if (!agent.openai || !callId || from.length > 40 || callId.length > 100) return refuse();
-    const nk = numberKey(from || `withheld:${callId}`);
-    const notStarted = [...byIncident.values()].filter((c) => !c.used).length;
-    if (active.has(nk) || hourCount(nk) >= MAX_CALLS_PER_NUMBER_PER_HOUR || agent.liveCount() + notStarted >= config.agentMaxSessions) return refuse();
+    if (!agent.openai || !callId || raw.length > 40 || callId.length > 100) return refuse();
+    // Each CallUUID is accepted once for 24 hours: a replayed request cannot buy a second stream key.
+    const t = now();
+    for (const [k, until] of seenCalls) if (until <= t) seenCalls.delete(k);
+    if (seenCalls.has(callId)) return reply.code(403).send({ error: 'replayed' });
+    if (seenCalls.size >= maxSeen) return refuse(); // full of unexpired ones: nothing is forgotten early
+    seenCalls.set(callId, t + CALL_ID_MEMORY_MS);
+    const from = USABLE_NUMBER.test(raw) ? raw : '';
+    const nk = from ? numberKey(from) : 'withheld';
+    const hourAll = recentAll.filter((x) => t - x < 3600_000);
+    recentAll.splice(0, recentAll.length, ...hourAll);
+    // Every call counts against the cap from the moment it is answered until its bridge has closed.
+    if (active.has(nk) || hourCount(nk) >= MAX_CALLS_PER_NUMBER_PER_HOUR || hourAll.length >= config.callMaxPerHour || agent.liveCount() >= config.agentMaxSessions) return refuse();
+    recentAll.push(t);
 
     const inc = store.create('practice', 'en');
     const key = randomBytes(24).toString('base64url');
@@ -130,7 +151,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     byIncident.set(inc.id, c);
     byCallId.set(callId, c);
     active.add(nk);
-    recent.set(nk, [...(recent.get(nk) ?? []), now()]);
+    recent.set(nk, [...(recent.get(nk) ?? []), t]);
     if (recent.size > 5000) for (const k of recent.keys()) if (hourCount(k) === 0) recent.delete(k);
     c.expireH = timers.set(() => {
       if (!c.used) finish(c);

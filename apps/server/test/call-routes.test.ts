@@ -32,14 +32,14 @@ let logged: string[];
 let sockets: WebSocket[];
 let lookup: (id: string) => AgentSession | null;
 
-async function boot(env: Record<string, string> = {}, noOpenAI = false) {
+async function boot(env: Record<string, string> = {}, noOpenAI = false, callExtra: Record<string, unknown> = {}) {
   clock = makeClock(Date.now());
   fake = fakeOpenAI();
   vobiz = fakeVobiz();
   sms = fakeSms();
   const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), PUBLIC_URL: PUBLIC, OPENAI_API_KEY: 'sk-test', ...env });
   store = new Store(dir, config.retentionMs);
-  app = await buildApp({ config, store, synth: null, agent: { openai: noOpenAI ? null : fake, timers: clock.timers, now: clock.now, sessionLookup: (f) => (lookup = f) }, call: { vobiz, sms } });
+  app = await buildApp({ config, store, synth: null, agent: { openai: noOpenAI ? null : fake, timers: clock.timers, now: clock.now, sessionLookup: (f) => (lookup = f) }, call: { vobiz, sms, ...callExtra } });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;
@@ -71,7 +71,7 @@ function form(o: Record<string, string>) {
 async function answer(o: { from?: string; callId?: string; sign?: boolean; extra?: Record<string, string> } = {}) {
   const f = { Event: 'StartApp', CallUUID: o.callId ?? 'CALL-1', From: o.from ?? PHONE, To: '+918064272304', ...(o.extra ?? {}) };
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
-  if (o.sign !== false) headers['x-vobiz-signature'] = vobiz.sign(ANSWER, f);
+  if (o.sign !== false) Object.assign(headers, vobiz.sign(ANSWER, f));
   const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(f) });
   const text = await r.text();
   const m = /wss:\/\/[^<]*\/api\/call\/stream\?c=([^&]+)&amp;k=([^<]+)</.exec(text);
@@ -80,7 +80,7 @@ async function answer(o: { from?: string; callId?: string; sign?: boolean; extra
 async function hangupHook(callId: string, sign = true) {
   const f = { Event: 'Hangup', CallUUID: callId, From: PHONE };
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
-  if (sign) headers['x-vobiz-signature'] = vobiz.sign(HANGUP, f);
+  if (sign) Object.assign(headers, vobiz.sign(HANGUP, f));
   return fetch(`${base}/api/call/hangup`, { method: 'POST', headers, body: form(f) });
 }
 function openStream(id: string, key: string) {
@@ -96,6 +96,7 @@ function openStream(id: string, key: string) {
   return { ws, got, isClosed: () => closed, opened, send: (o: object) => ws.send(JSON.stringify(o)) };
 }
 const START = { event: 'start', start: { callId: 'CALL-1', streamId: 'S1' } };
+const START_FOR = (callId: string) => ({ event: 'start', start: { callId, streamId: 'S1' } });
 const live = () => fake.liveSockets.at(-1)!;
 async function toCpr() {
   const a = await answer();
@@ -234,22 +235,143 @@ describe('the stream socket', () => {
   });
 });
 
-describe('a caller whose number is withheld', () => {
-  it('is still answered (an emergency line does not hang up on hidden caller id); the text message simply cannot be sent', async () => {
+describe('webhook replay and the stream key', () => {
+  it('accepts each CallUUID at /answer once, for 24 hours', async () => {
+    await boot();
+    const first = await answer({ callId: 'U1' });
+    expect(first.id).toBeTruthy();
+    await hangupHook('U1');
+    await settle();
+    const replay = await answer({ callId: 'U1', from: '+919800000009' }); // fresh signature, other number, same CallUUID
+    expect(replay.status).toBe(403);
+    expect(replay.id).toBeUndefined();
+    expect(store.list().length).toBe(1);
+    clock.advance(25 * 3600_000);
+    const later = await answer({ callId: 'U1', from: '+919800000009' });
+    expect(later.status).toBe(200);
+    expect(later.id).toBeTruthy();
+  });
+
+  it('the CallUUID memory is bounded and drops an entry only after it has expired', async () => {
+    await boot({}, false, { maxSeenCalls: 2 });
+    expect((await answer({ callId: 'A1', from: '+919800000001' })).id).toBeTruthy();
+    expect((await answer({ callId: 'A2', from: '+919800000002' })).id).toBeTruthy();
+    const full = await answer({ callId: 'A3', from: '+919800000003' });
+    expect(full.id).toBeUndefined(); // full of unexpired ones: nothing is forgotten early, the call is refused
+    clock.advance(25 * 3600_000);
+    expect((await answer({ callId: 'A3', from: '+919800000003' })).id).toBeTruthy();
+  });
+
+  it('a replayed Answer with the captured headers but other fields is refused', async () => {
+    await boot();
+    const f = { Event: 'StartApp', CallUUID: 'REP-1', From: PHONE, To: '+918064272304' };
+    const headers = { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) };
+    expect((await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(f) })).status).toBe(200);
+    const forged = { ...f, CallUUID: 'REP-2', From: '+919811111111' };
+    expect((await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(forged) })).status).toBe(403);
+    expect((await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(f) })).status).toBe(403);
+    expect(store.list().length).toBe(1);
+  });
+
+  it('the stream key belongs to its CallUUID: a stream that says it is another call is dropped before anything speaks', async () => {
+    await boot();
+    const a = await answer({ callId: 'REAL-1' });
+    const st = openStream(a.id!, a.key!);
+    await st.opened;
+    st.send({ event: 'start', start: { callId: 'OTHER-9', streamId: 'S1' } });
+    await until(() => st.isClosed());
+    expect(live().sent.some((m) => String(m.content ?? '').includes('Emergency line'))).toBe(false);
+    expect(vobiz.hangups).toContain('REAL-1');
+    expect(vobiz.hangups).not.toContain('OTHER-9');
+  });
+});
+
+describe('a caller whose number is withheld, or unusable', () => {
+  it('all such calls share one bucket: one at a time, five an hour, whatever their CallUUIDs', async () => {
+    await boot();
+    expect((await answer({ from: '', callId: 'W1' })).id).toBeTruthy();
+    expect((await answer({ from: 'anonymous', callId: 'W2' })).text).toContain('<Hangup');
+    for (let i = 1; i <= 5; i++) {
+      if (i > 1) expect((await answer({ from: i % 2 ? '' : 'Restricted', callId: `W-${i}` })).id).toBeTruthy();
+      await hangupHook(i === 1 ? 'W1' : `W-${i}`);
+      await settle();
+    }
+    expect((await answer({ from: '', callId: 'W-6' })).text).toContain('<Hangup');
+    clock.advance(3600_000 + 1000);
+    expect((await answer({ from: '', callId: 'W-7' })).id).toBeTruthy();
+  });
+
+  it('is still answered (voice only): the text message cannot be sent', async () => {
     await boot();
     const a = await answer({ from: '', callId: 'ANON-1' });
     expect(a.id).toBeTruthy();
-    const b = await answer({ from: '', callId: 'ANON-2' });
-    expect(b.id).toBeTruthy(); // withheld numbers are not one "number": the per-number limits do not lump them together
     const st = openStream(a.id!, a.key!);
     await st.opened;
-    st.send(START);
+    st.send(START_FOR('ANON-1'));
     await until(() => fake.liveSockets.length === 1);
     say('my father collapsed');
     await utteranceCloses();
     await toolCall('send_link', {}, 'dA');
     expect(sms.sent).toHaveLength(0);
     expect(lookup(a.id!)!.ledgerLog.at(-1)).toMatchObject({ tool: 'send_link', accepted: false });
+  });
+});
+
+describe('CALL_MAX_PER_HOUR', () => {
+  it('a global ceiling on calls an hour, however many numbers', async () => {
+    await boot({ CALL_MAX_PER_HOUR: '3' });
+    for (let i = 1; i <= 3; i++) {
+      expect((await answer({ from: `+91980000000${i}`, callId: `G${i}` })).id).toBeTruthy();
+      await hangupHook(`G${i}`);
+      await settle();
+    }
+    expect((await answer({ from: '+919800000004', callId: 'G4' })).text).toContain('<Hangup');
+    clock.advance(3600_000 + 1000);
+    expect((await answer({ from: '+919800000004', callId: 'G5' })).id).toBeTruthy();
+  });
+  it('defaults to 30', async () => {
+    const { loadConfig } = await import('../src/config.js');
+    expect(loadConfig({}).callMaxPerHour).toBe(30);
+    expect(loadConfig({ CALL_MAX_PER_HOUR: '7' }).callMaxPerHour).toBe(7);
+    expect(loadConfig({ CALL_MAX_PER_HOUR: '0' }).callMaxPerHour).toBe(30);
+  });
+});
+
+describe('the global cap counts a call from the moment it is answered until its bridge has closed', () => {
+  it('many answer-then-stream requests while OpenAI is still starting never exceed AGENT_MAX_SESSIONS', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '2' });
+    let release!: () => void;
+    fake.holdLive = new Promise<void>((r) => (release = r));
+    const opened: ReturnType<typeof openStream>[] = [];
+    const accepted: string[] = [];
+    for (let i = 1; i <= 8; i++) {
+      const a = await answer({ from: `+91980000010${i}`, callId: `M${i}` });
+      if (a.id) {
+        accepted.push(a.id);
+        const st = openStream(a.id, a.key!);
+        await st.opened;
+        st.send(START_FOR(`M${i}`));
+        opened.push(st);
+      }
+    }
+    expect(accepted).toHaveLength(2);
+    await until(() => fake.liveSockets.length === 2);
+    release();
+    await settle();
+    // still two calls up: a ninth is refused
+    expect((await answer({ from: '+919801000199', callId: 'M9' })).text).toContain('<Hangup');
+    // one ends and its bridge has fully closed: room again
+    await hangupHook('M1');
+    await settle();
+    expect((await answer({ from: '+919801000198', callId: 'M10' })).id).toBeTruthy();
+  });
+
+  it('an answered call whose stream never connects holds its place until its key expires', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '1' });
+    expect((await answer({ callId: 'S1' })).id).toBeTruthy();
+    expect((await answer({ callId: 'S2', from: '+919800000002' })).text).toContain('<Hangup');
+    clock.advance(61_000);
+    expect((await answer({ callId: 'S3', from: '+919800000003' })).id).toBeTruthy();
   });
 });
 

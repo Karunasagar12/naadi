@@ -51,34 +51,82 @@ describe('vobiz stream codec', () => {
 
 describe('vobiz webhook verification', () => {
   const form = { CallUUID: 'c-1', From: '+919876543210', To: '+918064272304', Event: 'StartApp' };
-  const v = realVobiz({ authId: 'MA_TEST', authToken: TOKEN, now: () => 1_000_000 });
-  const v1 = (f: Record<string, string>, url = URL_) => signV1(TOKEN, url, f);
+  let t = 1_000_000_000_000;
+  const v = realVobiz({ authId: 'MA_TEST', authToken: TOKEN, now: () => t });
+  const both = (f: Record<string, string>, nonce: string, url = URL_) => ({
+    'x-vobiz-signature': signV1(TOKEN, url, f),
+    'x-vobiz-signature-v3': signV3(TOKEN, url, nonce),
+    'x-vobiz-signature-v3-nonce': nonce,
+  });
 
-  it('signs as the docs say: base url (query removed) plus sorted k=v joined with &, HMAC-SHA1, base64', () => {
+  it('signs as the docs say: base url (query removed) plus sorted k=v joined with &, HMAC-SHA1; V3 is base url, a dot and the nonce, HMAC-SHA256', () => {
     const msg = `${URL_}CallUUID=c-1&Event=StartApp&From=+919876543210&To=+918064272304`;
     expect(signV1(TOKEN, `${URL_}?x=1`, form)).toBe(createHmac('sha1', TOKEN).update(msg).digest('base64'));
     expect(signV3(TOKEN, URL_, '123')).toBe(createHmac('sha256', TOKEN).update(`${URL_}.123`).digest('base64'));
   });
-  it('accepts a correct V1 signature', () => {
-    expect(v.verifyWebhook({ 'x-vobiz-signature': v1(form) }, form, URL_)).toBe(true);
+  it('accepts a request whose V1 (the form) and V3 (url and a fresh nonce) are both right', () => {
+    expect(v.verifyWebhook(both(form, 'n-a'), form, URL_)).toBe(true);
   });
-  it('rejects a wrong, missing, tampered or other-url signature', () => {
-    expect(v.verifyWebhook({ 'x-vobiz-signature': 'AAAA' }, form, URL_)).toBe(false);
-    expect(v.verifyWebhook({}, form, URL_)).toBe(false);
-    expect(v.verifyWebhook({ 'x-vobiz-signature': v1(form) }, { ...form, From: '+910000000000' }, URL_)).toBe(false);
-    expect(v.verifyWebhook({ 'x-vobiz-signature': v1(form, 'https://evil.example/api/call/answer') }, form, URL_)).toBe(false);
-    expect(v.verifyWebhook({ 'x-vobiz-signature': [v1(form)] as unknown as string }, form, URL_)).toBe(true);
-    expect(v.verifyWebhook({ 'x-vobiz-signature': 'a'.repeat(5000) }, form, URL_)).toBe(false);
+  it('refuses V1 alone: it has no replay protection (a captured request could be replayed for ever)', () => {
+    expect(v.verifyWebhook({ 'x-vobiz-signature': signV1(TOKEN, URL_, form) }, form, URL_)).toBe(false);
   });
-  it('accepts a V3 signature once, and refuses the same nonce again', () => {
-    const h = { 'x-vobiz-signature-v3': signV3(TOKEN, URL_, 'nonce-1'), 'x-vobiz-signature-v3-nonce': 'nonce-1' };
+  it('refuses V3 alone: it does not cover the form, so From and CallUUID could be swapped', () => {
+    const h = both(form, 'n-b');
+    expect(v.verifyWebhook({ 'x-vobiz-signature-v3': h['x-vobiz-signature-v3'], 'x-vobiz-signature-v3-nonce': 'n-b' }, form, URL_)).toBe(false);
+  });
+  it('replaying captured headers with a different From and CallUUID fails, even after the nonce is old', () => {
+    const h = both(form, 'n-c');
+    expect(v.verifyWebhook(h, form, URL_)).toBe(true);
+    const forged = { ...form, From: '+910000000000', CallUUID: 'c-evil' };
+    expect(v.verifyWebhook(h, forged, URL_)).toBe(false);
+    t += 6 * 60_000;
+    expect(v.verifyWebhook(h, forged, URL_)).toBe(false);
+  });
+  it('a nonce is accepted once; it stays remembered well past five minutes', () => {
+    const h = both(form, 'n-d');
     expect(v.verifyWebhook(h, form, URL_)).toBe(true);
     expect(v.verifyWebhook(h, form, URL_)).toBe(false);
-    expect(v.verifyWebhook({ 'x-vobiz-signature-v3': signV3('other-token', URL_, 'n2'), 'x-vobiz-signature-v3-nonce': 'n2' }, form, URL_)).toBe(false);
+    t += 30 * 60_000;
+    expect(v.verifyWebhook(h, form, URL_)).toBe(false);
+  });
+  it('a failed check does not use up the nonce', () => {
+    const h = both(form, 'n-e');
+    expect(v.verifyWebhook(h, { ...form, From: 'x' }, URL_)).toBe(false);
+    expect(v.verifyWebhook(h, form, URL_)).toBe(true);
+  });
+  it('rejects wrong, missing, other-url and oversized signatures', () => {
+    expect(v.verifyWebhook({ ...both(form, 'n-f'), 'x-vobiz-signature': 'AAAA' }, form, URL_)).toBe(false);
+    expect(v.verifyWebhook({}, form, URL_)).toBe(false);
+    expect(v.verifyWebhook(both(form, 'n-g', 'https://evil.example/api/call/answer'), form, URL_)).toBe(false);
+    expect(v.verifyWebhook({ ...both(form, 'n-h'), 'x-vobiz-signature': 'a'.repeat(5000) }, form, URL_)).toBe(false);
+    expect(v.verifyWebhook({ ...both(form, 'n-i'), 'x-vobiz-signature-v3': signV3('other-token', URL_, 'n-i') }, form, URL_)).toBe(false);
+  });
+  it('a signed timestamp older than five minutes is refused (seconds, milliseconds and ISO forms), a fresh one is not', () => {
+    const at = (ts: string, n: string) => {
+      const f = { ...form, timestamp: ts };
+      return v.verifyWebhook(both(f, n), f, URL_);
+    };
+    const sec = Math.floor(t / 1000);
+    expect(at(String(sec - 60), 't1')).toBe(true);
+    expect(at(String(t - 60_000), 't2')).toBe(true);
+    expect(at(new Date(t - 60_000).toISOString(), 't3')).toBe(true);
+    expect(at(String(sec - 301), 't4')).toBe(false);
+    expect(at(String(t - 301_000), 't5')).toBe(false);
+    expect(at(new Date(t - 301_000).toISOString(), 't6')).toBe(false);
+    expect(at('not a time', 't7')).toBe(false);
+    expect(at(String(sec + 3600), 't8')).toBe(false);
   });
   it('with no auth token configured nothing verifies', () => {
     const none = realVobiz({ authId: '', authToken: '' });
-    expect(none.verifyWebhook({ 'x-vobiz-signature': signV1('', URL_, form) }, form, URL_)).toBe(false);
+    expect(none.verifyWebhook({ 'x-vobiz-signature': signV1('', URL_, form), 'x-vobiz-signature-v3': signV3('', URL_, 'z'), 'x-vobiz-signature-v3-nonce': 'z' }, form, URL_)).toBe(false);
+  });
+  it('the nonce memory is bounded and fails closed rather than forgetting an unexpired nonce', () => {
+    const small = realVobiz({ authId: 'a', authToken: TOKEN, now: () => t, maxNonces: 3 });
+    const ok = (n: string) => small.verifyWebhook(both(form, n), form, URL_);
+    expect([ok('b1'), ok('b2'), ok('b3')]).toEqual([true, true, true]);
+    expect(ok('b4')).toBe(false);
+    t += 25 * 3600_000;
+    expect(ok('b4')).toBe(true);
   });
 });
 
@@ -121,6 +169,7 @@ describe('fakeVobiz', () => {
     await f.hangup('CALL-1');
     expect(f.hangups).toEqual(['CALL-1']);
     const form = { a: 'b' };
-    expect(f.verifyWebhook({ 'x-vobiz-signature': f.sign(URL_, form) }, form, URL_)).toBe(true);
+    expect(f.verifyWebhook(f.sign(URL_, form), form, URL_)).toBe(true);
+    expect(f.verifyWebhook(f.sign(URL_, form), form, URL_)).toBe(true); // each signing uses a fresh nonce
   });
 });

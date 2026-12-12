@@ -47,6 +47,8 @@ export interface Config {
   callLinkTimeoutMs: number;
   /** The longest one call may last, in minutes (CALL_MAX_MINUTES). */
   callMaxMinutes: number;
+  /** Calls accepted an hour across all callers (CALL_MAX_PER_HOUR). */
+  callMaxPerHour: number;
 }
 
 export interface RateConfig {
@@ -108,6 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     twilioFrom: blank(env.TWILIO_FROM),
     callLinkTimeoutMs: perMin(env.CALL_LINK_TIMEOUT_MS, 40_000),
     callMaxMinutes: perMin(env.CALL_MAX_MINUTES, 20),
+    callMaxPerHour: perMin(env.CALL_MAX_PER_HOUR, 30),
     rate: {
       sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
       events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),

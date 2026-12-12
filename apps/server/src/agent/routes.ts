@@ -19,8 +19,10 @@ export interface AgentDeps {
 /** What the phone line needs from the agent routes. */
 export interface AgentHubApi {
   openai: OpenAIClient | null;
-  /** Live sessions now, counting calls that are up. */
+  /** Live sessions now: web sessions that are live, plus every call from its answer until its bridge has closed. */
   liveCount(): number;
+  /** The phone line reports how many calls it holds (answered and not yet fully closed). */
+  setExternalLoad(fn: () => number): void;
   /** Creates the incident's session for a call, if the global caps allow. `null` means refused. */
   adoptCall(incidentId: string, addr: string, build: (emit: (ev: AgentStreamEvent) => void) => AgentSession): AgentSession | null;
   /** What to do once the screen has taken the floor from this incident's call. */
@@ -104,9 +106,12 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     for (const h of hubs.values()) if ((h.session?.live || h.reviving) && h.addr === addr) n++;
     return n;
   };
+  // A call counts from the moment it is answered, through OpenAI starting, until its bridge has closed: the phone
+  // line holds that number. A call's own session is therefore not counted again here while it holds the floor.
+  let externalLoad = () => 0;
   const liveCount = () => {
-    let n = 0;
-    for (const h of hubs.values()) if (h.session?.live || h.reviving) n++;
+    let n = externalLoad();
+    for (const h of hubs.values()) if ((h.session?.live && h.session.floor !== 'call') || h.reviving) n++;
     return n;
   };
 
@@ -331,8 +336,10 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   const hubApi: AgentHubApi = {
     openai,
     liveCount,
+    setExternalLoad(fn) {
+      externalLoad = fn;
+    },
     adoptCall(incidentId, addr, build) {
-      if (liveCount() >= ctx.config.agentMaxSessions) return null;
       if ((startedPer.get(incidentId) ?? 0) >= ctx.config.agentMaxPerIncident) return null;
       const hub = hubFor(incidentId);
       if (hub.session && !hub.session.isClosed) return null;

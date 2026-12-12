@@ -273,6 +273,8 @@ export interface FakeOpenAI extends OpenAIClient {
   liveSockets: FakeLiveSocket[];
   /** Make the next N `connectLive` calls fail to start (`ready` rejects). */
   failLive: number;
+  /** When set, a started Live session stays "starting" (`ready` pending) until it resolves. */
+  holdLive: Promise<void> | null;
   /** Make a `connectLive` call fail only when it asks for this audio format type. */
   rejectFormat: string | null;
   sideband: { emit(ev: object): void; sent: object[] };
@@ -303,6 +305,7 @@ export function fakeOpenAI(): FakeOpenAI {
   const f: FakeOpenAI = {
     liveSockets: [],
     failLive: 0,
+    holdLive: null,
     rejectFormat: null,
     connectLive(session: any) {
       const evCbs: Array<(e: any) => void> = [];
@@ -324,7 +327,8 @@ export function fakeOpenAI(): FakeOpenAI {
       f.liveSockets.push(fs);
       const refused = f.failLive > 0 || (f.rejectFormat !== null && session?.audio?.format?.type === f.rejectFormat);
       if (f.failLive > 0) f.failLive--;
-      const ready = refused ? Promise.reject(new OpenAIError('live start')) : Promise.resolve(`live_call_${++ln}`);
+      const id = `live_call_${++ln}`;
+      const ready = refused ? Promise.reject(new OpenAIError('live start')) : f.holdLive ? f.holdLive.then(() => id) : Promise.resolve(id);
       ready.catch(() => {});
       return {
         ready,

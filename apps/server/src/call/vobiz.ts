@@ -35,8 +35,8 @@ export interface VobizClient {
 const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const baseUrl = (u: string) => u.split('?')[0]!;
 const MAX_MSG = 100_000;
-/** V3 nonces are remembered this long, so a captured request cannot be replayed. */
-const NONCE_MS = 5 * 60_000;
+/** Nonces are remembered this long (24 h, far past the five minutes of the timestamp window). */
+const NONCE_MS = 24 * 3600_000;
 
 export function signV1(token: string, url: string, form: Record<string, string>): string {
   const msg = baseUrl(url) + Object.keys(form).sort().map((k) => `${k}=${form[k]}`).join('&');
@@ -62,11 +62,23 @@ export interface RealVobizOptions {
   /** Override for tests. */
   apiBase?: string;
   now?: () => number;
+  /** How many nonces are remembered (each for 24 hours). Full of unexpired ones: nothing more is accepted. */
+  maxNonces?: number;
+}
+
+/** Vobiz's `timestamp` field as milliseconds: seconds, milliseconds or an ISO date. NaN if it is none of them. */
+function stampMs(raw: string): number {
+  if (/^\d{9,16}$/.test(raw)) {
+    const n = Number(raw);
+    return n > 1e12 ? n : n * 1000;
+  }
+  return /^\d{4}-\d\d-\d\d/.test(raw) ? Date.parse(raw) : NaN;
 }
 
 export function realVobiz(o: RealVobizOptions): VobizClient {
   const apiBase = (o.apiBase ?? 'https://api.vobiz.ai/api/v1').replace(/\/$/, '');
   const now = o.now ?? Date.now;
+  const maxNonces = o.maxNonces ?? 20_000;
   const nonces = new Map<string, number>();
 
   return {
@@ -76,21 +88,27 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
     hangupXml() {
       return '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Hangup reason="rejected"/>\n</Response>';
     },
+    /**
+     * What Vobiz signs (docs/superpowers/specs/2026-12-12-vobiz-notes.md): V1 covers the base URL and every form field
+     * but carries no nonce or time, so alone it can be replayed for ever; V3 covers the URL and a fresh nonce but not
+     * the form, so alone it could be replayed with other fields. Both are sent on every voice callback. Both must be
+     * right, the nonce must be new, and a signed `timestamp` field (covered by V1) must be at most five minutes old.
+     */
     verifyWebhook(headers, form, url) {
       if (!o.authToken) return false;
-      // V1 covers the form fields. It is the one preferred.
-      if (sameSig(first(headers['x-vobiz-signature']), signV1(o.authToken, url, form))) return true;
-      // V3 covers the url and a nonce. A nonce is accepted once.
       const nonce = first(headers['x-vobiz-signature-v3-nonce']);
-      if (nonce && nonce.length <= 100 && sameSig(first(headers['x-vobiz-signature-v3']), signV3(o.authToken, url, nonce))) {
-        const t = now();
-        for (const [k, at] of nonces) if (t - at > NONCE_MS) nonces.delete(k);
-        if (nonces.has(nonce)) return false;
-        nonces.set(nonce, t);
-        if (nonces.size > 5000) nonces.delete(nonces.keys().next().value!);
-        return true;
+      if (!nonce || nonce.length > 100) return false;
+      if (!sameSig(first(headers['x-vobiz-signature']), signV1(o.authToken, url, form))) return false;
+      if (!sameSig(first(headers['x-vobiz-signature-v3']), signV3(o.authToken, url, nonce))) return false;
+      const t = now();
+      if (form.timestamp !== undefined) {
+        const at = stampMs(form.timestamp);
+        if (!Number.isFinite(at) || Math.abs(t - at) > 5 * 60_000) return false;
       }
-      return false;
+      for (const [k, at] of nonces) if (t - at > NONCE_MS) nonces.delete(k);
+      if (nonces.has(nonce) || nonces.size >= maxNonces) return false;
+      nonces.set(nonce, t);
+      return true;
     },
     parse(msg) {
       try {
@@ -137,19 +155,26 @@ export interface FakeVobiz extends VobizClient {
   hangups: string[];
   /** Make the next hangup reject. */
   failHangup: boolean;
-  /** A valid V1 signature for this request, with the fake's token. */
-  sign(url: string, form: Record<string, string>): string;
+  /** Valid V1 and V3 headers for this request, with the fake's token and a fresh nonce (or the one given). */
+  sign(url: string, form: Record<string, string>, nonce?: string): Record<string, string>;
 }
 
 export const FAKE_VOBIZ_TOKEN = 'fake-vobiz-token';
 
 export function fakeVobiz(): FakeVobiz {
   const real = realVobiz({ authId: 'MA_FAKE', authToken: FAKE_VOBIZ_TOKEN });
+  let n = 0;
   const f: FakeVobiz = {
     ...real,
     hangups: [],
     failHangup: false,
-    sign: (url, form) => signV1(FAKE_VOBIZ_TOKEN, url, form),
+    sign(url, form, nonce = `fake-nonce-${++n}-${Math.random().toString(36).slice(2)}`) {
+      return {
+        'x-vobiz-signature': signV1(FAKE_VOBIZ_TOKEN, url, form),
+        'x-vobiz-signature-v3': signV3(FAKE_VOBIZ_TOKEN, url, nonce),
+        'x-vobiz-signature-v3-nonce': nonce,
+      };
+    },
     async hangup(callId) {
       f.hangups.push(callId);
       if (f.failHangup) throw new Error('vobiz hangup failed');

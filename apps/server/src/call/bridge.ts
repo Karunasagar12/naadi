@@ -143,6 +143,11 @@ export class CallBridge implements AgentTransport {
       if (this.finished) return;
       const m = this.d.vobiz.parse(raw);
       if (m.type === 'start') {
+        // The stream key was issued for one CallUUID: a stream that says it is another call is not this call.
+        if (m.callId !== this.d.callId) {
+          this.finish('call_mismatch');
+          return;
+        }
         this.streamId = m.streamId;
         this.greet();
       } else if (m.type === 'media') {
