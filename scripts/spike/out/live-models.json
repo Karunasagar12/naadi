@@ -1,0 +1,162 @@
+[
+  {
+    "model": "gpt-6-luna",
+    "accepted": true,
+    "resolvedDelegation": {
+      "type": "responses",
+      "responses": {
+        "model": "gpt-6-luna",
+        "instructions": "Backend prompt.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "start_compressions",
+            "description": "Start chest compressions.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "tool_choice": "auto"
+      }
+    }
+  },
+  {
+    "model": "gpt-6-sol",
+    "accepted": true,
+    "resolvedDelegation": {
+      "type": "responses",
+      "responses": {
+        "model": "gpt-6-sol",
+        "instructions": "Backend prompt.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "start_compressions",
+            "description": "Start chest compressions.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "tool_choice": "auto"
+      }
+    }
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "accepted": true,
+    "resolvedDelegation": {
+      "type": "responses",
+      "responses": {
+        "model": "gpt-6.3-astra",
+        "instructions": "Backend prompt.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "start_compressions",
+            "description": "Start chest compressions.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "tool_choice": "auto"
+      }
+    }
+  },
+  {
+    "model": "gpt-5.6-luna",
+    "accepted": true,
+    "resolvedDelegation": {
+      "type": "responses",
+      "responses": {
+        "model": "gpt-5.6-luna",
+        "instructions": "Backend prompt.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "start_compressions",
+            "description": "Start chest compressions.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "tool_choice": "auto"
+      }
+    }
+  },
+  {
+    "model": "gpt-6.1-terra",
+    "accepted": true,
+    "resolvedDelegation": {
+      "type": "responses",
+      "responses": {
+        "model": "gpt-6.1-terra",
+        "instructions": "Backend prompt.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "start_compressions",
+            "description": "Start chest compressions.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "tool_choice": "auto"
+      }
+    }
+  },
+  {
+    "model": "not-a-model",
+    "accepted": false,
+    "error": "start failed: {\"type\":\"error\",\"event_id\":\"event_EuK54rV8agx52SW8rP0SP\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"responses_validation_failed\",\"message\":\"Responses configuration validation failed: The model `not-a-model` does not exist or you do not have access to it.\",\"param\":\"session.delegation.responses\",\"client_event_id\":\"e1\"}}"
+  }
+]

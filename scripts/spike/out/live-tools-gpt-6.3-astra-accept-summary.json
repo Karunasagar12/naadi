@@ -1,0 +1,130 @@
+{
+  "model": "gpt-6.3-astra",
+  "mode": "accept",
+  "calls": [
+    {
+      "item": {
+        "type": "function_call",
+        "id": "fc_05da32475aedcdd9016b1d7425efe487d1bda80d62b6104dd8",
+        "call_id": "call_9562825b6b3a4fddb6d25e8375e30726",
+        "name": "start_compressions",
+        "arguments": "{\"reason\":\"Caller reports he collapsed and is not breathing.\"}",
+        "status": "completed"
+      },
+      "delegation_id": "item_EuK72qwtR9TTDmyyLQXCz",
+      "seenAt": 5759
+    },
+    {
+      "item": {
+        "type": "function_call",
+        "id": "fc_05da32475aedcdd9016b1d7426fe1c87d18498ea8431d7fee8",
+        "call_id": "call_054739ee32ed47e2ac157f0c39c7c9d5",
+        "name": "record",
+        "arguments": "{\"fact\": \"Caller reports he collapsed and is not breathing.\"}",
+        "status": "completed"
+      },
+      "delegation_id": "item_EuK72qwtR9TTDmyyLQXCz",
+      "seenAt": 7086
+    },
+    {
+      "item": {
+        "type": "function_call",
+        "id": "fc_05da32475aedcdd9016b1d7427627c87d1bf1930870036a0e4",
+        "call_id": "call_f5f4913349224aa9a39b627aeff00231",
+        "name": "show_step",
+        "arguments": "{\"step\": \"hands\"}",
+        "status": "completed"
+      },
+      "delegation_id": "item_EuK72qwtR9TTDmyyLQXCz",
+      "seenAt": 7086
+    }
+  ],
+  "inputTranscript": " He collapsed and he is not breathing",
+  "outputTranscript": " I'll help you.",
+  "closed": {
+    "reason": "close_requested",
+    "usage": {
+      "seconds": 25
+    }
+  },
+  "summary": [
+    {
+      "type": "out:session.start",
+      "count": 1,
+      "firstAtMs": 194,
+      "example": "{\"type\":\"session.start\",\"session\":{\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. Keep every reply to one short sentence. When the caller describes a collapse, ask the backend to act right away, then keep talking to them.\",\"delegation\":{\"type\":\"responses\",\"responses\":{\"model\":\"gpt-6.3-astra\",\"instructions\":\"You are the backend brain of a CPR coach"
+    },
+    {
+      "type": "in:session.started",
+      "count": 1,
+      "firstAtMs": 494,
+      "example": "{\"event_id\":\"event_EuK6yj7Y17T1FEOnKYIB7\",\"type\":\"session.started\",\"client_event_id\":\"e1\",\"session\":{\"id\":\"live_u1_EuK6yp3oNDhQxGLtiWLzHcWv2xqHPeWX\",\"expires_at\":1797099584,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. Keep every reply to one short sentence. When the caller describes a collapse, ask the backend to act right away, then keep talkin"
+    },
+    {
+      "type": "out:session.input_audio.append",
+      "count": 251,
+      "firstAtMs": 495,
+      "example": "{\"type\":\"session.input_audio.append\",\"bytes\":4800}"
+    },
+    {
+      "type": "in:session.output_audio.delta",
+      "count": 254,
+      "firstAtMs": 577,
+      "example": "{\"type\":\"session.output_audio.delta\",\"bytes\":4800,\"peak\":0}"
+    },
+    {
+      "type": "in:session.input_transcript.delta",
+      "count": 7,
+      "firstAtMs": 2613,
+      "example": "{\"type\":\"session.input_transcript.delta\",\"start_ms\":1600,\"end_ms\":1800,\"delta\":\" He\",\"event_id\":\"event_EuK70itPWWg7PG9eD6KYE\"}"
+    },
+    {
+      "type": "in:session.delegation.created",
+      "count": 1,
+      "firstAtMs": 4869,
+      "example": "{\"type\":\"session.delegation.created\",\"offset_ms\":3600,\"delegation\":{\"id\":\"item_EuK72qwtR9TTDmyyLQXCz\",\"type\":\"delegation\",\"response_id\":\"resp_05da32475aedcdd9016b1d742503b887d182825cd9e5fdd7f7\",\"target\":\"responses\"},\"event_id\":\"event_EuK73bDmQlCgi78G4HXrc\"}"
+    },
+    {
+      "type": "in:response.event",
+      "count": 30,
+      "firstAtMs": 4870,
+      "example": "{\"event_id\":\"event_EuK73JyoriRn22c8tdrMP\",\"type\":\"response.event\",\"delegation_id\":\"item_EuK72qwtR9TTDmyyLQXCz\",\"event\":{\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"input_transformations\":[],\"id\":\"resp_05da32475aedcdd9016b1d742503b887d182825cd9e5fdd7f7\",\"object\":\"response\",\"created_at\":1797092389,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0,\"pre"
+    },
+    {
+      "type": "in:session.output_transcript.delta",
+      "count": 4,
+      "firstAtMs": 5151,
+      "example": "{\"type\":\"session.output_transcript.delta\",\"start_ms\":4000,\"end_ms\":4200,\"delta\":\" I'll\",\"event_id\":\"event_EuK73vsAdsamXQfWFcXp8\"}"
+    },
+    {
+      "type": "out:response.item.create",
+      "count": 1,
+      "firstAtMs": 5834,
+      "example": "{\"type\":\"response.item.create\",\"item\":{\"type\":\"function_call_output\",\"call_id\":\"call_9562825b6b3a4fddb6d25e8375e30726\",\"output\":\"{\\\"ok\\\":true}\"},\"event_id\":\"e55\"}"
+    },
+    {
+      "type": "out:response.create",
+      "count": 1,
+      "firstAtMs": 5834,
+      "example": "{\"type\":\"response.create\",\"event_id\":\"e56\"}"
+    },
+    {
+      "type": "in:session.usage.updated",
+      "count": 1,
+      "firstAtMs": 15296,
+      "example": "{\"event_id\":\"event_EuK7DEQPnTkyPBEH8ovqO\",\"type\":\"session.usage.updated\",\"context_window\":{\"usage_ratio\":0.0096875},\"usage\":{\"seconds\":14}}"
+    },
+    {
+      "type": "out:session.close",
+      "count": 1,
+      "firstAtMs": 25762,
+      "example": "{\"type\":\"session.close\",\"event_id\":\"e255\"}"
+    },
+    {
+      "type": "in:session.closed",
+      "count": 1,
+      "firstAtMs": 26422,
+      "example": "{\"event_id\":\"event_EuK7OCpekCFnJ4CdjilFA\",\"type\":\"session.closed\",\"reason\":\"close_requested\",\"session\":{\"id\":\"live_u1_EuK6yp3oNDhQxGLtiWLzHcWv2xqHPeWX\",\"expires_at\":1797099584,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. Keep every reply to one short sentence. When the caller describes a collapse, ask the backend to act right away, then keep tal"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "method": "barge-in-stop-policy",
+    "cmdAtMs": 4266,
+    "loudFramesAfter": 18,
+    "audibleStoppedAfterMs": 4159,
+    "lastLoudAfterMs": 4059,
+    "transcriptAfterCommand": " of the chest, Stopping.",
+    "otherEvents": [],
+    "errors": []
+  }
+]

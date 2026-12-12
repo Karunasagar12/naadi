@@ -1,0 +1,84 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": "he collapsed and he is not breathing",
+    "questions": [
+      {
+        "type": "choice",
+        "name": "call_type",
+        "instructions": "What is this emergency call about? \"collapse\" means a person has collapsed or is unresponsive and may need CPR.",
+        "choices": [
+          {
+            "value": "collapse",
+            "description": "A person collapsed, is unconscious, unresponsive, or not breathing"
+          },
+          {
+            "value": "other_emergency",
+            "description": "Another emergency (fire, accident with bleeding, childbirth, etc.)"
+          },
+          {
+            "value": "not_emergency",
+            "description": "Wrong number, test, or no emergency"
+          },
+          {
+            "value": "unclear",
+            "description": "Not enough information yet"
+          }
+        ]
+      }
+    ]
+  },
+  "status": 200,
+  "ms": 618,
+  "rateHeaders": {
+    "openai-processing-ms": "192",
+    "x-ratelimit-limit-requests": "30000",
+    "x-ratelimit-limit-tokens": "180000000",
+    "x-ratelimit-remaining-requests": "29999",
+    "x-ratelimit-remaining-tokens": "179999814",
+    "x-ratelimit-reset-requests": "2ms",
+    "x-ratelimit-reset-tokens": "0s",
+    "x-request-id": "req_dd28c378a6834daa81c32fdac10dc3d4"
+  },
+  "response": {
+    "model": "gpt-6-luna",
+    "answers": [
+      {
+        "type": "choice",
+        "name": "call_type",
+        "choice": "collapse",
+        "probabilities": [
+          {
+            "value": "collapse",
+            "probability": 1
+          },
+          {
+            "value": "other_emergency",
+            "probability": 0
+          },
+          {
+            "value": "not_emergency",
+            "probability": 0
+          },
+          {
+            "value": "unclear",
+            "probability": 0
+          }
+        ],
+        "confidence": 1
+      }
+    ],
+    "usage": {
+      "input_tokens": 185,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 185
+    }
+  }
+}

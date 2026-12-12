@@ -1,0 +1,100 @@
+{
+  "delegation": {
+    "type": "session.delegation.created",
+    "offset_ms": 3600,
+    "delegation": {
+      "id": "item_EuK8no1f4rUN9nZvFMnsC",
+      "type": "delegation",
+      "target": "client"
+    },
+    "event_id": "event_EuK8nvSjva5ALQXf6OkSr"
+  },
+  "inputTranscript": " He collapsed and he is not breathing",
+  "outputTranscript": " Start chest compressions now: heel of your hand in the center of his chest and push hard and fast.",
+  "closed": {
+    "reason": "close_requested",
+    "usage": {
+      "seconds": 12
+    }
+  },
+  "summary": [
+    {
+      "type": "out:session.start",
+      "count": 1,
+      "firstAtMs": 202,
+      "example": "{\"type\":\"session.start\",\"session\":{\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. One short sentence per reply. Whenever the caller describes a collapse or answers a question about breathing, delegate to the backend and wait for its result; speak only what the backend tells you to.\",\"delegation\":{\"type\":\"client\",\"acknowledgement_delay_ms\":800}},\"e"
+    },
+    {
+      "type": "in:session.started",
+      "count": 1,
+      "firstAtMs": 491,
+      "example": "{\"event_id\":\"event_EuK8jAzPCsZE9DGOJVBuz\",\"type\":\"session.started\",\"client_event_id\":\"e1\",\"session\":{\"id\":\"live_u2_EuK8jp3oNB9fGg68gRftpV0woKFTzuYP\",\"expires_at\":1797099693,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. One short sentence per reply. Whenever the caller describes a collapse or answers a question about breathing, delegate to the bac"
+    },
+    {
+      "type": "out:session.input_audio.append",
+      "count": 125,
+      "firstAtMs": 491,
+      "example": "{\"type\":\"session.input_audio.append\",\"bytes\":4800}"
+    },
+    {
+      "type": "in:session.output_audio.delta",
+      "count": 127,
+      "firstAtMs": 573,
+      "example": "{\"type\":\"session.output_audio.delta\",\"bytes\":4800,\"peak\":0}"
+    },
+    {
+      "type": "in:session.input_transcript.delta",
+      "count": 7,
+      "firstAtMs": 2346,
+      "example": "{\"type\":\"session.input_transcript.delta\",\"start_ms\":1400,\"end_ms\":1600,\"delta\":\" He\",\"event_id\":\"event_EuK8lg5jGUI2GLVqCYIbE\"}"
+    },
+    {
+      "type": "in:session.delegation.created",
+      "count": 1,
+      "firstAtMs": 4543,
+      "example": "{\"type\":\"session.delegation.created\",\"offset_ms\":3600,\"delegation\":{\"id\":\"item_EuK8no1f4rUN9nZvFMnsC\",\"type\":\"delegation\",\"target\":\"client\"},\"event_id\":\"event_EuK8nvSjva5ALQXf6OkSr\"}"
+    },
+    {
+      "type": "out:session.thinking.append",
+      "count": 1,
+      "firstAtMs": 4543,
+      "example": "{\"type\":\"session.thinking.append\",\"delegation_id\":\"item_EuK8no1f4rUN9nZvFMnsC\",\"content\":\"Compression count started by the app.\",\"event_id\":\"e42\"}"
+    },
+    {
+      "type": "in:session.output_transcript.delta",
+      "count": 19,
+      "firstAtMs": 5178,
+      "example": "{\"type\":\"session.output_transcript.delta\",\"start_ms\":4200,\"end_ms\":4400,\"delta\":\" Start\",\"event_id\":\"event_EuK8o3w1rWgmoGv1erUxD\"}"
+    },
+    {
+      "type": "in:session.thinking.appended",
+      "count": 1,
+      "firstAtMs": 5179,
+      "example": "{\"type\":\"session.thinking.appended\",\"start_ms\":4200,\"end_ms\":4400,\"event_id\":\"event_EuK8olfC5wOwQWKkKW8cx\",\"client_event_id\":\"e42\"}"
+    },
+    {
+      "type": "out:session.commentary.append",
+      "count": 1,
+      "firstAtMs": 6050,
+      "example": "{\"type\":\"session.commentary.append\",\"delegation_id\":\"item_EuK8no1f4rUN9nZvFMnsC\",\"content\":\"Tell them to put the heel of one hand on the centre of the chest and push hard and fast. Compressions have started.\",\"event_id\":\"e58\"}"
+    },
+    {
+      "type": "in:session.commentary.appended",
+      "count": 1,
+      "firstAtMs": 6592,
+      "example": "{\"type\":\"session.commentary.appended\",\"start_ms\":5600,\"end_ms\":5800,\"event_id\":\"event_EuK8paWXRxNYD1l6VWBjh\",\"client_event_id\":\"e58\"}"
+    },
+    {
+      "type": "out:session.close",
+      "count": 1,
+      "firstAtMs": 13093,
+      "example": "{\"type\":\"session.close\",\"event_id\":\"e129\"}"
+    },
+    {
+      "type": "in:session.closed",
+      "count": 1,
+      "firstAtMs": 13760,
+      "example": "{\"event_id\":\"event_EuK8xkgAUA1gpBOypmyeW\",\"type\":\"session.closed\",\"reason\":\"close_requested\",\"session\":{\"id\":\"live_u2_EuK8jp3oNB9fGg68gRftpV0woKFTzuYP\",\"expires_at\":1797099693,\"model\":\"gpt-live-1.1\",\"instructions\":\"You are Naadi, a calm emergency CPR coach on a phone call. One short sentence per reply. Whenever the caller describes a collapse or answers a question about breathing, delegate to the "
+    }
+  ]
+}
