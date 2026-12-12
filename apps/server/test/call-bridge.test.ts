@@ -1,0 +1,332 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
+import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
+import { CallBridge, type LiveFormat } from '../src/call/bridge.js';
+import { ulawEncode, ulawDecode, bufferToPcm, pcmToBuffer, upsample8to24 } from '../src/call/g711.js';
+import { fakeVobiz, type FakeVobiz } from '../src/call/vobiz.js';
+import { Store } from '../src/store.js';
+import { flush, makeClock } from './clock-util.js';
+
+const LOUD = ulawEncode(new Int16Array(160).fill(12000));
+const QUIET = Buffer.alloc(160, 0xff);
+const START = JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1' } });
+const media = (b: Buffer) => JSON.stringify({ event: 'media', streamId: 'S1', media: { payload: b.toString('base64') } });
+
+let dir: string;
+let store: Store;
+let clock: ReturnType<typeof makeClock>;
+let fake: FakeOpenAI;
+let vobiz: FakeVobiz;
+let agent: AgentSession;
+let events: AgentStreamEvent[];
+let toVobiz: string[];
+let vobizClosed: number;
+let ended: string[];
+let bridge: CallBridge;
+let incidentId: string;
+
+function rig(o: { maxMs?: number; reconnectMs?: number } = {}) {
+  clock = makeClock();
+  fake = fakeOpenAI();
+  vobiz = fakeVobiz();
+  events = [];
+  toVobiz = [];
+  vobizClosed = 0;
+  ended = [];
+  incidentId = store.create('practice', 'en').id;
+  agent = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers, fixedLines: 'clip' });
+  bridge = new CallBridge({
+    vobiz,
+    openai: fake,
+    agent,
+    callId: 'C1',
+    liveConfig: (format: LiveFormat) => ({ model: 'gpt-live-1.1', audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } } }),
+    opening: 'Emergency line. Tell me what happened.',
+    sendToVobiz: (t) => void toVobiz.push(t),
+    endVobiz: () => void vobizClosed++,
+    now: clock.now,
+    timers: clock.timers,
+    maxMs: o.maxMs ?? 20 * 60_000,
+    reconnectMs: o.reconnectMs ?? 20_000,
+    onEnded: (r) => void ended.push(r),
+  });
+}
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'naadi-bridge-'));
+  store = new Store(dir, 1e12);
+  rig();
+});
+afterEach(() => {
+  agent.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+const live = () => fake.liveSockets.at(-1)!;
+const plays = () => toVobiz.map((t) => JSON.parse(t)).filter((m) => m.event === 'playAudio');
+const clears = () => toVobiz.map((t) => JSON.parse(t)).filter((m) => m.event === 'clearAudio');
+async function up() {
+  expect(await bridge.start()).toBe(true);
+  bridge.onVobizMessage(START);
+}
+/** Live speaks for `ms` (20 ms frames), then silence frames for `quiet` ms. */
+function speak(ms: number) {
+  for (let t = 0; t < ms; t += 20) {
+    live().emitAudio(LOUD);
+    clock.advance(20);
+  }
+}
+function silence(ms: number) {
+  for (let t = 0; t < ms; t += 20) {
+    live().emitAudio(QUIET);
+    clock.advance(20);
+  }
+}
+
+describe('the call bridge: audio both ways', () => {
+  it('opens a Live session for the call in mu-law 8 kHz and starts the agent on it', async () => {
+    await up();
+    expect(live().session.audio.format).toEqual({ type: 'audio/pcmu', rate: 8000 });
+    expect(agent.floor).toBe('call');
+    expect(agent.live).toBe(true);
+  });
+
+  it('the operator\'s opening line is asked of the Live voice once both the call and Live are up', async () => {
+    await bridge.start();
+    expect(live().sent.some((m) => String(m.content).includes('Emergency line. Tell me what happened.'))).toBe(false);
+    bridge.onVobizMessage(START);
+    const opens = live().sent.filter((m) => m.type === 'session.instructions.append' && String(m.content).includes('Emergency line. Tell me what happened.'));
+    expect(opens).toHaveLength(1);
+    bridge.onVobizMessage(START);
+    expect(live().sent.filter((m) => String(m.content ?? '').includes('Emergency line'))).toHaveLength(1);
+  });
+
+  it('forwards each caller frame to Live as input audio, unchanged', async () => {
+    await up();
+    bridge.onVobizMessage(media(LOUD));
+    expect(live().audioIn).toHaveLength(1);
+    expect(live().audioIn[0]!.equals(LOUD)).toBe(true);
+  });
+
+  it('forwards each Live audio frame to the caller as playAudio on the stream', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    expect(plays()).toHaveLength(1);
+    expect(plays()[0]).toMatchObject({ streamId: 'S1', media: { contentType: 'audio/x-mulaw', sampleRate: 8000, payload: LOUD.toString('base64') } });
+  });
+
+  it('audio from Live before the stream id is known is dropped, not sent', async () => {
+    await bridge.start();
+    live().emitAudio(LOUD);
+    expect(toVobiz).toHaveLength(0);
+  });
+
+  it('malformed frames from the call never throw and are ignored', async () => {
+    await up();
+    for (const g of ['', 'x', '{}', '{"event":"media"}', '{"event":"media","media":{"payload":5}}', '[1]', 'null']) expect(() => bridge.onVobizMessage(g)).not.toThrow();
+    expect(live().audioIn).toHaveLength(0);
+    expect(() => live().emitAudio(Buffer.alloc(0))).not.toThrow();
+  });
+
+  it('with the PCM fallback: caller audio is upsampled to 24 kHz and Live audio is brought back to mu-law', async () => {
+    fake.rejectFormat = 'audio/pcmu';
+    await up();
+    expect(fake.liveSockets).toHaveLength(2);
+    expect(live().session.audio.format).toEqual({ type: 'audio/pcm', rate: 24000 });
+    bridge.onVobizMessage(media(LOUD));
+    expect(live().audioIn[0]!.length).toBe(960);
+    const pcm24 = pcmToBuffer(upsample8to24(ulawDecode(LOUD)));
+    live().emitAudio(pcm24);
+    const out = Buffer.from(plays()[0].media.payload, 'base64');
+    expect(out.length).toBe(160);
+    expect(Math.abs(ulawDecode(out)[80]! - 12000)).toBeLessThan(600);
+    void bufferToPcm;
+  });
+
+  it('when Live refuses both formats the call is ended (no Live session, hang up)', async () => {
+    fake.failLive = 2;
+    expect(await bridge.start()).toBe(false);
+    expect(ended).toEqual(['live_unavailable']);
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(agent.floor).toBeNull();
+  });
+});
+
+describe('mute', () => {
+  it('drops Live frames for the time asked and sends one clear at the start', async () => {
+    await up();
+    bridge.mute(2500);
+    expect(clears()).toHaveLength(1);
+    expect(clears()[0].streamId).toBe('S1');
+    live().emitAudio(LOUD);
+    clock.advance(1000);
+    bridge.mute(2500); // already muted: no second clear
+    live().emitAudio(LOUD);
+    expect(plays()).toHaveLength(0);
+    expect(clears()).toHaveLength(1);
+    clock.advance(3600);
+    live().emitAudio(LOUD);
+    expect(plays()).toHaveLength(1);
+  });
+
+  it('a muted line that was being spoken is not heard to the end', async () => {
+    await up();
+    const p = bridge.sayFixed('CONFIRM_BREATHING', 'en', 'x');
+    const out = p.then(() => 'ok', () => 'rejected');
+    speak(300);
+    bridge.mute(2500);
+    await flush();
+    expect(await out).toBe('rejected');
+  });
+});
+
+describe('sayFixed: heard to the end', () => {
+  it('resolves 600 ms after the audio goes quiet', async () => {
+    await up();
+    let done = false;
+    void bridge.sayFixed('START', 'en', 'x').then(() => (done = true));
+    speak(1000);
+    silence(500);
+    await flush();
+    expect(done).toBe(false);
+    silence(200);
+    await flush();
+    expect(done).toBe(true);
+  });
+
+  it('rejects if no audio starts within 4 seconds', async () => {
+    await up();
+    const out = bridge.sayFixed('START', 'en', 'x').then(() => 'ok', () => 'rejected');
+    silence(3900);
+    await flush();
+    let settled = false;
+    void out.then(() => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+    silence(200);
+    expect(await out).toBe('rejected');
+  });
+
+  it('digital silence from Live does not count as the line starting', async () => {
+    await up();
+    const out = bridge.sayFixed('START', 'en', 'x').then(() => 'ok', () => 'rejected');
+    silence(4100);
+    expect(await out).toBe('rejected');
+  });
+
+  it('a line requested while another sentence is still being spoken is not credited with that sentence\'s audio', async () => {
+    await up();
+    speak(500);
+    let done = false;
+    void bridge.sayFixed('CONFIRM_BREATHING', 'en', 'q').then(() => (done = true));
+    speak(500); // the earlier sentence goes on
+    silence(700); // ...and ends: quiet, but the question has not begun
+    await flush();
+    expect(done).toBe(false);
+    speak(800); // now the question itself
+    silence(700);
+    await flush();
+    expect(done).toBe(true);
+  });
+});
+
+describe('the call ending and Live failing', () => {
+  it('the caller hanging up ends the Live session and keeps the incident state for a web join', async () => {
+    await up();
+    bridge.onVobizMessage(START);
+    // compressions running
+    live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
+    clock.advance(800);
+    live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
+    live().emit({ type: 'response.event', delegation_id: 'd1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c1', name: 'start_compressions', arguments: '{}' } } });
+    await flush();
+    expect(agent.agentState.coach.beatOn).toBe(true);
+    bridge.onVobizClosed();
+    expect(live().sent.some((m) => m.type === 'session.close')).toBe(true);
+    expect(live().closed).toBe(true);
+    expect(agent.live).toBe(false);
+    expect(agent.isClosed).toBe(false);
+    expect(agent.agentState.coach.beatOn).toBe(true);
+    expect(ended).toEqual(['call_closed']);
+    expect(vobiz.hangups).toEqual([]); // the call is already over: nothing to hang up
+  });
+
+  it('Live dropping: the call stays up, Live is reopened once, and the agent carries on', async () => {
+    await up();
+    live().drop();
+    expect(vobiz.hangups).toEqual([]);
+    await flush();
+    expect(fake.liveSockets).toHaveLength(2);
+    expect(agent.live).toBe(true);
+    expect(agent.floor).toBe('call');
+    expect(ended).toEqual([]);
+    // audio flows again on the new socket
+    bridge.onVobizMessage(media(LOUD));
+    expect(live().audioIn).toHaveLength(1);
+    live().emitAudio(LOUD);
+    expect(plays()).toHaveLength(1);
+  });
+
+  it('Live dropping and not coming back within 20 s: the incident records agent_lost_on_call and the call is hung up', async () => {
+    await up();
+    fake.failLive = 5;
+    live().drop();
+    await flush();
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(ended).toEqual(['agent_lost_on_call']);
+    expect(agent.ledgerLog.some((e) => e.summary.includes('agent_lost_on_call'))).toBe(true);
+  });
+
+  it('a reconnect that never answers is cut at the 20 second deadline', async () => {
+    await up();
+    fake.connectLive = () => ({ ready: new Promise(() => {}), send() {}, sendAudio() {}, close() {}, onEvent() {}, onAudio() {}, onClose() {} });
+    live().drop();
+    clock.advance(19_000);
+    await flush();
+    expect(vobiz.hangups).toEqual([]);
+    clock.advance(1500);
+    await flush();
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(ended).toEqual(['agent_lost_on_call']);
+  });
+
+  it('the call cap ends the call: Live closed, Vobiz hung up', async () => {
+    rig({ maxMs: 60_000 });
+    await up();
+    clock.advance(61_000);
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(ended).toEqual(['time_limit']);
+    expect(vobizClosed).toBe(1);
+  });
+
+  it('ending is idempotent and a failed hangup call does not throw', async () => {
+    vobiz.failHangup = true;
+    await up();
+    bridge.end('done');
+    bridge.end('done');
+    bridge.onVobizClosed();
+    await flush();
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(ended).toEqual(['done']);
+  });
+
+  it('the closing line is spoken through Live, then the call is hung up once it was heard', async () => {
+    await up();
+    const done = bridge.closeWithLine('The screen is taking over now. Keep pushing.', 8000);
+    expect(live().sent.some((m) => String(m.content).includes('The screen is taking over now. Keep pushing.'))).toBe(true);
+    speak(1500);
+    silence(700);
+    await done;
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(ended).toEqual(['handover']);
+  });
+
+  it('the closing line is cut off at its time limit if it is never heard', async () => {
+    await up();
+    const done = bridge.closeWithLine('bye', 3000);
+    silence(3100);
+    await done;
+    expect(vobiz.hangups).toEqual(['C1']);
+  });
+});

@@ -119,7 +119,7 @@ export const FIXED_LINES: readonly LineId[] = [
 
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
-  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'floor', 'send_link', 'end_call',
+  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'floor', 'call', 'send_link', 'end_call',
 ]);
 
 /**
@@ -179,6 +179,7 @@ const TOOL_LABEL: Record<string, string> = {
   fallback_intent: 'keyword fallback',
   voice_guard: 'voice guard',
   floor: 'floor holder',
+  call: 'phone call',
   send_link: 'text message',
   end_call: 'end call',
 };
@@ -554,6 +555,21 @@ export class AgentSession {
     if (this.limitH != null) this.d.timers.clear(this.limitH);
     this.limitH = this.setT(() => this.endLive('time_limit'), opts.maxMs ?? this.d.maxMs ?? DEFAULT_MAX_MS);
     this.armIdle();
+  }
+
+  /** A call event for the incident's ledger (never a phone number): the call ended, Live was lost, and so on. */
+  noteCall(summary: string, accepted = true): void {
+    this.guarded(() => {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'call', accepted,
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
+      });
+    });
+  }
+
+  /** The call is over: end the Live voice only. The machine, its timers and the count carry on (buttons only). */
+  releaseLive(reason: string): void {
+    this.guarded(() => this.endLive(reason));
   }
 
   private notifyTransport(reason: string): void {
