@@ -64,13 +64,6 @@
 /* ---- video: top half, edge to edge, no card, no border ---- */
 .c2-video { position: relative; flex: 0 0 46dvh; min-height: 150px; background: #1c1510; overflow: hidden; }
 .c2-video img, .c2-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.c2-clip-ph {
-  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 4px; padding: 56px 16px 40px; text-align: center; color: #f6ecdd;
-  background: linear-gradient(160deg, #3a2a1d, #241912);
-}
-.c2-clip-name { font-size: 20px; font-weight: 700; }
-.c2-clip-sub { font-size: 14px; font-weight: 500; opacity: 0.75; }
 
 /* status and the small elapsed tag sit over the top of the video */
 .c2-top {
@@ -135,9 +128,29 @@
   font-size: 15px; font-weight: 700;
 }
 .c2-summary-card {
-  border: 2px dashed var(--c2-line); border-radius: 20px; padding: 18px 14px; text-align: center;
-  color: var(--c2-ink-2); font-size: 17px; font-weight: 600; background: var(--c2-surface);
+  border-radius: 20px; padding: 14px; background: var(--c2-surface); color: var(--c2-ink);
+  display: flex; flex-direction: column; gap: 10px; font-size: 16px; font-weight: 500; line-height: 1.3;
 }
+.c2-summary-lines { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; text-align: start; }
+.c2-summary-family { padding-top: 8px; border-top: 1px solid var(--c2-line); color: var(--c2-ink-2); }
+.c2-summary-time { margin: 0; font-size: 22px; font-weight: 800; text-align: center; }
+.c2-summary-plain { margin: 0; text-align: center; color: var(--c2-ink-2); font-weight: 600; }
+.c2-report { display: flex; align-items: center; gap: 12px; justify-content: center; }
+.c2-report .qr-img { width: 88px; height: 88px; border-radius: 8px; overflow: hidden; background: #fff; flex: none; }
+.c2-report .qr-img svg { width: 100%; height: 100%; display: block; }
+.c2-report a { color: var(--c2-ink); font-weight: 700; font-size: 16px; }
+
+/* the Count aloud switch: a small row on the sheet, one tap target, well clear of the stop buttons */
+.c2-aloud {
+  flex: none; align-self: center; display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px 8px;
+  background: transparent; color: var(--c2-ink-2); font-size: 15px; font-weight: 600;
+}
+.c2-aloud-track { width: 40px; height: 24px; border-radius: 999px; background: var(--c2-surface-2); position: relative; flex: none; transition: background 0.15s; }
+.c2-aloud-knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--c2-ink-2); transition: transform 0.15s, background 0.15s; }
+.c2-aloud[aria-checked='true'] .c2-aloud-track { background: var(--c2-calm); }
+.c2-aloud[aria-checked='true'] .c2-aloud-knob { background: var(--c2-calm-ink); transform: translateX(16px); }
+[dir='rtl'] .c2-aloud-knob { left: auto; right: 3px; }
+@media (prefers-reduced-motion: reduce) { .c2-aloud-track, .c2-aloud-knob { transition: none; } }
 .c2-leash { align-self: center; color: var(--c2-ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; }
 
 /* ---- two large stop buttons, at the bottom of the sheet, never covered ---- */
@@ -175,4 +188,8 @@
   .c2-primary { min-height: 52px; font-size: 19px; }
   .c2-start-btn { min-height: 72px; }
   .c2-rest { font-size: 13px; min-height: 1.1em; }
+  .c2-aloud { min-height: 32px; font-size: 14px; }
+  .c2-summary-card { padding: 10px 12px; gap: 6px; font-size: 14px; }
+  .c2-summary-lines { gap: 2px; }
+  .c2-report .qr-img { width: 68px; height: 68px; }
 }

@@ -15,11 +15,19 @@ function rng(seed: number) {
 const TEXTS = [
   'yes', 'no', 'is he breathing?', 'he is breathing normally', 'the ambulance is here', 'breathing ho rahi hai, thoda thoda', 'they are here',
   'yes he opened his eyes', 'haan saans le rahe hain', 'ambulance aa gayi', 'the paramedics are here', '',
+  'I think he is breathing normally', 'maybe the ambulance is here', 'shayad saans le rahe hain', 'ambulance aa gayi hogi',
+  'I-think the ambulance is here', 'i_think he is breathing normally', 'I\u200Bthink the ambulance is here', 'MAYBE he is breathing normally',
+  'may-be the ambulance is here', 'शा\u200Dयद ambulance aa gayi', 'I\u00A0think he is breathing normally', 'I  think  the ambulance is here',
 ];
 const GOOD_BREATHING = ['he is breathing normally', 'yes he is breathing normally', 'she is breathing normally now'];
 const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here', 'the doctors are here'];
 const BAD_BREATHING = ['yes', 'yes he opened his eyes', 'is he breathing?', 'no', ''];
 const BAD_CREW = ['yes', 'they are here', 'they are here, the crew', 'they are here 108', 'they came, ambulance', 'the doctor is on the phone', ''];
+const HEDGES = [
+  'i think', 'I guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully', 'should be', 'must be', 'could be',
+  'i believe', 'I suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of', 'lagti hai', 'lag rahi hai', 'लगती है', 'लग रही है',
+  'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge', 'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+];
 const TIMERS: TimerId[] = ['answer', 'position', 'encourage', 'switch', 'confirm'];
 const WEIRD = [NaN, Infinity, -Infinity, -1, 2, 1e12];
 const AT_BAD = [NaN, Infinity, -Infinity, 1e12];
@@ -30,18 +38,44 @@ const NOW_BAD = [NaN, Infinity, -Infinity];
 const BREATH = /breath|saans|sans|साँस|सांस|மூச்சு|moochu|ఊపిరి|శ్వాస|oopiri|ಉಸಿರು|ശ്വാസം|শ্বাস|श्वास/i;
 const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|doctor|medical team|डॉक्टर|डाक्टर|बुलेंस|बुलैंस|ம்புலன்|బులెన్స/i;
 
+/**
+ * The oracle's own hedge check, independent of the gate's regular expression: split into words, look for a marker as a
+ * run of whole words.
+ */
+const ORACLE_HEDGES = HEDGES.map((h) => h.toLowerCase().split(' '));
+function oracleHedged(text: string): boolean {
+  // A format character (zero-width space or joiner) may stand for a space or for nothing: look both ways.
+  return ['', ' '].some((fmt) => {
+    const w = text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, fmt).replace(/\u093C/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+    return ORACLE_HEDGES.some((m) => w.some((_, i) => m.every((x, j) => w[i + j] === x)));
+  });
+}
+/** A hedge written the way a caller or a transcript might disguise it. */
+function dressUp(h: string, pick: <T>(xs: readonly T[]) => T): string {
+  switch (pick(['plain', 'hyphen', 'underscore', 'zwsp', 'nbsp', 'double', 'upper', 'zwj'] as const)) {
+    case 'hyphen': return h.split(' ').join('-');
+    case 'underscore': return h.split(' ').join('_');
+    case 'zwsp': return h.split(' ').join('\u200B');
+    case 'nbsp': return h.split(' ').join('\u00A0');
+    case 'double': return h.split(' ').join('  ');
+    case 'upper': return h.toUpperCase();
+    case 'zwj': return h.length > 2 ? `${h.slice(0, 2)}\u200D${h.slice(2)}` : h;
+    default: return h;
+  }
+}
+
 /** Exactly one thing wrong with an otherwise valid stop. The expected refusal is known. */
 type Defect =
   | 'none' | 'kind_mismatch' | 'not_finished' | 'stale' | 'expired' | 'not_from_caller' | 'before_question' | 'unclear'
-  | 'low_confidence' | 'wrong_words' | 'bad_number' | 'superseded' | 'reply_superseded' | 'no_utterance' | 'rollback' | 'phase_mismatch' | 'clock_backwards' | 'wrong_phase' | 'no_confirmation';
+  | 'low_confidence' | 'hedged' | 'wrong_words' | 'bad_number' | 'superseded' | 'reply_superseded' | 'no_utterance' | 'rollback' | 'phase_mismatch' | 'clock_backwards' | 'wrong_phase' | 'no_confirmation';
 const DEFECTS: Defect[] = [
   'none', 'none', 'none', 'kind_mismatch', 'not_finished', 'stale', 'expired', 'not_from_caller', 'before_question', 'unclear',
-  'low_confidence', 'wrong_words', 'bad_number', 'superseded', 'reply_superseded', 'no_utterance', 'rollback', 'phase_mismatch', 'clock_backwards', 'wrong_phase', 'no_confirmation',
+  'low_confidence', 'hedged', 'wrong_words', 'bad_number', 'superseded', 'reply_superseded', 'no_utterance', 'rollback', 'phase_mismatch', 'clock_backwards', 'wrong_phase', 'no_confirmation',
 ];
 const EXPECT: Record<Defect, RefusalReason | 'accepted'> = {
   none: 'accepted', kind_mismatch: 'confirmation_kind_mismatch', not_finished: 'question_not_finished', stale: 'stale',
   expired: 'confirmation_expired', not_from_caller: 'reply_not_from_caller', before_question: 'reply_before_question',
-  unclear: 'verdict_not_clear_yes', low_confidence: 'low_confidence', wrong_words: 'reply_does_not_say_it', bad_number: 'bad_arguments',
+  unclear: 'verdict_not_clear_yes', low_confidence: 'low_confidence', hedged: 'reply_is_hedged', wrong_words: 'reply_does_not_say_it', bad_number: 'bad_arguments',
   superseded: 'confirmation_superseded', reply_superseded: 'reply_superseded', no_utterance: 'reply_superseded', rollback: 'bad_arguments', phase_mismatch: 'confirmation_kind_mismatch', clock_backwards: 'bad_arguments', wrong_phase: 'wrong_phase', no_confirmation: 'no_confirmation_asked',
 };
 
@@ -115,7 +149,7 @@ describe('agent gate invariant (randomised)', () => {
             ctxNow = Math.max(a.lastNow, playedAt + 100); // inside the 12 s window unless the defect is expiry
             const good: ReplyEvidence = {
               text: pick(kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW),
-              at: Math.max(playedAt, ctxNow - 50) + Math.floor(r() * 40), seq: a.callerSeq, fromCaller: true, verdict: 'clear_yes', confidence: 0.85 + r() * 0.15,
+              at: Math.max(playedAt, ctxNow - 50) + Math.floor(r() * 40), seq: a.callerSeq, fromCaller: true, verdict: 'clear_yes', confidence: STOP_MIN_CONFIDENCE + r() * (1 - STOP_MIN_CONFIDENCE),
             };
             const before_stopState = stopState;
             let useKind = kind;
@@ -127,7 +161,12 @@ describe('agent gate invariant (randomised)', () => {
               case 'not_from_caller': rep = { ...good, fromCaller: false }; break;
               case 'before_question': rep = { ...good, at: playedAt - 1 - Math.floor(r() * 500) }; break;
               case 'unclear': rep = { ...good, verdict: pick(['unclear', 'clear_no'] as const) }; break;
-              case 'low_confidence': rep = { ...good, confidence: r() * 0.84 }; break;
+              case 'low_confidence': rep = { ...good, confidence: r() * (STOP_MIN_CONFIDENCE - 0.01) }; break;
+              case 'hedged': {
+                const h = dressUp(pick(HEDGES), pick);
+                rep = { ...good, text: r() < 0.5 ? `${h} ${good.text}` : `${good.text}, ${h}`, confidence: 0.9 + r() * 0.1 };
+                break;
+              }
               case 'wrong_words': rep = { ...good, text: pick(kind === 'breathing' ? BAD_BREATHING : BAD_CREW) }; break;
               case 'bad_number': {
                 const w = r();
@@ -335,7 +374,7 @@ describe('agent gate invariant (randomised)', () => {
             }
           }
           // Repeating the identical refused stop (same utterance) must not use up the retry.
-          if (defect && ['unclear', 'low_confidence', 'wrong_words'].includes(defect) && !res.outcome.accepted && a.confirmation && r() < 0.4) {
+          if (defect && ['unclear', 'low_confidence', 'hedged', 'wrong_words'].includes(defect) && !res.outcome.accepted && a.confirmation && r() < 0.4) {
             const again = applyTool(a, call, { now: ctxNow, version: a.version });
             expect(again.outcome.accepted).toBe(false);
             expect(again.state.confirmation!.refusals).toBe(a.confirmation.refusals);
@@ -365,6 +404,7 @@ describe('agent gate invariant (randomised)', () => {
             expect(stop.reply.confidence).toBeGreaterThanOrEqual(STOP_MIN_CONFIDENCE);
             expect(stop.reply.confidence).toBeLessThanOrEqual(1);
             expect(stop.reply.text.length).toBeLessThanOrEqual(500);
+            expect(oracleHedged(stop.reply.text), `an accepted stop on a hedged reply: ${stop.reply.text}`).toBe(false);
             expect(conf.playedAt).not.toBeNull();
             expect(conf.playedAt!).toBeGreaterThanOrEqual(conf.askedAt);
             expect(stop.reply.at).toBeGreaterThanOrEqual(conf.playedAt!);
@@ -396,7 +436,7 @@ describe('agent gate invariant (randomised)', () => {
     const reasons: RefusalReason[] = [
       'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch', 'question_not_finished',
       'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes', 'low_confidence',
-      'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed',
+      'reply_is_hedged', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed',
     ];
     for (const reason of reasons) expect(tally.get(reason) ?? 0, `refusals: ${reason}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
     for (const d of DEFECTS) expect(tally.get(`defect:${d}`) ?? 0, `directed: ${d}`).toBeGreaterThanOrEqual(MIN_PER_REASON);

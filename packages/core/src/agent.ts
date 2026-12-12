@@ -25,7 +25,19 @@ import { NEWS_LINES } from './network.js';
  */
 
 export const CONFIRM_TTL_MS = 12000;
-export const STOP_MIN_CONFIDENCE = 0.85;
+/**
+ * The lowest Decisions confidence a stop will be accepted at. 0.75 is the coordinator's decision (12 Dec 2026), informed by
+ * the hard-call scoreboard sweep; the data does not single it out. Once hedged replies are refused (see `isHedged`) the
+ * sweep shows zero wrong stops at every bar from 0.50 to 0.90 on both the tune and the held-out split; what it does show
+ * is that missed stops fall as the bar falls (28 of 139 genuine confirmations refused at 0.75, 43 at 0.85, 22 at 0.50).
+ * The data and the scripts that reproduce it live in scripts/scoreboard/ (answers in out/decisions.json, results in
+ * apps/web/public/coach2/scoreboard.json under "sweep").
+ *
+ * Caveat: the confidence bar and the hedge rule were chosen after looking at this test, including one held-out reply
+ * (hr-302, "I think the ambulance is here", the one wrong stop that appeared at a lower bar), so the locked agent column
+ * is not an independent test. The keyword and AI-alone columns were not tuned.
+ */
+export const STOP_MIN_CONFIDENCE = 0.75;
 /** After this many refused stops in one run of compressions, every refusal points to the buttons. */
 export const MAX_STOP_REFUSALS = 4;
 
@@ -69,7 +81,7 @@ export type RefusalReason =
   | 'unknown_tool' | 'bad_arguments' | 'stale' | 'wrong_phase'
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
-  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it'
+  | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_is_hedged' | 'reply_does_not_say_it'
   | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed';
 
 export interface ToolOutcome {
@@ -615,7 +627,54 @@ function namesTheThing(text: string, kind: StopKind): boolean {
 }
 
 /** Refusals about what the reply said count towards the one retry; procedural ones do not. */
-const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_does_not_say_it'];
+const CONTENT_REASONS: RefusalReason[] = ['verdict_not_clear_yes', 'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it'];
+
+/**
+ * Doubt markers. A reply containing one is never evidence for a stop, whatever the confidence: "I think the ambulance is
+ * here" is a guess, and a guess must not stop compressions. English, then Hindi in Latin letters, then Devanagari.
+ * Matched as whole words or phrases on the normalised text (see `hedgeForm`: case, width, dashes, underscores, punctuation,
+ * zero-width characters and runs of whitespace are all smoothed out): "maybelline" and "hogaya" are not hedges, "hogi" and
+ * "hoga" are only as whole words.
+ */
+const HEDGE_MARKERS: readonly string[] = [
+  'i think', 'i guess', 'maybe', 'perhaps', 'probably', 'might', 'may be', 'not sure', 'seems', 'looks like', 'i hope', 'hopefully',
+  'should be', 'must be', 'could be', 'i believe', 'i suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of',
+  'shayad', 'lagta hai', 'lag raha hai', 'lagti hai', 'lag rahi hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge',
+  'शायद', 'लगता है', 'लग रहा है', 'लगती है', 'लग रही है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
+];
+/**
+ * The form a reply is checked in: the same clean-up the intent matcher does, and more, so a hedge cannot be dressed up
+ * while the matcher still reads the arrival. NFKC (full-width letters become plain), lower-case, the Devanagari nukta and
+ * candrabindu folded to their base forms, every format character (Unicode category Cf: zero-width space, joiner,
+ * non-joiner, word joiner, soft hyphen, byte-order mark) replaced by `formatAs`, and everything that is not a letter, a
+ * combining mark or a digit (hyphens, dashes, underscores, punctuation, any run of whitespace) turned into one space.
+ */
+function hedgeForm(text: string, formatAs: ' ' | ''): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\u0307/g, '') // the dot a capital dotted I leaves behind when lower-cased
+    .replace(/\p{Cf}/gu, formatAs)
+    .replace(/\u093C/g, '') // nukta
+    .replace(/\u0901/g, '\u0902') // candrabindu -> anusvara
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+const HEDGE_FORMS: readonly string[] = HEDGE_MARKERS.map((m) => ` ${hedgeForm(m, ' ')} `);
+
+/**
+ * True when the reply contains a doubt marker (see HEDGE_MARKERS), on whole words. A format character might be meant as
+ * a space ("I<zero-width space>think") or as nothing (a zero-width joiner inside a Hindi word), so both readings are
+ * checked. Never throws.
+ */
+export function isHedged(text: string): boolean {
+  if (typeof text !== 'string') return false;
+  return (['', ' '] as const).some((formatAs) => {
+    const padded = ` ${hedgeForm(text, formatAs)} `;
+    return HEDGE_FORMS.some((m) => padded.includes(m));
+  });
+}
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
   const conf = s.confirmation;
@@ -642,6 +701,9 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   if (reply.at < conf.playedAt) return fail('reply_before_question');
   if (reply.verdict !== 'clear_yes') return fail('verdict_not_clear_yes');
   if (reply.confidence < STOP_MIN_CONFIDENCE) return fail('low_confidence');
+
+  // A guess is not a confirmation, however sure the check is of the words.
+  if (isHedged(reply.text)) return fail('reply_is_hedged');
 
   const matched = matchIntent(reply.text, s.coach.lang)?.intent;
   // The machine only accepts BREATHING for the breathing question and AMBULANCE for the crew

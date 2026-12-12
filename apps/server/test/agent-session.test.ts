@@ -549,6 +549,38 @@ describe('the agent is down', () => {
     expect(s.agentState.ledger.some((l) => l.tool === 'fallback_intent' && l.accepted)).toBe(true);
   });
 
+  it('a hedged utterance is not fed to the keyword fallback: said twice, compressions keep running and the refusal is ledgered', async () => {
+    await toCpr();
+    // each reads as AMBULANCE to the keyword matcher, so without the rule the fallback would raise the stop question
+    for (const text of ['I think the ambulance is here', 'I think the ambulance is here', 'I-think the ambulance is here']) {
+      await say(text);
+      clock.advance(2500);
+      expect(of('listening').at(-1)!.data.status).toBe('agent_down');
+      expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    }
+    const led = of('ledger').map((e) => e.data).filter((l) => l.tool === 'fallback_intent');
+    expect(led).toHaveLength(3);
+    for (const l of led) expect(l).toMatchObject({ accepted: false, reason: 'reply_is_hedged' });
+    expect(led[0]!.summary).toMatch(/sounded unsure/);
+    expect(s.agentState.ledger.some((l) => l.tool === 'fallback_intent' && l.accepted)).toBe(false);
+    expect(s.agentState.confirmation).toBeNull();
+  });
+
+  it('after hedged utterances, the plain sentence twice still hands over', async () => {
+    await toCpr();
+    await say('I think the ambulance is here');
+    clock.advance(2500);
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    await say('the ambulance is here');
+    clock.advance(2500);
+    expect(lastState()).toMatchObject({ phase: 'CONFIRM_AMBULANCE', counting: true });
+    s.onClipEnded('CONFIRM_AMBULANCE');
+    clock.advance(1000);
+    await say('the ambulance is here');
+    clock.advance(2500);
+    expect(lastState()).toMatchObject({ phase: 'HANDOVER', counting: false });
+  });
+
   it('a response within 2.5 s cancels the fallback and agent_down never shows', async () => {
     await toCpr();
     await say('the ambulance is here');

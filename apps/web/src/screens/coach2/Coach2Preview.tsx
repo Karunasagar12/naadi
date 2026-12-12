@@ -6,12 +6,22 @@ import { c2 } from '../../lib/coach2-labels';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
 import type { AgentStep } from '../../lib/agent-client';
 import { Coach2View, type Status } from './Coach2View';
+import type { SummaryResult } from '../../lib/coach2-handover';
+import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 
 /**
  * /coach2?preview=1: scripted preview of the family screens. No AI, no network, no sound.
- * A tiny local driver steps through the screens (?step=1..7, or the corner "next").
+ * A tiny local driver steps through the screens (?step=1..7, or the corner "next"); it exists only here, never in the live flow.
  */
 const STEPS: AgentStep[] = ['start', 'shout', 'breathing', 'hands', 'push', 'recovery', 'handover'];
+/** Scripted sample for the handover screen: what the real summary looks like. Preview only. */
+const SAMPLE_SUMMARY: SummaryResult = {
+  state: 'ready',
+  summary: {
+    crew: ['10:42 IST: Naadi started (practice).', '10:42: Not responding. Not breathing normally.', '10:43: CPR guidance started by the family, 110 per minute.', 'CPR guidance ran 6:20.', '10:49: Ambulance crew arrived.'],
+    family: null,
+  },
+};
 const STATES = ['listening', 'cantHear', 'soundOff'] as const;
 
 export default function Coach2Preview() {
@@ -32,6 +42,7 @@ export default function Coach2Preview() {
     navigate(`/coach2?${q.toString()}`, true);
   };
 
+  const [aloud, setAloud] = useState(readCountAloud);
   const [toast, setToast] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
   const stopPressed = () => {
@@ -71,6 +82,9 @@ export default function Coach2Preview() {
       onStatus={() => go(n, { state: STATES[(STATES.indexOf(status as (typeof STATES)[number]) + 1) % STATES.length]! })}
       elapsed={elapsed}
       count={count}
+      countAloud={{ on: aloud, onChange: (v) => { setAloud(v); writeCountAloud(v); } }}
+      summary={SAMPLE_SUMMARY}
+      reportUrl={`${window.location.origin}/r/preview`}
       onStart={() => go(2)}
       onBreathing={stopPressed}
       onCrew={stopPressed}

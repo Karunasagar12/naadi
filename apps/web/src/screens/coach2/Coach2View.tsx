@@ -4,6 +4,9 @@ import { c2, c2live } from '../../lib/coach2-labels';
 import { actionsFor } from '../../lib/coach2-live';
 import type { AgentStep } from '../../lib/agent-client';
 import type { CountState } from '../../lib/coach2-count';
+import type { SummaryResult } from '../../lib/coach2-handover';
+import { QrCode } from '../../components/QrCode';
+import { STEP_CLIPS, isVideoSrc } from './clips';
 import './coach2.css';
 
 /**
@@ -12,9 +15,6 @@ import './coach2.css';
  */
 
 export type Status = 'listening' | 'cantHear' | 'soundOff' | 'quiet' | 'lost';
-
-/** Filled in when real clips exist. The push step shows a still frame from a free Pexels clip until then. */
-const CLIPS: Partial<Record<AgentStep, string>> = { push: '/coach2/placeholder-push.jpg' };
 
 export interface ViewProps {
   lang: Lang;
@@ -25,6 +25,11 @@ export interface ViewProps {
   /** Small elapsed-time tag over the video (push step). */
   elapsed?: string | null;
   count: CountState | null;
+  /** The "Count aloud" switch on the push screen. Absent when the language has no spoken count. */
+  countAloud?: { on: boolean; onChange: (on: boolean) => void } | null;
+  /** The handover screen: the real summary, 'loading' until it arrives. */
+  summary?: SummaryResult | 'loading' | null;
+  reportUrl?: string | null;
   connecting?: boolean;
   onStart: () => void;
   onBreathing: () => void;
@@ -59,17 +64,18 @@ export function Coach2View(p: ViewProps) {
     handover: c2(lang, 'handover'),
   };
   const statusText = p.status === 'listening' ? ui(lang, 'listening') : p.status === 'cantHear' ? c2live(lang, 'cantHearButtons') : p.status === 'lost' ? c2live(lang, 'connectionLost') : ui(lang, 'voiceOff');
-  const clip = CLIPS[step];
+  const clip = STEP_CLIPS[step];
 
   return (
     <div className="c2" data-theme={p.theme} lang={lang} data-step={step}>
       <div className="c2-video">
-        {clip ? <img src={clip} alt={name[step]} /> : (
-          <div className="c2-clip-ph" role="img" aria-label={name[step]}>
-            <span className="c2-clip-name">{name[step]}</span>
-            <span className="c2-clip-sub">{c2(lang, 'clipSoon')}</span>
-          </div>
-        )}
+        {clip ? (
+          isVideoSrc(clip) ? (
+            <video src={clip} autoPlay loop muted playsInline aria-label={name[step]} />
+          ) : (
+            <img src={clip} alt={name[step]} />
+          )
+        ) : null}
         <div className="c2-top">
           {step !== 'start' && p.status !== 'quiet' ? (
             <button type="button" className={`c2-status c2-status-${p.status}`} onClick={p.onStatus} aria-live="polite">
@@ -93,7 +99,15 @@ export function Coach2View(p: ViewProps) {
         <p className={`c2-instruction${step === 'push' ? ' c2-instruction-push' : ''}`}>{instruction[step]}</p>
 
         {step === 'push' && p.count && <Count count={p.count} lang={lang} />}
-        {step === 'handover' && <div className="c2-summary-card">{c2(lang, 'handoverNote')}</div>}
+        {step === 'push' && p.countAloud && (
+          <button type="button" role="switch" aria-checked={p.countAloud.on} className="c2-aloud" onClick={() => p.countAloud!.onChange(!p.countAloud!.on)}>
+            <span className="c2-aloud-track" aria-hidden>
+              <span className="c2-aloud-knob" />
+            </span>
+            {c2(lang, 'countAloud')}
+          </button>
+        )}
+        {step === 'handover' && <Summary lang={lang} summary={p.summary ?? 'loading'} elapsed={p.elapsed ?? null} reportUrl={p.reportUrl ?? null} />}
 
         {step === 'start' && (
           <button type="button" className="c2-start-btn" onClick={p.onStart} disabled={p.connecting}>
@@ -151,3 +165,43 @@ function Count({ count, lang }: { count: CountState; lang: Lang }) {
   );
 }
 
+
+/** The crew's summary in English, the family's language under it where Naadi has the words, and the report QR and link. */
+function Summary({ lang, summary, elapsed, reportUrl }: { lang: Lang; summary: SummaryResult | 'loading'; elapsed: string | null; reportUrl: string | null }) {
+  const ready = summary !== 'loading' && summary.state === 'ready' ? summary.summary : null;
+  return (
+    <div className="c2-summary-card">
+      {ready ? (
+        <>
+          <ul className="c2-summary-lines" lang="en">
+            {ready.crew.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+          {ready.family && (
+            <ul className="c2-summary-lines c2-summary-family" lang={ready.family.lang}>
+              {ready.family.lines.map((l, i) => (
+                <li key={i}>{l}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : summary === 'loading' ? (
+        elapsed && <p className="c2-summary-time num">{c2(lang, 'cprTime')}: {elapsed}</p>
+      ) : (
+        <>
+          {elapsed && <p className="c2-summary-time num">{c2(lang, 'cprTime')}: {elapsed}</p>}
+          <p className="c2-summary-plain">{c2(lang, 'summaryUnavailable')}</p>
+        </>
+      )}
+      {reportUrl && (
+        <div className="c2-report">
+          <QrCode text={reportUrl} label={c2(lang, 'reportLink')} />
+          <a href={reportUrl} target="_blank" rel="noreferrer">
+            {c2(lang, 'reportLink')}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}

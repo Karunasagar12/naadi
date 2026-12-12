@@ -10,6 +10,7 @@ import {
   initialAgentState,
   initialState,
   line as lineText,
+  isHedged,
   matchIntent,
   noteCallerSpoke,
   notePlayed,
@@ -161,6 +162,7 @@ const REASON_TEXT: Record<RefusalReason, string> = {
   reply_before_question: 'the reply came before the question ended',
   verdict_not_clear_yes: 'reply unclear',
   low_confidence: 'reply not certain enough',
+  reply_is_hedged: 'the reply sounded unsure',
   reply_does_not_say_it: 'the reply did not say it in words',
   confirmation_superseded: 'a newer question replaced it',
   reply_superseded: 'the caller spoke again',
@@ -676,6 +678,16 @@ export class AgentSession {
     if (echo) return; // never feed the fallback the coach's own voice
     const match = matchIntent(text, this.d.lang);
     if (!match) return;
+    // A guess is never evidence for a stop (the gate's rule), and the fallback must not be a way round it: a hedged
+    // sentence that would confirm breathing or the crew's arrival is not fed to the machine, only ledgered as refused.
+    if (isHedged(text) && (match.intent === 'BREATHING' || match.intent === 'AMBULANCE' || match.intent === 'ARRIVED')) {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'fallback_intent', accepted: false, reason: 'reply_is_hedged',
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: summaryOf({ tool: 'fallback_intent', accepted: false, reason: 'reply_is_hedged' }),
+      });
+      return;
+    }
     const before = this.agent.ledger.length;
     const r = applyFallbackIntent(this.agent, match.intent, this.d.now());
     this.agent = r.state;
