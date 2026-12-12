@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RefusalReason } from '@naadi/core';
-import { REFUSAL_TEXT, addEntry, emptyLeash, leashSummary, type LeashEntry } from '../leash';
+import { REFUSAL_TEXT, reasonText, addEntry, emptyLeash, leashSummary, type LeashEntry } from '../leash';
 
 const e = (over: Partial<LeashEntry>): LeashEntry => ({
   at: 1_000, version: 1, tool: 'start_compressions', accepted: true, phaseBefore: 'ASK_BREATHING', phaseAfter: 'CPR', summary: 'compressions started', ...over,
@@ -41,5 +41,25 @@ describe('refusal reasons in words', () => {
   it('has a sentence for every RefusalReason', () => {
     for (const r of ALL) expect(REFUSAL_TEXT[r], r).toMatch(/\w+ \w+/);
     expect(Object.keys(REFUSAL_TEXT).sort()).toEqual([...ALL].sort());
+  });
+});
+
+describe('reasonText (server-side reasons and unknown values)', () => {
+  const entry = (over: Partial<LeashEntry>): LeashEntry => ({ at: 1, version: 1, tool: 'stop_cpr', accepted: false, phaseBefore: 'CPR', phaseAfter: 'CPR', summary: 's', ...over });
+  it('has plain English for the reasons only the server adds', () => {
+    expect(reasonText(entry({ reason: 'caller_still_speaking' as never }))).toMatch(/still (talking|speaking)/i);
+    expect(reasonText(entry({ reason: 'handled_by_fallback' as never }))).toMatch(/keyword coach/i);
+    expect(reasonText(entry({ reason: 'not_floor_holder' as never }))).toMatch(/not in charge/i);
+  });
+  it('a voice_guard entry says the voice was muted, with or without a reason', () => {
+    expect(reasonText(entry({ tool: 'voice_guard' }))).toMatch(/muted/i);
+    expect(reasonText(entry({ tool: 'voice_guard', reason: 'whatever' as never }))).toMatch(/muted/i);
+  });
+  it('an unknown reason shows the raw value, never blank', () => {
+    expect(reasonText(entry({ reason: 'brand_new_reason' as never }))).toBe('brand_new_reason');
+  });
+  it('known core reasons still use their sentence; no reason gives an empty string', () => {
+    expect(reasonText(entry({ reason: 'low_confidence' }))).toBe(REFUSAL_TEXT.low_confidence);
+    expect(reasonText(entry({ reason: undefined }))).toBe('');
   });
 });

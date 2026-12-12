@@ -58,3 +58,21 @@ export const REFUSAL_TEXT: Record<RefusalReason, string> = {
   reply_superseded: 'A newer reply replaced this one.',
   origin_not_allowed: 'That source is not allowed to do this.',
 };
+
+/** Reasons the server adds that core's RefusalReason does not have. */
+const SERVER_REASON_TEXT: Record<string, string> = {
+  caller_still_speaking: 'The caller was still speaking.',
+  handled_by_fallback: 'The keyword coach had already handled that sentence.',
+  not_floor_holder: 'That source was not in charge at that moment.',
+};
+
+/**
+ * The words shown under a ledger entry. Unknown reasons show the raw value rather than nothing, so a new
+ * server reason is never invisible on the stage.
+ */
+export function reasonText(e: Pick<LeashEntry, 'tool' | 'reason'>): string {
+  if (e.tool === 'voice_guard') return 'The voice was muted for telling the caller to stop.';
+  if (!e.reason) return '';
+  const r = e.reason as string;
+  return (REFUSAL_TEXT as Record<string, string>)[r] ?? SERVER_REASON_TEXT[r] ?? r;
+}

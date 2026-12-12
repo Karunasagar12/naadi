@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchSseStream } from '../lib/agent-client';
-import { addEntry, emptyLeash, leashSummary, REFUSAL_TEXT, type Leash, type LeashEntry } from '../lib/leash';
+import { addEntry, emptyLeash, leashSummary, reasonText, type Leash, type LeashEntry } from '../lib/leash';
 import './leash.css';
 
 /**
@@ -55,7 +55,7 @@ export default function LeashPage({ token }: { token: string }) {
             <span className="leash-time num">{time(e.at)}</span>
             <span className="leash-sum">
               {e.summary}
-              {!e.accepted && e.reason ? <small>{REFUSAL_TEXT[e.reason] ?? e.reason}</small> : null}
+              {(!e.accepted || e.tool === 'voice_guard') && reasonText(e) ? <small>{reasonText(e)}</small> : null}
             </span>
             <span className={`leash-tag ${e.accepted ? 'ok' : 'no'}`}>{e.accepted ? 'accepted' : 'refused'}</span>
           </li>
