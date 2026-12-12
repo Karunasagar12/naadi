@@ -317,8 +317,10 @@ describe('streams and recovery', () => {
 });
 
 describe('buttons only after the Live session ends', () => {
-  async function toCprOverHttp() {
+  async function toCprOverHttp(watch = false) {
     const inc = await incident();
+    const watcher = watch ? sse(`/api/agent/${inc.id}/stream`, inc.token) : null;
+    if (watcher) await until(() => watcher.status() === 200);
     const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' });
     expect(r.status).toBe(201);
     for (const w of 'he collapsed and he is not breathing'.split(' ')) fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `e_${w}` });
@@ -326,7 +328,7 @@ describe('buttons only after the Live session ends', () => {
     fake.sideband.emit({ type: 'session.delegation.created', delegation: { id: 'dR6' } });
     fake.sideband.emit({ type: 'response.event', delegation_id: 'dR6', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'r6', name: 'start_compressions', arguments: '{}' } } });
     await new Promise((r) => setTimeout(r, 30));
-    return inc;
+    return Object.assign(inc, { watcher });
   }
 
   it('R6: CPR, the time limit fires, the stream reconnects, the button press works', async () => {
@@ -345,13 +347,37 @@ describe('buttons only after the Live session ends', () => {
     await again.stop();
   });
 
-  it('/played and /clip-ended answer 410 with no live session; /button never does', async () => {
+  it('/played answers 410 with no live session; /clip-ended and /button never do', async () => {
     await boot({});
     const inc = await toCprOverHttp();
     manual!.advance(30 * 60_000 + 1);
     expect((await post(`/api/agent/${inc.id}/played`, inc.token, { confirmationId: 1 })).status).toBe(410);
-    expect((await post(`/api/agent/${inc.id}/clip-ended`, inc.token, { line: 'START' })).status).toBe(410);
+    expect((await post(`/api/agent/${inc.id}/clip-ended`, inc.token, { line: 'START' })).status).toBe(204);
     expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'ready' })).status).toBe(204);
+  });
+
+  it('clips still advance at once in buttons-only mode: the RECOVERY clip is reported and the queue moves on', async () => {
+    await boot({});
+    const inc = await toCprOverHttp(true);
+    const stream = inc.watcher!;
+    manual!.advance(30 * 60_000 + 1); // the time limit fires during CPR
+    await until(() => stream.frames.some((f) => f.event === 'listening' && f.data.status === 'agent_down'));
+    expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'breathing' })).status).toBe(204);
+    expect((await post(`/api/agent/${inc.id}/button`, inc.token, { action: 'breathing' })).status).toBe(204);
+    await until(() => stream.frames.some((f) => f.event === 'state' && f.data.phase === 'RECOVERY'));
+    const plays = () => stream.frames.filter((f) => f.event === 'play').map((f) => f.data.line as string);
+    // each report answers 204 and the next clip is played straight away, with no 15 s wait
+    for (let i = 0; i < 8 && !plays().includes('RECOVERY'); i++) {
+      const n = plays().length;
+      const playing = plays().at(-1)!;
+      expect((await post(`/api/agent/${inc.id}/clip-ended`, inc.token, { line: playing })).status).toBe(204);
+      await until(() => plays().length > n || plays().includes('RECOVERY'));
+    }
+    expect(plays()).toContain('RECOVERY');
+    const last = plays().at(-1)!;
+    expect(last).toBe('RECOVERY');
+    expect((await post(`/api/agent/${inc.id}/clip-ended`, inc.token, { line: 'RECOVERY' })).status).toBe(204);
+    await stream.stop();
   });
 
   it('a new session on that incident continues it, and the leash replays the whole incident', async () => {

@@ -250,14 +250,14 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       if (!body.success) return reply.code(400).send({ error: 'bad_request' });
       const session = hubs.get(inc.id)?.session;
       if (!session) return reply.code(404).send({ error: 'no_session' });
-      // Clip and question reports belong to a Live session. The buttons never stop working while the incident exists.
+      // A question being played is reported to a Live session. Clips and buttons carry on in buttons-only mode.
       if (needsLive && !session.live) return reply.code(410).send({ error: 'no_live_session' });
       run(session, body.data);
       return reply.code(204).send();
     });
   }
   action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true);
-  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), true);
+  action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
 
   return {
