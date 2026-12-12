@@ -41,6 +41,8 @@ export interface View {
   partial: string | null;
   langGrid: boolean;
   stt: SttStatus;
+  /** Listening has failed (denied, unavailable or given up) and has not come back; stays true through retries. */
+  listeningOff: boolean;
   voiceOk: boolean;
   online: boolean;
   alertAt: number | null;
@@ -89,6 +91,8 @@ export class CoachRuntime {
   private connected = false;
   /** Bumps on every phase change, so the no-match reply is once per question. */
   private episode = 0;
+  /** Bumps whenever CPR starts afresh, so the no-match allowance resets after a recovery. */
+  private stretch = 0;
   private noMatch: NoMatchMemory = NO_MATCH_MEMORY_START;
   /** NO_VOICE is spoken once per session, however often listening drops. */
   private toldNoVoice = false;
@@ -111,6 +115,7 @@ export class CoachRuntime {
       partial: null,
       langGrid: false,
       stt: 'off',
+      listeningOff: false,
       voiceOk: true,
       online: true,
       alertAt: null,
@@ -189,7 +194,9 @@ export class CoachRuntime {
 
   /** Listening went away for good (not a reconnect): say so once, by voice, besides the chip. Never touches the machine. */
   private onSttStatus(stt: SttStatus) {
-    this.patch({ stt });
+    if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.patch({ stt, listeningOff: true });
+    else if (stt === 'listening') this.patch({ stt, listeningOff: false });
+    else this.patch({ stt });
     if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.noVoicePending = true;
     this.sayNoVoice();
   }
@@ -289,7 +296,7 @@ export class CoachRuntime {
   /** Nothing matched: one short "say it again, or tap a button", rate-limited. Speech only; no event reaches the machine. */
   private replyNoMatch(now: number) {
     if (this.scripted) return; // the demo's rescuer is a script, not a person who needs prompting
-    const d = decideNoMatch({ phase: this.s.phase, episode: this.episode, now, speaking: this.audio.speaking }, this.noMatch);
+    const d = decideNoMatch({ phase: this.s.phase, episode: this.episode, stretch: this.stretch, now, speaking: this.audio.speaking, questionSpoken: this.timers.has('answer') }, this.noMatch);
     this.noMatch = d.memory;
     if (d.reply) void this.speak(this.s.lang, 'NO_MATCH');
   }
@@ -352,6 +359,7 @@ export class CoachRuntime {
     this.s = state;
     if (state.phase !== before.phase) {
       this.episode++;
+      if (state.phase === 'CPR' && before.phase !== 'CONFIRM_BREATHING' && before.phase !== 'CONFIRM_AMBULANCE') this.stretch++;
       // New state, new words: drop anything still queued from the last one.
       this.speechGen++;
       this.audio.cancelSpeech();

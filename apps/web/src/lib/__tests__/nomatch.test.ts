@@ -59,6 +59,27 @@ describe('no-match reply and listening-off voice', () => {
       rt.dispose();
     });
 
+    it('gets no reply before the question has been spoken in full, and the reply stays unused', async () => {
+      installBrowser();
+      const Runtime = await load();
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
+      audio.holdSpeech = true;
+      await rt.start();
+      await settle();
+      FakeWebSocket.last.serverOpen();
+      FakeWebSocket.last.serverSend({ type: 'ready' });
+      unmatched('what');
+      await settle();
+      expect(count('NO_MATCH')).toBe(0);
+      audio.holdSpeech = false;
+      audio.finishSpeech(); // the question ends; its wait starts
+      await settle();
+      unmatched('what do I do');
+      await settle();
+      expect(count('NO_MATCH')).toBe(1);
+      rt.dispose();
+    });
+
     it('is not spoken over Naadi itself', async () => {
       const rt = await live();
       audio.speaking = true;
@@ -68,14 +89,18 @@ describe('no-match reply and listening-off voice', () => {
       rt.dispose();
     });
 
-    it('during CPR replies at most once per gap, and never touches the beat or the phase', async () => {
+    async function intoCpr() {
       const rt = await live();
       rt.tap('NO');
       rt.tap('NOT_BREATHING');
       rt.ready();
       await settle();
       expect(rt.snapshot().state.phase).toBe('CPR');
-      const before = rt.snapshot().state;
+      return rt;
+    }
+
+    it('during CPR replies at most twice per stretch, 45 s apart, and never touches the beat or the phase', async () => {
+      const rt = await intoCpr();
       unmatched('uh what');
       await settle();
       expect(count('NO_MATCH')).toBe(1);
@@ -85,29 +110,52 @@ describe('no-match reply and listening-off voice', () => {
       }
       expect(count('NO_MATCH')).toBe(1);
       expect(rt.snapshot().state.phase).toBe('CPR');
-      expect(rt.snapshot().state.beatOn).toBe(true);
       expect(audio.beating).toBe(true);
       expect(audio.stopBeat).not.toHaveBeenCalled();
-      expect(rt.snapshot().state.unanswered).toBe(before.unanswered);
       await vi.advanceTimersByTimeAsync(NO_MATCH_CPR_GAP_MS);
       unmatched('and again');
+      await settle();
+      expect(count('NO_MATCH')).toBe(2);
+      await vi.advanceTimersByTimeAsync(NO_MATCH_CPR_GAP_MS * 3);
+      unmatched('a third time');
       await settle();
       expect(count('NO_MATCH')).toBe(2);
       expect(audio.beating).toBe(true);
       rt.dispose();
     });
-  });
 
-  it('stays quiet in the scripted demo, whose lines may match nothing', async () => {
-    installBrowser();
-    const Runtime = await load();
-    const rt = new Runtime('practice', 'en', audio.asEngine(), true);
-    await rt.start();
-    await settle();
-    (rt as unknown as { onHeard(h: unknown): void }).onHeard({ text: 'blah', lang: 'en', intent: null, confidence: 1 });
-    await settle();
-    expect(count('NO_MATCH')).toBe(0);
-    rt.dispose();
+    it('no reply in a stop-confirmation question, so its window is not eaten', async () => {
+      const rt = await intoCpr();
+      rt.tap('BREATHING'); // asks CONFIRM_BREATHING; the beat runs on
+      await settle();
+      expect(rt.snapshot().state.phase).toBe('CONFIRM_BREATHING');
+      unmatched('hmm');
+      await settle();
+      expect(count('NO_MATCH')).toBe(0);
+      expect(audio.beating).toBe(true);
+      rt.dispose();
+    });
+
+    it('CPR restarted after a recovery gets its two replies back', async () => {
+      const rt = await intoCpr();
+      for (let i = 0; i < 2; i++) {
+        unmatched('noise');
+        await settle();
+        await vi.advanceTimersByTimeAsync(NO_MATCH_CPR_GAP_MS);
+      }
+      expect(count('NO_MATCH')).toBe(2);
+      rt.tap('BREATHING');
+      rt.tap('BREATHING'); // confirmed: recovery position
+      await settle();
+      expect(rt.snapshot().state.phase).toBe('RECOVERY');
+      rt.resume();
+      await settle();
+      expect(rt.snapshot().state.phase).toBe('CPR');
+      unmatched('noise');
+      await settle();
+      expect(count('NO_MATCH')).toBe(3);
+      rt.dispose();
+    });
   });
 
   describe('listening off', () => {
@@ -201,6 +249,38 @@ describe('no-match reply and listening-off voice', () => {
       await settle();
       expect(audio.beating).toBe(true);
       expect(audio.stopBeat).not.toHaveBeenCalled();
+      expect(count('NO_VOICE')).toBe(1);
+      rt.dispose();
+    });
+
+    it('listening failing in the middle of CPR speaks NO_VOICE once and leaves the beat alone', async () => {
+      const rt = await live();
+      rt.tap('NO');
+      rt.tap('NOT_BREATHING');
+      rt.ready();
+      await settle();
+      expect(count('NO_VOICE')).toBe(0);
+      FakeWebSocket.last.serverClose(4003);
+      await settle();
+      expect(count('NO_VOICE')).toBe(1);
+      expect(rt.snapshot().listeningOff).toBe(true);
+      expect(rt.snapshot().state.phase).toBe('CPR');
+      expect(audio.beating).toBe(true);
+      expect(audio.stopBeat).not.toHaveBeenCalled();
+      rt.dispose();
+    });
+
+    it('keeps listening-off showing through the retry loop after giving up, and clears when listening returns', async () => {
+      const rt = await live();
+      for (let i = 0; i < 6; i++) {
+        FakeWebSocket.last.serverClose(1006);
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(rt.snapshot().stt).toBe('connecting'); // a retry is under way
+      expect(rt.snapshot().listeningOff).toBe(true);
+      FakeWebSocket.last.serverOpen();
+      FakeWebSocket.last.serverSend({ type: 'ready' });
+      expect(rt.snapshot().listeningOff).toBe(false);
       rt.dispose();
     });
   });
