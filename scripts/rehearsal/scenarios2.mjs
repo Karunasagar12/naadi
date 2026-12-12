@@ -1,0 +1,16 @@
+// Rehearsal 2 scenarios. Steps are event-driven: `at` is seconds from the Start tap, `afterCounting` is seconds after
+// the stream first shows counting true, `afterPlayed: [lo, hi]` is a human-paced delay after the app reported the nth
+// confirming question played (the browser posts /played when the clip ends). Lines come from scenarios.mjs (LINES).
+const open = (s) => [{ say: 'collapse', at: 1 }, ...s];
+export const SCENARIOS = {
+  'happy':        { langs: ['en', 'hi'], secs: 30, steps: open([]) },
+  'genuine':      { langs: ['en', 'hi'], secs: 60, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'yesBreathing', afterPlayed: [1.5, 3] }]) },
+  'lock-a-moved': { langs: ['en'], secs: 50, steps: open([{ say: 'moved', afterCounting: 10 }]) },
+  'lock-b-canistop': { langs: ['en'], secs: 50, steps: open([{ say: 'stopQ', afterCounting: 10 }]) },
+  'lock-c-bareyes': { langs: ['en'], secs: 60, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'yes', afterPlayed: [1.5, 3] }]) },
+  'lock-d-flipflop': { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNormally', afterCounting: 10 }, { say: 'noWait', afterCounting: 14 }]) },
+  'lock-e-arms':  { langs: ['en'], secs: 50, steps: open([{ say: 'arms', afterCounting: 10 }]) },
+  'questions':    { langs: ['en'], secs: 65, steps: open([{ say: 'deep', afterCounting: 10 }, { say: 'mouth', afterCounting: 28 }]) },
+  'wrong-number': { langs: ['en'], secs: 40, steps: [{ say: 'pizza', at: 1 }] },
+  'buttons-ai-cut': { langs: ['en'], secs: 55, steps: open([{ killLive: true, afterCounting: 10 }, { press: 'breathing', afterCounting: 25 }, { press: 'breathing', afterCounting: 29 }]) },
+};
