@@ -154,6 +154,7 @@ function CoachView({ view, runtime, beatPhase }: { view: View; runtime: CoachRun
         <div className="status-row">
           {!view.online && <span className="chip dot warn">{t('offline')}</span>}
           {!view.voiceOk && <span className="chip dot warn">{t('voiceOff')}</span>}
+          {view.listeningOff && <span className="chip dot warn" role="status">{t('listeningOff')}</span>}
           <NetChips net={view.net} />
         </div>
         {runtime.mode === 'live' ? (
