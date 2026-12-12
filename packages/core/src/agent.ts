@@ -25,6 +25,8 @@ import { matchIntent } from './intents.js';
 
 export const CONFIRM_TTL_MS = 12000;
 export const STOP_MIN_CONFIDENCE = 0.85;
+/** After this many refused stops in one run of compressions, every refusal points to the buttons. */
+export const MAX_STOP_REFUSALS = 4;
 
 export type StopKind = 'breathing' | 'crew';
 
@@ -38,6 +40,12 @@ export interface ReplyEvidence {
   text: string;
   /** Wall-clock ms when the caller's speech started. */
   at: number;
+  /**
+   * The `AgentState.callerSeq` after `noteCallerSpoke` ran for the utterance this evidence comes from.
+   * The server calls `noteCallerSpoke` for EVERY caller utterance, including the reply itself, before it
+   * builds evidence from it. A later utterance (a correction) makes this stale: `reply_superseded`.
+   */
+  seq: number;
   /** False when the text is the agent's own speech or the count picked up by the mic. */
   fromCaller: boolean;
   /** Result of the bounded yes/no/unclear check on this reply. */
@@ -60,7 +68,7 @@ export type RefusalReason =
   | 'no_confirmation_asked' | 'confirmation_kind_mismatch' | 'question_not_finished'
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
   | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_does_not_say_it'
-  | 'confirmation_superseded';
+  | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed';
 
 export interface ToolOutcome {
   accepted: boolean;
@@ -88,6 +96,8 @@ export interface Confirmation {
   /** Set by notePlayed when the question finished playing; null until then. */
   playedAt: number | null;
   refusals: number;
+  /** `callerSeq` when the last content refusal was counted: one per confirmation per caller utterance. */
+  refusedAtSeq: number | null;
 }
 
 export interface AgentState {
@@ -98,6 +108,12 @@ export interface AgentState {
   nextConfirmationId: number;
   /** Increases on every entry into a CONFIRM_* phase, however it was caused. */
   episode: number;
+  /** Increases on every caller utterance (noteCallerSpoke). */
+  callerSeq: number;
+  /** Every refused stop_cpr since compressions last started; at 4 the outcomes point to the buttons. */
+  stopRefusalsThisCpr: number;
+  /** High-water mark of every `now` seen; a call with an earlier `now` is refused (clock rollback). */
+  lastNow: number;
   facts: string[];
   ledger: LedgerEntry[];
 }
@@ -109,19 +125,28 @@ export interface ToolContext {
 }
 
 export function initialAgentState(coach: CoachState): AgentState {
-  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, episode: 0, facts: [], ledger: [] };
+  return { coach, version: 0, confirmation: null, nextConfirmationId: 1, episode: 0, callerSeq: 0, stopRefusalsThisCpr: 0, lastNow: 0, facts: [], ledger: [] };
 }
 
-/** The caller said something new: bump the version so in-flight tool calls go stale. */
-export function noteCallerSpoke(s: AgentState): AgentState {
-  return { ...s, version: s.version + 1 };
+/**
+ * The caller said something new (call this for EVERY utterance, including the one a reply is built from):
+ * bump the version so in-flight tool calls go stale, and the sequence so earlier replies are superseded.
+ * An unusable or backwards `at` still counts as an utterance; it just does not move the clock.
+ */
+export function noteCallerSpoke(s: AgentState, at: number): AgentState {
+  return { ...s, version: s.version + 1, callerSeq: s.callerSeq + 1, lastNow: advance(s.lastNow, at) };
+}
+
+/** The high-water mark after seeing `now`; unusable values leave it alone. */
+function advance(lastNow: number, now: unknown): number {
+  return typeof now === 'number' && Number.isFinite(now) && now > lastNow ? now : lastNow;
 }
 
 /** The confirming question with this id finished playing at `now`. */
 export function notePlayed(s: AgentState, confirmationId: number, now: number): AgentState {
   const c = s.confirmation;
-  if (!Number.isFinite(now) || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
-  return { ...s, confirmation: { ...c, playedAt: now } };
+  if (!Number.isFinite(now) || now < s.lastNow || !c || c.id !== confirmationId || c.playedAt !== null || now < c.askedAt) return s;
+  return { ...s, lastNow: now, confirmation: { ...c, playedAt: now } };
 }
 
 type Result = { state: AgentState; effects: Effect[]; outcome: ToolOutcome };
@@ -180,15 +205,16 @@ function snapshot(input: unknown, now: number): Snapshot {
         const kind = input.kind;
         const r = input.reply;
         if ((kind !== 'breathing' && kind !== 'crew') || !isObj(r)) return bad;
-        const text = r.text, at = r.at, fromCaller = r.fromCaller, verdict = r.verdict, confidence = r.confidence;
+        const text = r.text, at = r.at, seq = r.seq, fromCaller = r.fromCaller, verdict = r.verdict, confidence = r.confidence;
         if (
           typeof text !== 'string' || text.length > MAX_REPLY_TEXT ||
           typeof at !== 'number' || !Number.isFinite(at) || at > now ||
+          typeof seq !== 'number' || !Number.isInteger(seq) ||
           typeof fromCaller !== 'boolean' ||
           (verdict !== 'clear_yes' && verdict !== 'clear_no' && verdict !== 'unclear') ||
           typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1
         ) return bad;
-        return { call: { tool, kind, reply: { text, at, fromCaller, verdict, confidence } } };
+        return { call: { tool, kind, reply: { text, at, seq, fromCaller, verdict, confidence } } };
       }
       case 'start_compressions':
       case 'restart_cpr':
@@ -209,7 +235,7 @@ function refuse(s: AgentState, call: unknown, ctx: ToolContext, reason: RefusalR
     phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
   };
   return {
-    state: { ...s, confirmation, ledger: [...s.ledger, entry] },
+    state: { ...s, confirmation, lastNow: advance(s.lastNow, ctx.now), ledger: [...s.ledger, entry] },
     effects: [],
     outcome: { accepted: false, reason, ...extra },
   };
@@ -234,38 +260,103 @@ function accept(s: AgentState, tool: string, ctx: ToolContext, coach: CoachState
   };
   const episode = entersConfirm(s.coach.phase, coach.phase) ? s.episode + 1 : s.episode;
   return {
-    state: { ...s, episode, ...patch, coach, version: s.version + 1, ledger: [...s.ledger, entry] },
+    state: { ...s, episode, stopRefusalsThisCpr: enteredCpr(s.coach.phase, coach.phase) ? 0 : s.stopRefusalsThisCpr, lastNow: advance(s.lastNow, ctx.now), ...patch, coach, version: s.version + 1, ledger: [...s.ledger, entry] },
     effects,
     outcome: { accepted: true },
   };
 }
 
+const sameCoach = (a: CoachState, b: CoachState): boolean =>
+  a === b || (Object.keys(a) as (keyof CoachState)[]).every((k) => a[k] === b[k]);
+const enteredCpr = (before: Phase, after: Phase): boolean => after === 'CPR' && before !== 'CPR' && !isConfirm(before);
+
 const isConfirm = (p: Phase): boolean => p === 'CONFIRM_BREATHING' || p === 'CONFIRM_AMBULANCE';
 const entersConfirm = (before: Phase, after: Phase): boolean => isConfirm(after) && before !== after;
 
+export type EventOrigin = 'user' | 'timer' | 'network';
+
+/** Which origin may send which machine event. Everything else is refused. */
+function originAllowed(e: CoachEvent, origin: EventOrigin): boolean {
+  switch (e.type) {
+    case 'RESET': case 'READY': case 'RESUME': case 'LANG': case 'START':
+      return origin === 'user';
+    case 'INTENT':
+      return e.source === 'button' ? origin === 'user' : e.source === 'network' ? origin === 'network' : false;
+    case 'TIMER':
+      return origin === 'timer';
+    case 'NEWS':
+      return origin === 'network';
+    default:
+      return false;
+  }
+}
+
 /**
- * Every event that is not an agent tool call (a button, a timer, the network, news) goes through here.
- * Voice-sourced INTENT events are ignored here: speech only counts through `applyTool`.
+ * Every event that is not an agent tool call goes through here, with where it came from:
+ * 'user' (a button, RESET, READY, RESUME, language pick: a human action), 'timer' (the runtime's timers),
+ * or 'network' (the simulated network and news). An event from the wrong origin is ignored and written
+ * to the ledger as refused (`origin_not_allowed`). Voice-sourced INTENT events are ignored: speech only
+ * counts through `applyTool`. A `now` earlier than the high-water mark is ignored (`bad_arguments`).
  * It runs the machine, bumps the version, and ends any open confirmation whenever the phase enters or
  * leaves a CONFIRM_* phase, so a reply that answered an earlier question can never answer a new one.
  */
-export function applyCoachEvent(s: AgentState, e: CoachEvent): { state: AgentState; effects: Effect[] } {
+export function applyCoachEvent(s: AgentState, e: CoachEvent, origin: EventOrigin): { state: AgentState; effects: Effect[] } {
   // What the caller says reaches the machine only as a tool call, never as a raw voice event.
   if (e.type === 'INTENT' && e.source === 'voice') return { state: s, effects: [] };
+  const refused = (reason: RefusalReason, at: number) => {
+    const entry: LedgerEntry = {
+      at, version: s.version, tool: `event:${e.type}`, accepted: false, reason,
+      phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
+    };
+    return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] as Effect[] };
+  };
+  const stamp = 'now' in e ? e.now : s.lastNow;
+  if (!originAllowed(e, origin)) return refused('origin_not_allowed', Number.isFinite(stamp) ? stamp : s.lastNow);
+  if (!Number.isFinite(stamp) || stamp < s.lastNow) return refused('bad_arguments', Number.isFinite(stamp) ? stamp : s.lastNow);
+  return runMachineEvent(s, e, stamp);
+}
+
+/** Runs one machine event and keeps version, episode, confirmation, counters and the clock in step. */
+function runMachineEvent(s: AgentState, e: CoachEvent, stamp: number, ledgerTool?: string): { state: AgentState; effects: Effect[] } {
   const r = step(s.coach, e);
   const before = s.coach.phase;
   const after = r.state.phase;
+  const changed = !sameCoach(s.coach, r.state);
   const crossed = before !== after && (isConfirm(before) || isConfirm(after));
+  const ledger = ledgerTool
+    ? [...s.ledger, { at: stamp, version: s.version, tool: ledgerTool, accepted: true, phaseBefore: before, phaseAfter: after } as LedgerEntry]
+    : s.ledger;
   return {
     state: {
       ...s,
       coach: r.state,
-      version: s.version + 1,
+      // An event the machine ignored must not make an in-flight tool call stale.
+      version: changed ? s.version + 1 : s.version,
+      lastNow: advance(s.lastNow, stamp),
       episode: entersConfirm(before, after) ? s.episode + 1 : s.episode,
+      stopRefusalsThisCpr: enteredCpr(before, after) ? 0 : s.stopRefusalsThisCpr,
       confirmation: crossed ? null : s.confirmation,
+      ledger,
     },
     effects: r.effects,
   };
+}
+
+/**
+ * The keyword coach's route, for a turn the agent cannot handle (it is down): sends the intent to the
+ * machine as a voice event under the machine's own rules, which already require the thing itself
+ * ("breathing normally", "the ambulance is here"), never a bare yes. Confirmation clearing, the clock and
+ * the ledger (tool name 'fallback_intent') work as in `applyCoachEvent`.
+ */
+export function applyFallbackIntent(s: AgentState, intent: Intent, now: number): { state: AgentState; effects: Effect[] } {
+  if (typeof now !== 'number' || !Number.isFinite(now) || now < s.lastNow) {
+    const entry: LedgerEntry = {
+      at: typeof now === 'number' && Number.isFinite(now) ? now : s.lastNow, version: s.version, tool: 'fallback_intent', accepted: false,
+      reason: 'bad_arguments', phaseBefore: s.coach.phase, phaseAfter: s.coach.phase,
+    };
+    return { state: { ...s, ledger: [...s.ledger, entry] }, effects: [] };
+  }
+  return runMachineEvent(s, { type: 'INTENT', intent, source: 'voice', now }, now, 'fallback_intent');
 }
 
 const intentEv = (intent: Intent, now: number): CoachEvent => ({ type: 'INTENT', intent, source: 'voice', now });
@@ -283,6 +374,7 @@ function skipQuestions(effects: Effect[]): Effect[] {
     e.type === 'record' && (e.kind === 'unresponsive' || e.kind === 'responsive' || e.kind === 'not_breathing');
   const hadRecords = effects.some(skipped);
   const out: Effect[] = [];
+  let droppedPositionSet = false;
   for (const e of effects) {
     if (e.type === 'ask') continue;
     if (skipped(e)) {
@@ -294,14 +386,41 @@ function skipQuestions(effects: Effect[]): Effect[] {
     // The walk clears the answer timer once per step (one is enough), and sets then immediately
     // clears the "get into position" timer (a no-op pair).
     if (e.type === 'clearTimer' && e.id === 'answer' && out.some((x) => x.type === 'clearTimer' && x.id === 'answer')) continue;
-    if ((e.type === 'timer' || e.type === 'clearTimer') && e.id === 'position') continue;
+    // Set-then-cleared in one walk is a no-op pair; a clear on its own (starting from POSITION, where the
+    // timer was set earlier) is real and stays.
+    if (e.type === 'timer' && e.id === 'position') { droppedPositionSet = true; continue; }
+    if (e.type === 'clearTimer' && e.id === 'position' && droppedPositionSet) continue;
     out.push(e);
   }
   return out;
 }
 
+/** Counts refused stops in one run of compressions and, from the fourth, points every refusal to the buttons. */
 export function applyTool(s: AgentState, call: ToolCall, rawCtx: ToolContext): Result {
-  const ctx: ToolContext = { now: rawCtx.now, version: rawCtx.version };
+  const r = applyToolInner(s, call, rawCtx);
+  if (r.outcome.accepted) return r;
+  const tool = r.state.ledger.at(-1)?.tool;
+  if (tool !== 'stop_cpr' && tool !== 'ask_stop_confirmation') return r;
+  const count = tool === 'stop_cpr' ? r.state.stopRefusalsThisCpr + 1 : r.state.stopRefusalsThisCpr;
+  if (count < MAX_STOP_REFUSALS) return count === r.state.stopRefusalsThisCpr ? r : { ...r, state: { ...r.state, stopRefusalsThisCpr: count } };
+  return { state: { ...r.state, stopRefusalsThisCpr: count }, effects: r.effects, outcome: { ...r.outcome, pointToButtons: true } };
+}
+
+function applyToolInner(s: AgentState, call: ToolCall, rawCtx: ToolContext): Result {
+  // Read the context once, inside a guard: a null context or a throwing getter is a refusal, not a crash.
+  let ctx: ToolContext;
+  try {
+    const now: unknown = rawCtx.now;
+    const version: unknown = rawCtx.version;
+    ctx = { now: typeof now === 'number' ? now : NaN, version: typeof version === 'number' ? version : NaN };
+  } catch {
+    return refuse(s, { tool: 'unknown' }, { now: s.lastNow, version: NaN }, 'bad_arguments');
+  }
+  if (!Number.isFinite(ctx.now) || ctx.now < s.lastNow) {
+    // Unusable or rolled-back clock: expiry is measured in real elapsed time, so never go backwards.
+    const name = (() => { try { const t = (call as { tool?: unknown } | null)?.tool; return typeof t === 'string' ? t.slice(0, 64) : 'unknown'; } catch { return 'unknown'; } })();
+    return refuse(s, { tool: name }, { now: Number.isFinite(ctx.now) ? ctx.now : s.lastNow, version: ctx.version }, 'bad_arguments');
+  }
   const snap = snapshot(call, ctx.now);
   if ('refusal' in snap) return refuse(s, { tool: snap.name }, ctx, snap.refusal);
   const t = snap.call;
@@ -364,8 +483,12 @@ export function applyTool(s: AgentState, call: ToolCall, rawCtx: ToolContext): R
       const conf = s.confirmation;
       const inConfirm = isConfirm(phase);
       const retry = inConfirm && conf !== null && conf.refusals === 1;
-      if (phase !== 'CPR' && !retry) return refuse(s, c, ctx, 'wrong_phase');
+      // The machine itself raised the question (a network report or the fallback) and nothing is open:
+      // the agent may take it over, for the matching kind only.
+      const takeover = inConfirm && conf === null;
+      if (phase !== 'CPR' && !retry && !takeover) return refuse(s, c, ctx, 'wrong_phase');
       if (retry && conf!.kind !== t.kind) return refuse(s, c, ctx, 'confirmation_kind_mismatch');
+      if (takeover && phaseForKind(t.kind) !== phase) return refuse(s, c, ctx, 'confirmation_kind_mismatch');
       let coach = s.coach;
       let effects: Effect[];
       if (phase === 'CPR') {
@@ -382,8 +505,10 @@ export function applyTool(s: AgentState, call: ToolCall, rawCtx: ToolContext): R
       }
       const confirmation: Confirmation = {
         id: s.nextConfirmationId, kind: t.kind, askedAt: now, playedAt: null,
-        episode: retry ? s.episode : s.episode + 1,
+        episode: phase === 'CPR' ? s.episode + 1 : s.episode,
         refusals: retry ? conf!.refusals : 0,
+        // a retry is a new confirmation id: its first refusal may count again
+        refusedAtSeq: null,
       };
       return accept(s, t.tool, ctx, coach, effects, { confirmation, nextConfirmationId: s.nextConfirmationId + 1 });
     }
@@ -401,7 +526,7 @@ const BREATH_WORDS = [
 ];
 /** Words that show the reply is about the ambulance or crew. */
 const CREW_WORDS = [
-  'ambul', 'embul', 'ambal', 'ambil', 'paramedic', 'crew', '108',
+  'ambul', 'embul', 'ambal', 'ambil', 'paramedic', 'crew', '108', 'doctor', 'medical team', 'डॉक्टर', 'डाक्टर',
   'बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस', 'ம்புலன்', 'ம்புலென்', 'ம்புலேன்', 'బులెన్స', 'బులేన్స', 'బులన్స',
   'एम्बुलेंस', 'एंबुलेंस',
 ];
@@ -419,14 +544,17 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   const { reply } = t;
   const fail = (reason: RefusalReason): Result => {
     if (!conf || !CONTENT_REASONS.includes(reason)) return refuse(s, t, ctx, reason);
-    const refusals = conf.refusals + 1;
-    return refuse(s, t, ctx, reason, refusals >= 2 ? { pointToButtons: true } : {}, { ...conf, refusals });
+    // At most one content refusal per confirmation per caller utterance: repeating the same refused
+    // stop must not use up the retry.
+    const refusals = conf.refusedAtSeq === s.callerSeq ? conf.refusals : conf.refusals + 1;
+    return refuse(s, t, ctx, reason, refusals >= 2 ? { pointToButtons: true } : {}, { ...conf, refusals, refusedAtSeq: s.callerSeq });
   };
 
   if (!isConfirm(s.coach.phase)) return refuse(s, t, ctx, 'wrong_phase');
   if (!conf) return refuse(s, t, ctx, 'no_confirmation_asked');
   if (conf.kind !== t.kind || phaseForKind(conf.kind) !== s.coach.phase) return fail('confirmation_kind_mismatch');
   if (conf.episode !== s.episode) return fail('confirmation_superseded');
+  if (reply.seq !== s.callerSeq) return refuse(s, t, ctx, 'reply_superseded');
   if (conf.playedAt === null) return fail('question_not_finished');
   if (!(ctx.now >= conf.playedAt && conf.playedAt >= conf.askedAt)) return fail('bad_arguments');
   if (ctx.now - conf.playedAt > CONFIRM_TTL_MS) return fail('confirmation_expired');

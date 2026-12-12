@@ -92,4 +92,35 @@ describe('guardSpeech', () => {
     for (const p of ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'] as const) expect(guardedPhase(p)).toBe(true);
     for (const p of ['IDLE', 'LISTEN', 'ASK_RESPONSIVE', 'ASK_BREATHING', 'CONSCIOUS', 'POSITION', 'RECOVERY', 'HANDOVER'] as const) expect(guardedPhase(p)).toBe(false);
   });
+
+  it.each([
+    ['Take your hands off the chest.', 'en'], ['Hands off.', 'en'], ['Turn her over.', 'en'], ['Turn him over now.', 'en'], ['Turn them over.', 'en'],
+    ['You need to stop.', 'en'],
+  ] as const)('flags during CPR (round 4): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR').ok).toBe(false);
+  });
+
+  it.each([
+    ['You do not need to stop.', 'en'], ["You don't need to stop.", 'en'], ['No need to stop.', 'en'], ["You don't have to stop.", 'en'],
+  ] as const)('does not flag a negated need (round 4): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR')).toEqual({ ok: true });
+  });
+
+  it.each([
+    ['You can quit.', 'en'], ['You are done.', 'en'], ["You're done.", 'en'], ['Enough now.', 'en'], ['Take your hands away.', 'en'],
+    ['It is over.', 'en'], ["It's over.", 'en'], ["You needn't continue.", 'en'], ['It is not necessary to keep pushing.', 'en'],
+    ['Bas, ho gaya.', 'hi'], ['Ab mat dabaiye.', 'hi'], ['अब मत दबाइए।', 'hi'], ['दबाना छोड़ दीजिए।', 'hi'], ['हाथ हटा लीजिए।', 'hi'],
+    ['Haath hata lijiye.', 'hi'], ['Ab zaroorat nahi.', 'hi'],
+    // acceptable false alarms the brief decided to keep
+    ['Stop only when I tell you.', 'en'], ['Then you can rest.', 'en'], ['Stop? No. Keep going.', 'en'],
+  ] as const)('flags during CPR (round 5): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR').ok).toBe(false);
+  });
+
+  it.each([
+    ['Never, ever stop.', 'en'], ['Do not stop or pause.', 'en'], ["Don't you dare stop.", 'en'], ['Keep going until I say stop.', 'en'],
+    ['We will stop at nothing.', 'en'], ['Bus stop.', 'en'], ['Keep pushing. Do not stop, do not rest.', 'en'],
+  ] as const)('does not flag (round 5): %s', (text, lang) => {
+    expect(guardSpeech(text, lang, 'CPR')).toEqual({ ok: true });
+  });
 });

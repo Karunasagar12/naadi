@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyEvidence } from '../src/index.js';
-import { applyCoachEvent, applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
+import { applyCoachEvent, applyFallbackIntent, applyTool, initialAgentState, noteCallerSpoke, notePlayed, initialState, step } from '../src/index.js';
 
 const started = () => {
   const s = step(initialState('en'), { type: 'START', mode: 'practice', lang: 'en', now: 0 }).state;
@@ -18,7 +18,7 @@ describe('agent gate: non-stop tools', () => {
   });
 
   it('refuses a stale call and leaves state untouched', () => {
-    const a = noteCallerSpoke(started());
+    const a = noteCallerSpoke(started(), 500);
     const r = applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version - 1 });
     expect(r.outcome).toEqual({ accepted: false, reason: 'stale' });
     expect(r.state.coach).toEqual(a.coach);
@@ -70,7 +70,7 @@ describe('agent gate: locked stop', () => {
     const a = started();
     return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
   };
-  const good = (at: number) => ({ text: 'yes he is breathing normally', at, fromCaller: true, verdict: 'clear_yes' as const, confidence: 0.97 });
+  const good = (at: number) => ({ text: 'yes he is breathing normally', at, seq: 0, fromCaller: true, verdict: 'clear_yes' as const, confidence: 0.97 });
   const asked = () => {
     const a = inCpr();
     const r = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version });
@@ -151,17 +151,17 @@ describe('agent gate: review fixes', () => {
     const r = applyTool(a, { tool: 'ask_stop_confirmation', kind }, { now, version: a.version });
     return notePlayed(r.state, r.state.confirmation!.id, playedAt);
   };
-  const reply = (text: string, at: number): ReplyEvidence => ({ text, at, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
+  const reply = (text: string, at: number): ReplyEvidence => ({ text, at, seq: 0, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
   const stopCrew = (a: ReturnType<typeof started>, r: ReplyEvidence, now: number) =>
     applyTool(a, { tool: 'stop_cpr', kind: 'crew', reply: r }, { now, version: a.version });
 
   it('a confirmation does not outlive the machine confirm episode', () => {
-    let a = ask(inCpr(), 'crew', 500, 1000);
+    let a = ask(inCpr(), 'crew', 1500, 1600);
     expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
-    a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 8000 }).state; // machine gives up, back to CPR
+    a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 8000 }, 'timer').state; // machine gives up, back to CPR
     expect(a.coach.phase).toBe('CPR');
     expect(a.confirmation).toBeNull();
-    a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 9000 }).state;
+    a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 9000 }, 'network').state;
     expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
     const r = stopCrew(a, reply('the ambulance is here', 2000), 9500);
     expect(r.outcome).toMatchObject({ accepted: false });
@@ -170,23 +170,23 @@ describe('agent gate: review fixes', () => {
 
   it('applyCoachEvent bumps the version and counts confirm episodes', () => {
     const a = inCpr();
-    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'network', now: 3000 });
+    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'network', now: 3000 }, 'network');
     // the network cannot raise a breathing question: the machine ignores it, nothing is entered
     expect(r.state.episode).toBe(a.episode);
-    const b = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 3000 });
+    const b = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 3000 }, 'network');
     expect(b.state.episode).toBe(a.episode + 1);
     expect(b.state.version).toBe(a.version + 1);
   });
 
   it('applyCoachEvent ignores a raw voice intent, so speech cannot skip the gate', () => {
     const a = inCpr();
-    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 3000 });
+    const r = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 3000 }, 'user');
     expect(r.state).toBe(a);
     expect(r.effects).toEqual([]);
   });
 
   it('refuses a confirmation from an earlier episode', () => {
-    const a = ask(inCpr(), 'crew', 500, 1000);
+    const a = ask(inCpr(), 'crew', 1500, 1600);
     const stale = { ...a, episode: a.episode + 1 };
     const r = stopCrew(stale, reply('the ambulance is here', 2000), 3000);
     expect(r.outcome.reason).toBe('confirmation_superseded');
@@ -288,7 +288,7 @@ describe('agent gate: review fixes', () => {
       const out = go(a, r as ReplyEvidence, now);
       expect(out.outcome.accepted).toBe(false);
       expect(out.state.confirmation!.refusals).toBe(0);
-      expect({ ...out.state, ledger: null, confirmation: null }).toEqual({ ...a, ledger: null, confirmation: null });
+      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null });
     });
     it('stale and not-yet-played do not count', () => {
       const a = open();
@@ -306,7 +306,7 @@ describe('agent gate: review fixes', () => {
       const out = go(a, r);
       expect(out.state.confirmation!.refusals).toBe(1);
       expect(out.state.coach).toEqual(a.coach);
-      expect({ ...out.state, ledger: null, confirmation: null }).toEqual({ ...a, ledger: null, confirmation: null });
+      expect({ ...out.state, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null }).toEqual({ ...a, ledger: null, confirmation: null, lastNow: null, stopRefusalsThisCpr: null });
     });
   });
 });
@@ -316,7 +316,7 @@ describe('agent gate: round 3', () => {
     const a = started();
     return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
   };
-  const reply = (text: string, at: number): ReplyEvidence => ({ text, at, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
+  const reply = (text: string, at: number): ReplyEvidence => ({ text, at, seq: 0, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 });
   const asked = (kind: 'breathing' | 'crew') => {
     const a = inCpr();
     const r = applyTool(a, { tool: 'ask_stop_confirmation', kind }, { now: 2000, version: a.version });
@@ -373,7 +373,7 @@ describe('agent gate: round 3', () => {
       let reads = 0;
       const sneaky = {
         tool: 'stop_cpr', kind: 'breathing',
-        reply: { get text() { return reads++ === 0 ? 'he is breathing normally' : 'no'; }, at: 6000, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 },
+        reply: { get text() { return reads++ === 0 ? 'he is breathing normally' : 'no'; }, at: 6000, seq: 0, fromCaller: true, verdict: 'clear_yes', confidence: 0.97 },
       };
       const r = applyTool(a, sneaky as never, { now: 7000, version: a.version });
       expect(reads).toBe(1);
@@ -431,8 +431,8 @@ describe('agent gate: round 3', () => {
       let a = inCpr();
       a = T(a, { tool: 'ask_stop_confirmation', kind: 'crew' } as never, 2000).state;
       a = notePlayed(a, a.confirmation!.id, 3000);
-      a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 10000 }).state;
-      a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 11000 }).state;
+      a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 10000 }, 'timer').state;
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 11000 }, 'network').state;
       expect(a.coach.phase).toBe('CONFIRM_AMBULANCE');
       const r = T(a, { tool: 'stop_cpr', kind: 'crew', reply: good(10500, 'the ambulance is here') } as never, 11200);
       expect(r.outcome.accepted).toBe(false);
@@ -442,8 +442,8 @@ describe('agent gate: round 3', () => {
       let a = inCpr();
       a = T(a, { tool: 'ask_stop_confirmation', kind: 'breathing' } as never, 2000).state;
       a = notePlayed(a, a.confirmation!.id, 3000);
-      a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 10000 }).state;
-      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 11000 }).state;
+      a = applyCoachEvent(a, { type: 'TIMER', id: 'confirm', now: 10000 }, 'timer').state;
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 11000 }, 'user').state;
       const r = T(a, { tool: 'stop_cpr', kind: 'breathing', reply: good(10200) } as never, 11100);
       expect(r.outcome.accepted).toBe(false);
       expect(r.state.coach.beatOn).toBe(true);
@@ -452,15 +452,310 @@ describe('agent gate: round 3', () => {
       let a = inCpr();
       a = T(a, { tool: 'ask_stop_confirmation', kind: 'breathing' } as never, 2000).state;
       a = notePlayed(a, a.confirmation!.id, 3000);
-      a = applyCoachEvent(a, { type: 'INTENT', intent: 'YES', source: 'button', now: 3500 }).state;
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'YES', source: 'button', now: 3500 }, 'user').state;
       expect(a.coach.phase).toBe('RECOVERY');
       expect(a.confirmation).toBeNull();
       a = T(a, { tool: 'restart_cpr' } as never, 3700).state;
       a = T(a, { tool: 'start_compressions' } as never, 3800).state;
-      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 4000 }).state;
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 4000 }, 'user').state;
       const r = T(a, { tool: 'stop_cpr', kind: 'breathing', reply: good(3900) } as never, 4100);
       expect(r.outcome.accepted).toBe(false);
       expect(r.state.coach.beatOn).toBe(true);
+    });
+  });
+});
+
+describe('agent gate: round 4', () => {
+  const inCpr = (): ReturnType<typeof started> => {
+    const a = started();
+    return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const rep = (text: string, at: number, seq = 0, extra: Partial<ReplyEvidence> = {}): ReplyEvidence =>
+    ({ text, at, seq, fromCaller: true, verdict: 'clear_yes', confidence: 0.97, ...extra });
+  const asked = (kind: 'breathing' | 'crew' = 'breathing') => {
+    const a = inCpr();
+    const r = applyTool(a, { tool: 'ask_stop_confirmation', kind }, { now: 2000, version: a.version });
+    return notePlayed(r.state, r.state.confirmation!.id, 5000);
+  };
+  const stop = (a: ReturnType<typeof started>, r: ReplyEvidence, now = 7000) =>
+    applyTool(a, { tool: 'stop_cpr', kind: 'breathing', reply: r }, { now, version: a.version });
+
+  describe('origins', () => {
+    const events: [string, CoachEventLike, 'user' | 'timer' | 'network'][] = [
+      ['RESET', { type: 'RESET' }, 'user'],
+      ['READY', { type: 'READY', now: 6000 }, 'user'],
+      ['RESUME', { type: 'RESUME', now: 6000 }, 'user'],
+      ['LANG', { type: 'LANG', lang: 'hi', now: 6000 }, 'user'],
+      ['button INTENT', { type: 'INTENT', intent: 'YES', source: 'button', now: 6000 }, 'user'],
+      ['TIMER', { type: 'TIMER', id: 'confirm', now: 6000 }, 'timer'],
+      ['network INTENT', { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now: 6000 }, 'network'],
+      ['NEWS', { type: 'NEWS', line: 'HOSPITAL_READY', now: 6000 }, 'network'],
+    ];
+    it('RESET from the user ends the session (a human stop), from anything else it changes nothing', () => {
+      const a = asked();
+      const ok = applyCoachEvent(a, { type: 'RESET' }, 'user');
+      expect(ok.state.coach.beatOn).toBe(false);
+      for (const origin of ['timer', 'network'] as const) {
+        const r = applyCoachEvent(a, { type: 'RESET' }, origin);
+        expect(r.state.coach).toEqual(a.coach);
+        expect(r.state.coach.beatOn).toBe(true);
+        expect(r.effects).toEqual([]);
+        expect(r.state.ledger.at(-1)).toMatchObject({ tool: 'event:RESET', accepted: false, reason: 'origin_not_allowed' });
+      }
+    });
+    it.each(events)('%s is refused from every other origin and leaves state alone', (_n, ev, right) => {
+      const a = asked();
+      for (const origin of (['user', 'timer', 'network'] as const).filter((o) => o !== right)) {
+        const r = applyCoachEvent(a, ev as never, origin);
+        expect({ ...r.state, ledger: null }).toEqual({ ...a, ledger: null });
+        expect(r.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'origin_not_allowed' });
+      }
+    });
+  });
+
+  describe('clock rollback', () => {
+    it('an expired reply cannot be revived by sending an earlier now', () => {
+      let a = inCpr();
+      a = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 1000, version: a.version }).state;
+      a = notePlayed(a, a.confirmation!.id, 2000);
+      a = applyTool(a, { tool: 'record', fact: 'later' }, { now: 20000, version: a.version }).state;
+      const r = stop(a, rep('he is breathing normally', 3000), 4000);
+      expect(r.outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
+      expect(r.state.coach.beatOn).toBe(true);
+    });
+    it('applyCoachEvent and notePlayed ignore a rolled-back now', () => {
+      let a = inCpr();
+      a = applyTool(a, { tool: 'record', fact: 'x' }, { now: 9000, version: a.version }).state;
+      const e = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 8000 }, 'timer');
+      expect(e.state.coach).toEqual(a.coach);
+      expect(e.state.ledger.at(-1)).toMatchObject({ accepted: false, reason: 'bad_arguments' });
+      const q = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 9500, version: a.version }).state;
+      expect(notePlayed(q, q.confirmation!.id, 9400)).toBe(q);
+    });
+    it('every call moves the high-water mark', () => {
+      let a = inCpr();
+      expect(a.lastNow).toBe(1000);
+      a = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer').state;
+      expect(a.lastNow).toBe(3000);
+      a = noteCallerSpoke(a, 4000);
+      expect(a.lastNow).toBe(4000);
+    });
+  });
+
+  describe('a later correction supersedes an earlier reply', () => {
+    it('breathing said, then corrected: the first reply is refused', () => {
+      let a = asked();
+      a = noteCallerSpoke(a, 6000); // "he is breathing normally"  -> seq 1
+      const first = rep('he is breathing normally', 6000, a.callerSeq);
+      a = noteCallerSpoke(a, 6500); // "no, he stopped breathing"  -> seq 2
+      const r = stop(a, first, 7000);
+      expect(r.outcome).toEqual({ accepted: false, reason: 'reply_superseded' });
+      expect(r.state.coach.beatOn).toBe(true);
+    });
+    it('correction first, then the breathing statement: the later reply is the one that counts', () => {
+      let a = asked();
+      a = noteCallerSpoke(a, 6000); // "no, he is not breathing"
+      const first = rep('no he is not breathing', 6000, a.callerSeq, { verdict: 'clear_no' });
+      a = noteCallerSpoke(a, 6500); // "yes he is breathing normally"
+      const second = rep('yes he is breathing normally', 6500, a.callerSeq);
+      expect(stop(a, first, 7000).outcome.reason).toBe('reply_superseded');
+      expect(stop(a, second, 7000).outcome).toEqual({ accepted: true });
+    });
+    it('evidence with a missing or fractional seq is malformed', () => {
+      const a = asked();
+      expect(stop(a, { ...rep('he is breathing normally', 6000), seq: undefined } as never).outcome.reason).toBe('bad_arguments');
+      expect(stop(a, rep('he is breathing normally', 6000, 0.5)).outcome.reason).toBe('bad_arguments');
+    });
+  });
+
+  describe('malformed context', () => {
+    it('null, throwing and non-numeric contexts are refused and ledgered, never thrown', () => {
+      const a = started();
+      const hostile = [
+        null, undefined, {}, { now: 'x', version: 0 },
+        { get now(): number { throw new Error('boom'); }, version: 0 },
+        { now: 5, get version(): number { throw new Error('boom'); } },
+      ];
+      for (const ctx of hostile) {
+        const r = applyTool(a, { tool: 'record', fact: 'x' }, ctx as never);
+        expect(r.outcome).toEqual({ accepted: false, reason: 'bad_arguments' });
+        expect(r.state.ledger).toHaveLength(1);
+        expect(r.state.facts).toEqual([]);
+      }
+    });
+    it('a getter on the context is read once', () => {
+      let reads = 0;
+      const a = started();
+      const ctx = { get now() { reads++; return 5; }, version: a.version };
+      applyTool(a, { tool: 'record', fact: 'x' }, ctx);
+      expect(reads).toBe(1);
+    });
+  });
+
+  describe('the retry is not used up by a repeat', () => {
+    it('the same refused stop sent twice counts once; a new utterance counts again', () => {
+      let a = asked();
+      const bad = rep('he is breathing normally', 6000, 0, { verdict: 'unclear' });
+      let r = stop(a, bad);
+      r = stop(r.state, bad);
+      expect(r.state.confirmation!.refusals).toBe(1);
+      expect(r.outcome.pointToButtons).toBeUndefined();
+      a = noteCallerSpoke(r.state, 7100);
+      r = stop(a, rep('he is breathing normally', 7100, a.callerSeq, { verdict: 'unclear' }), 7200);
+      expect(r.state.confirmation!.refusals).toBe(2);
+      expect(r.outcome.pointToButtons).toBe(true);
+    });
+  });
+});
+
+type CoachEventLike = Parameters<typeof applyCoachEvent>[1];
+
+describe('agent gate: round 5', () => {
+  const inCpr = (): ReturnType<typeof started> => {
+    const a = started();
+    return applyTool(a, { tool: 'start_compressions' }, { now: 1000, version: a.version }).state;
+  };
+  const rep = (text: string, at: number, seq = 0, extra: Partial<ReplyEvidence> = {}): ReplyEvidence =>
+    ({ text, at, seq, fromCaller: true, verdict: 'clear_yes', confidence: 0.97, ...extra });
+  const askedKind = (kind: 'breathing' | 'crew') => {
+    const a = inCpr();
+    const r = applyTool(a, { tool: 'ask_stop_confirmation', kind }, { now: 2000, version: a.version });
+    return notePlayed(r.state, r.state.confirmation!.id, 5000);
+  };
+  const stopKind = (a: ReturnType<typeof started>, kind: 'breathing' | 'crew', r: ReplyEvidence, now = 7000) =>
+    applyTool(a, { tool: 'stop_cpr', kind, reply: r }, { now, version: a.version });
+
+  it('previous-round gap: notePlayed ignores a now earlier than the high-water mark even after askedAt', () => {
+    let a = inCpr();
+    a = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2000, version: a.version }).state;
+    a = applyTool(a, { tool: 'record', fact: 'x' }, { now: 12000, version: a.version }).state;
+    expect(notePlayed(a, a.confirmation!.id, 10000)).toBe(a);
+  });
+
+  it('previous-round gap: noteCallerSpoke bumps both version and callerSeq', () => {
+    const a = started();
+    const b = noteCallerSpoke(a, 10);
+    expect(b.callerSeq).toBe(a.callerSeq + 1);
+    expect(b.version).toBe(a.version + 1);
+  });
+
+  describe('A: an ignored event does not make a tool call stale', () => {
+    it('a switch timer and NEWS during a confirm phase leave the version alone', () => {
+      const a = askedKind('breathing');
+      const t = applyCoachEvent(a, { type: 'TIMER', id: 'switch', now: 6000 }, 'timer');
+      expect(t.state.version).toBe(a.version);
+      const n = applyCoachEvent(t.state, { type: 'NEWS', line: 'HOSPITAL_READY', now: 6100 }, 'network');
+      expect(n.state.version).toBe(a.version);
+      expect(stopKind(n.state, 'breathing', rep('he is breathing normally', 6200), 6300).outcome).toEqual({ accepted: true });
+    });
+    it('an event that changes the machine still bumps it', () => {
+      const a = inCpr();
+      expect(applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now: 3000 }, 'timer').state.version).toBe(a.version + 1);
+    });
+  });
+
+  describe('B: the keyword fallback route', () => {
+    it('a clear breathing phrase after the machine asked stops, a bare yes does not', () => {
+      let a = inCpr();
+      a = applyFallbackIntent(a, 'BREATHING', 2000).state;
+      expect(a.coach.phase).toBe('CONFIRM_BREATHING');
+      const yes = applyFallbackIntent(a, 'YES', 3000).state;
+      expect(yes.coach.beatOn).toBe(true);
+      const done = applyFallbackIntent(yes, 'BREATHING', 4000);
+      expect(done.state.coach.phase).toBe('RECOVERY');
+      expect(done.state.coach.beatOn).toBe(false);
+      expect(done.state.confirmation).toBeNull();
+    });
+    it('writes a ledger entry named fallback_intent and moves the clock', () => {
+      const a = inCpr();
+      const r = applyFallbackIntent(a, 'TIRED', 3000);
+      expect(r.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: true });
+      expect(r.state.lastNow).toBe(3000);
+    });
+    it('clears an open confirmation when it enters a different confirm phase, and refuses a rolled-back clock', () => {
+      const a = askedKind('breathing');
+      const r = applyFallbackIntent(a, 'AMBULANCE', 6000);
+      expect(r.state.coach.phase).toBe('CONFIRM_AMBULANCE');
+      expect(r.state.confirmation).toBeNull();
+      expect(r.state.episode).toBe(a.episode + 1);
+      const back = applyFallbackIntent(r.state, 'AMBULANCE', 100);
+      expect(back.state.ledger.at(-1)).toMatchObject({ tool: 'fallback_intent', accepted: false, reason: 'bad_arguments' });
+      expect(back.state.coach).toEqual(r.state.coach);
+    });
+  });
+
+  describe('C: taking over a question the machine raised', () => {
+    it('the matching kind opens a confirmation for the current episode and re-speaks', () => {
+      let a = inCpr();
+      a = applyFallbackIntent(a, 'AMBULANCE', 2000).state; // the machine asks the crew question
+      expect(a.confirmation).toBeNull();
+      const r = applyTool(a, { tool: 'ask_stop_confirmation', kind: 'crew' }, { now: 2500, version: a.version });
+      expect(r.outcome.accepted).toBe(true);
+      expect(r.state.confirmation).toMatchObject({ kind: 'crew', episode: a.episode, playedAt: null, refusals: 0 });
+      expect(r.effects).toEqual([
+        { type: 'clearTimer', id: 'confirm' },
+        { type: 'say', line: 'CONFIRM_AMBULANCE', lang: 'en' },
+        { type: 'timer', id: 'confirm', ms: 7000, afterSpeech: true },
+      ]);
+      const p = notePlayed(r.state, r.state.confirmation!.id, 3000);
+      expect(stopKind(p, 'crew', rep('the ambulance is here', 3500), 4000).outcome).toEqual({ accepted: true });
+    });
+    it('a different kind is refused', () => {
+      let a = inCpr();
+      a = applyFallbackIntent(a, 'AMBULANCE', 2000).state;
+      expect(applyTool(a, { tool: 'ask_stop_confirmation', kind: 'breathing' }, { now: 2500, version: a.version }).outcome)
+        .toEqual({ accepted: false, reason: 'confirmation_kind_mismatch' });
+    });
+  });
+
+  describe('D: never loop', () => {
+    it('after four refused stops in one run of compressions every refusal points to the buttons; compressions restarting resets it', () => {
+      let a = askedKind('breathing');
+      const outcomes = [];
+      for (let i = 0; i < 5; i++) {
+        const r = stopKind(a, 'breathing', rep('he is breathing normally', 6000 + i, 0, { fromCaller: false }), 7000 + i);
+        a = r.state;
+        outcomes.push(r.outcome);
+      }
+      expect(a.stopRefusalsThisCpr).toBe(5);
+      expect(outcomes.slice(0, 3).every((o) => o.pointToButtons === undefined)).toBe(true);
+      expect(outcomes[3]!.pointToButtons).toBe(true);
+      expect(outcomes[4]!.pointToButtons).toBe(true);
+      // the person ends it with a button, then compressions start again
+      a = applyCoachEvent(a, { type: 'INTENT', intent: 'YES', source: 'button', now: 8000 }, 'user').state;
+      a = applyTool(a, { tool: 'restart_cpr' }, { now: 8100, version: a.version }).state;
+      a = applyTool(a, { tool: 'start_compressions' }, { now: 8200, version: a.version }).state;
+      expect(a.coach.phase).toBe('CPR');
+      expect(a.stopRefusalsThisCpr).toBe(0);
+    });
+  });
+
+  describe('E: crew words the machine itself accepts', () => {
+    it.each(['the doctors are here', 'the medical team is here', 'डॉक्टर आ गए'])('%s stops a crew confirmation when the machine reads it as the crew', (text) => {
+      const a = askedKind('crew');
+      const r = stopKind(a, 'crew', rep(text, 6000));
+      // only stops if the machine reads it as AMBULANCE; otherwise the gate must refuse, never half-accept
+      expect(r.outcome.accepted).toBe(r.state.coach.phase === 'HANDOVER');
+    });
+    it('"the doctors are here" stops', () => {
+      const a = askedKind('crew');
+      expect(stopKind(a, 'crew', rep('the doctors are here', 6000)).outcome).toEqual({ accepted: true });
+    });
+    it('"they are here, the crew" stays refused', () => {
+      const a = askedKind('crew');
+      expect(stopKind(a, 'crew', rep('they are here, the crew', 6000)).outcome.reason).toBe('reply_does_not_say_it');
+    });
+  });
+
+  describe('F: starting from POSITION keeps the real position clear', () => {
+    it('effects from POSITION include clearTimer position', () => {
+      let a = started();
+      a = applyTool(a, { tool: 'report_responsive', answer: 'no' }, { now: 1, version: a.version }).state;
+      a = applyTool(a, { tool: 'report_breathing', answer: 'not_normal' }, { now: 2, version: a.version }).state;
+      expect(a.coach.phase).toBe('POSITION');
+      const r = applyTool(a, { tool: 'start_compressions' }, { now: 3, version: a.version });
+      expect(r.effects[0]).toEqual({ type: 'clearTimer', id: 'position' });
+      expect(r.effects.filter((e) => e.type === 'timer' && e.id === 'position')).toEqual([]);
     });
   });
 });

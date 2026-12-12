@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyFallbackIntent,
   CONFIRM_TTL_MS, STOP_MIN_CONFIDENCE, INTENTS, LANGS, applyCoachEvent, applyTool, initialAgentState, initialState, matchIntent, noteCallerSpoke, notePlayed, step,
 } from '../src/index.js';
-import type { AgentState, CoachEvent, RefusalReason, ReplyEvidence, TimerId, ToolCall } from '../src/index.js';
+import type { AgentState, CoachEvent, EventOrigin, RefusalReason, ReplyEvidence, TimerId, ToolCall } from '../src/index.js';
 
 function rng(seed: number) {
   return () => {
@@ -16,7 +17,7 @@ const TEXTS = [
   'yes he opened his eyes', 'haan saans le rahe hain', 'ambulance aa gayi', 'the paramedics are here', '',
 ];
 const GOOD_BREATHING = ['he is breathing normally', 'yes he is breathing normally', 'she is breathing normally now'];
-const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here'];
+const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here', 'the doctors are here'];
 const BAD_BREATHING = ['yes', 'yes he opened his eyes', 'is he breathing?', 'no', ''];
 const BAD_CREW = ['yes', 'they are here', 'they are here, the crew', 'they are here 108', 'they came, ambulance', 'the doctor is on the phone', ''];
 const TIMERS: TimerId[] = ['answer', 'position', 'encourage', 'switch', 'confirm'];
@@ -27,21 +28,21 @@ const NOW_BAD = [NaN, Infinity, -Infinity];
 
 /** The oracle's own word check, independent of the gate's. */
 const BREATH = /breath|saans|sans|साँस|सांस|மூச்சு|moochu|ఊపిరి|శ్వాస|oopiri|ಉಸಿರು|ശ്വാസം|শ্বাস|श्वास/i;
-const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|बुलेंस|बुलैंस|ம்புலன்|బులెన్స/i;
+const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|doctor|medical team|डॉक्टर|डाक्टर|बुलेंस|बुलैंस|ம்புலன்|బులెన్స/i;
 
 /** Exactly one thing wrong with an otherwise valid stop. The expected refusal is known. */
 type Defect =
   | 'none' | 'kind_mismatch' | 'not_finished' | 'stale' | 'expired' | 'not_from_caller' | 'before_question' | 'unclear'
-  | 'low_confidence' | 'wrong_words' | 'bad_number' | 'superseded' | 'phase_mismatch' | 'clock_backwards' | 'wrong_phase' | 'no_confirmation';
+  | 'low_confidence' | 'wrong_words' | 'bad_number' | 'superseded' | 'reply_superseded' | 'rollback' | 'phase_mismatch' | 'clock_backwards' | 'wrong_phase' | 'no_confirmation';
 const DEFECTS: Defect[] = [
   'none', 'none', 'none', 'kind_mismatch', 'not_finished', 'stale', 'expired', 'not_from_caller', 'before_question', 'unclear',
-  'low_confidence', 'wrong_words', 'bad_number', 'superseded', 'phase_mismatch', 'clock_backwards', 'wrong_phase', 'no_confirmation',
+  'low_confidence', 'wrong_words', 'bad_number', 'superseded', 'reply_superseded', 'rollback', 'phase_mismatch', 'clock_backwards', 'wrong_phase', 'no_confirmation',
 ];
 const EXPECT: Record<Defect, RefusalReason | 'accepted'> = {
   none: 'accepted', kind_mismatch: 'confirmation_kind_mismatch', not_finished: 'question_not_finished', stale: 'stale',
   expired: 'confirmation_expired', not_from_caller: 'reply_not_from_caller', before_question: 'reply_before_question',
   unclear: 'verdict_not_clear_yes', low_confidence: 'low_confidence', wrong_words: 'reply_does_not_say_it', bad_number: 'bad_arguments',
-  superseded: 'confirmation_superseded', phase_mismatch: 'confirmation_kind_mismatch', clock_backwards: 'bad_arguments', wrong_phase: 'wrong_phase', no_confirmation: 'no_confirmation_asked',
+  superseded: 'confirmation_superseded', reply_superseded: 'reply_superseded', rollback: 'bad_arguments', phase_mismatch: 'confirmation_kind_mismatch', clock_backwards: 'bad_arguments', wrong_phase: 'wrong_phase', no_confirmation: 'no_confirmation_asked',
 };
 
 const MIN_PER_REASON = 300;
@@ -66,13 +67,13 @@ describe('agent gate invariant (randomised)', () => {
       let a: AgentState = fresh();
 
       for (let i = 0; i < 80; i++) {
-        now += Math.floor(r() * 8000);
+        now = Math.max(now, a.lastNow) + Math.floor(r() * 3000);
         const before = a;
         const p = r();
         let call: ToolCall | null = null;
         let ctxNow = now;
         let version = a.version;
-        let buttonPressed = false;
+        let userAction = false;
         let defect: Defect | null = null;
         let stopState: AgentState = a; // the state the gate is called with
 
@@ -90,15 +91,19 @@ describe('agent gate invariant (randomised)', () => {
             else if (q < 0.75) {
               // A stop with no question asked (wrong phase), or the machine's own question raised by the network.
               if (r() < 0.5) defect = 'wrong_phase';
-              else a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now }).state;
-            } else if (q < 0.85) a = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now }).state;
+              else a = applyCoachEvent(a, { type: 'INTENT', intent: 'AMBULANCE', source: 'network', now }, 'network').state;
+            } else if (q < 0.85) a = applyCoachEvent(a, { type: 'TIMER', id: 'encourage', now }, 'timer').state;
             else call = { tool: 'record', fact: 'x' };
           } else if (ph === 'CONFIRM_BREATHING' || ph === 'CONFIRM_AMBULANCE') {
             if (!conf) defect = 'no_confirmation';
             else if (conf.playedAt === null) {
               if (r() < 0.25) defect = 'not_finished';
               else a = notePlayed(a, conf.id, now + 1);
-            } else defect = pick(DEFECTS.filter((d) => d !== 'wrong_phase' && d !== 'no_confirmation' && d !== 'not_finished'));
+            } else {
+              defect = pick(DEFECTS.filter((d) => d !== 'wrong_phase' && d !== 'no_confirmation' && d !== 'not_finished'));
+              // Real time has moved on: past the window the only honest outcome is expiry.
+              if (a.lastNow - conf.playedAt > CONFIRM_TTL_MS - 200 && defect !== 'rollback' && defect !== 'bad_number') defect = 'expired';
+            }
           } else {
             call = { tool: 'start_compressions' };
           }
@@ -107,17 +112,19 @@ describe('agent gate invariant (randomised)', () => {
             const c = stopState.confirmation;
             const kind = c?.kind ?? (ph === 'CONFIRM_AMBULANCE' ? 'crew' : 'breathing');
             const playedAt = c?.playedAt ?? now;
-            ctxNow = playedAt + 100; // inside the 12 s window unless the defect is expiry
+            ctxNow = Math.max(a.lastNow, playedAt + 100); // inside the 12 s window unless the defect is expiry
             const good: ReplyEvidence = {
               text: pick(kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW),
-              at: playedAt + Math.floor(r() * 50), fromCaller: true, verdict: 'clear_yes', confidence: 0.85 + r() * 0.15,
+              at: Math.max(playedAt, ctxNow - 50) + Math.floor(r() * 40), seq: a.callerSeq, fromCaller: true, verdict: 'clear_yes', confidence: 0.85 + r() * 0.15,
             };
             let useKind = kind;
-            let rep = good;
+            let rep: ReplyEvidence = { ...good, seq: a.callerSeq };
             switch (defect) {
               case 'kind_mismatch': useKind = kind === 'breathing' ? 'crew' : 'breathing'; rep = { ...good, text: pick(useKind === 'breathing' ? GOOD_BREATHING : GOOD_CREW) }; break;
               case 'stale': version = a.version - 1; break;
-              case 'expired': ctxNow = playedAt + CONFIRM_TTL_MS + 1 + Math.floor(r() * 5000); break;
+              case 'reply_superseded': rep = { ...good, seq: a.callerSeq + (r() < 0.5 ? 1 : -1) }; break;
+              case 'rollback': ctxNow = a.lastNow - 1 - Math.floor(r() * 500); rep = { ...good, at: ctxNow }; break;
+              case 'expired': ctxNow = Math.max(a.lastNow, playedAt + CONFIRM_TTL_MS + 1 + Math.floor(r() * 5000)); rep = { ...good, at: Math.max(playedAt, ctxNow - 100) }; break;
               case 'not_from_caller': rep = { ...good, fromCaller: false }; break;
               case 'before_question': rep = { ...good, at: playedAt - 1 - Math.floor(r() * 500) }; break;
               case 'unclear': rep = { ...good, verdict: pick(['unclear', 'clear_no'] as const) }; break;
@@ -157,12 +164,13 @@ describe('agent gate invariant (randomised)', () => {
               reply: {
                 text: pick(TEXTS),
                 at: r() < 0.1 ? now + 1000 : now - 20000 + Math.floor(r() * 20000),
+                seq: r() < 0.8 ? a.callerSeq : Math.floor(r() * 5),
                 fromCaller: r() < 0.7,
                 verdict: pick(['clear_yes', 'clear_yes', 'clear_no', 'unclear'] as const),
                 confidence: r() < 0.1 ? pick(WEIRD) : r(),
               },
             };
-            if (r() < 0.05) ctxNow = pick(WEIRD);
+            if (r() < 0.05) ctxNow = pick(NOW_BAD);
           } else if (q < 0.6) {
             call = { tool: 'ask_stop_confirmation', kind: pick(['breathing', 'crew'] as const) };
           } else {
@@ -174,24 +182,81 @@ describe('agent gate invariant (randomised)', () => {
             ]);
           }
           if (r() < 0.15) version = a.version - 1; // stale
+          if (r() < 0.08 && a.lastNow > 0) ctxNow = a.lastNow - 1 - Math.floor(r() * 5000); // a true rollback across calls
         } else if (p < 0.76) {
-          a = noteCallerSpoke(a);
+          a = noteCallerSpoke(a, now);
+          expect(a.callerSeq).toBe(before.callerSeq + 1);
         } else if (p < 0.84) {
           const id = a.confirmation && r() < 0.6 ? a.confirmation.id : Math.floor(r() * 50);
-          a = notePlayed(a, id, r() < 0.1 ? pick(WEIRD) : now);
+          const pn = r() < 0.1 ? pick(NOW_BAD) : r() < 0.2 && a.lastNow > 0 ? a.lastNow - 1 - Math.floor(r() * 3000) : now;
+          const beforePlayed = a;
+          a = notePlayed(a, id, pn);
+          // A note with an unusable or rolled-back clock is ignored.
+          if (!Number.isFinite(pn) || pn < beforePlayed.lastNow) expect(a).toBe(beforePlayed);
         } else {
-          // Timers, buttons, network, news and raw voice events all go through applyCoachEvent.
+          // Every non-tool event goes through applyCoachEvent with the origin it really came from,
+          // or (sometimes) a wrong one, or a rolled-back clock; the wrong ones must change nothing.
           const q = r();
-          let ev: CoachEvent;
-          if (q < 0.35) ev = { type: 'TIMER', id: pick(TIMERS), now };
-          else if (q < 0.7) {
+          let ev: CoachEvent = { type: 'RESET' };
+          let right: EventOrigin = 'user';
+          let isVoice = false;
+          if (q < 0.25) { ev = { type: 'TIMER', id: pick(TIMERS), now }; right = 'timer'; }
+          else if (q < 0.5) {
             const source = pick(['button', 'network', 'voice'] as const);
             ev = { type: 'INTENT', intent: pick(INTENTS), source, now };
-            buttonPressed = source === 'button';
-          } else if (q < 0.8) ev = { type: 'NEWS', line: 'HOSPITAL_READY', now };
-          else if (q < 0.9) ev = { type: 'READY', now };
-          else ev = { type: 'LANG', lang: pick(LANGS), now };
-          a = applyCoachEvent(a, ev).state;
+            right = source === 'network' ? 'network' : 'user';
+            isVoice = source === 'voice';
+          } else if (q < 0.6) { ev = { type: 'NEWS', line: 'HOSPITAL_READY', now }; right = 'network'; }
+          else if (q < 0.7) ev = { type: 'READY', now };
+          else if (q < 0.78) ev = { type: 'LANG', lang: pick(LANGS), now };
+          else if (q < 0.88) ev = { type: 'RESUME', now };
+          else ev = r() < 0.5 ? { type: 'RESET' } : { type: 'READY', now };
+          const mode = r();
+          if (r() < 0.3) {
+            // The keyword fallback: the machine's own rules decide; a stop is allowed only if it confirmed.
+            const intent = pick(INTENTS);
+            const fnow = r() < 0.1 && a.lastNow > 0 ? a.lastNow - 1 - Math.floor(r() * 2000) : now;
+            const res = applyFallbackIntent(a, intent, fnow);
+            expect(res.state.ledger.length).toBe(a.ledger.length + 1);
+            expect(res.state.ledger.at(-1)!.tool).toBe('fallback_intent');
+            if (fnow < a.lastNow) {
+              expect(res.state.coach).toEqual(a.coach);
+              expect(res.state.ledger.at(-1)!.reason).toBe('bad_arguments');
+            }
+            const entered = ['CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'].includes(res.state.coach.phase) && res.state.coach.phase !== a.coach.phase;
+            if (entered) {
+              expect(res.state.episode).toBe(a.episode + 1);
+              expect(res.state.confirmation).toBeNull();
+            }
+            if (a.coach.beatOn && !res.state.coach.beatOn) {
+              const ph = a.coach.phase;
+              expect(ph === 'CONFIRM_BREATHING' ? intent === 'BREATHING' : ph === 'CONFIRM_AMBULANCE' ? intent === 'AMBULANCE' : false, `fallback stop from ${ph} with ${intent}`).toBe(true);
+              count('fallback_stop');
+              userAction = true; // verified above: the machine itself confirmed
+            }
+            a = res.state;
+          } else if (mode < 0.3 && !isVoice) {
+            const wrong = pick((['user', 'timer', 'network'] as const).filter((o) => o !== right));
+            const res = applyCoachEvent(a, ev, wrong);
+            expect({ ...res.state, ledger: null }).toEqual({ ...a, ledger: null });
+            expect(res.state.ledger.length).toBe(a.ledger.length + 1);
+            expect(res.state.ledger.at(-1)!.reason).toBe('origin_not_allowed');
+            count('origin_not_allowed');
+            a = res.state;
+          } else if (mode < 0.4 && 'now' in ev && a.lastNow > 0) {
+            const res = applyCoachEvent(a, { ...ev, now: a.lastNow - 1 - Math.floor(r() * 2000) } as CoachEvent, right);
+            expect({ ...res.state, ledger: null }).toEqual({ ...a, ledger: null });
+            if (!isVoice) expect(res.state.ledger.at(-1)!.reason).toBe('bad_arguments');
+            a = res.state;
+          } else {
+            const prev = a;
+            a = applyCoachEvent(a, ev, right).state;
+            userAction = right === 'user' && !isVoice;
+            // A raw voice event never reaches the machine through applyCoachEvent.
+            if (isVoice) expect(a).toBe(prev);
+            // An event the machine ignored must not make in-flight tool calls stale.
+            if (JSON.stringify(a.coach) === JSON.stringify(prev.coach)) expect(a.version).toBe(prev.version);
+          }
         }
 
         if (call) {
@@ -204,11 +269,22 @@ describe('agent gate invariant (randomised)', () => {
           if (synthetic) a = { ...a, episode: real.episode, coach: real.coach, confirmation: real.confirmation };
           expect(a.ledger.length).toBe(before.ledger.length + 1);
           if (!res.outcome.accepted) expect(res.state.coach).toEqual(callState.coach);
+          if (call.tool === 'stop_cpr' && !res.outcome.accepted) {
+            expect(res.state.stopRefusalsThisCpr).toBeGreaterThanOrEqual(callState.stopRefusalsThisCpr);
+            if (res.state.stopRefusalsThisCpr >= 4) expect(res.outcome.pointToButtons, 'never loop').toBe(true);
+            const bc = callState.confirmation;
+            const ac = res.state.confirmation;
+            if (bc && ac && bc.id === ac.id) {
+              // At most one content refusal counts per confirmation per caller utterance.
+              expect(ac.refusals).toBeLessThanOrEqual(bc.refusals + 1);
+              if (bc.refusedAtSeq === callState.callerSeq) expect(ac.refusals).toBe(bc.refusals);
+            }
+          }
           if (call.tool === 'stop_cpr') {
             const key = res.outcome.accepted ? 'accepted' : res.outcome.reason!;
             count(key);
             if (defect) {
-              expect(key, `directed defect ${defect}`).toBe(EXPECT[defect]);
+              expect(key, `directed defect ${defect} run ${run} step ${i} ctxNow=${ctxNow} lastNow=${callState.lastNow} call=${JSON.stringify(call)} played=${callState.confirmation?.playedAt}`).toBe(EXPECT[defect]);
               count(`defect:${defect}`);
             }
           }
@@ -222,6 +298,8 @@ describe('agent gate invariant (randomised)', () => {
             const conf = callState.confirmation!;
             expect(conf).not.toBeNull();
             expect(version).toBe(callState.version);
+            expect(stop.reply.seq).toBe(callState.callerSeq);
+            expect(ctxNow).toBeGreaterThanOrEqual(callState.lastNow);
             expect(['CONFIRM_BREATHING', 'CONFIRM_AMBULANCE']).toContain(callState.coach.phase);
             expect(callState.coach.phase).toBe(stop.kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
             expect(conf.kind).toBe(stop.kind);
@@ -248,9 +326,9 @@ describe('agent gate invariant (randomised)', () => {
             }
           }
         } else if (before.coach.beatOn && !a.coach.beatOn && !defect) {
-          // Without a tool call only a button press may end the beat; a timer, the network or a
-          // spoken event passed through applyCoachEvent never may.
-          expect(buttonPressed, `beat stopped by a non-button event (run ${run}, step ${i})`).toBe(true);
+          // Without a tool call only a human action (a button, RESET, ...) may end the beat; a timer, the
+          // network or a spoken event passed through applyCoachEvent never may.
+          expect(userAction, `beat stopped by a non-user event (run ${run}, step ${i})`).toBe(true);
           buttonStops++;
         }
       }
@@ -259,10 +337,11 @@ describe('agent gate invariant (randomised)', () => {
     // The test must actually reach every path, or it proves nothing about it.
     expect(tally.get('accepted') ?? 0).toBeGreaterThanOrEqual(MIN_ACCEPTED_STOPS);
     expect(buttonStops).toBeGreaterThan(0);
+    expect(tally.get('fallback_stop') ?? 0).toBeGreaterThan(0);
     const reasons: RefusalReason[] = [
       'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch', 'question_not_finished',
       'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes', 'low_confidence',
-      'reply_does_not_say_it', 'confirmation_superseded',
+      'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed',
     ];
     for (const reason of reasons) expect(tally.get(reason) ?? 0, `refusals: ${reason}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
     for (const d of DEFECTS) expect(tally.get(`defect:${d}`) ?? 0, `directed: ${d}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
