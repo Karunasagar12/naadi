@@ -138,13 +138,17 @@ const PHRASES: Record<Lang, Phrases> = {
       'एम्बुलेंस आ गई',
       'एम्बुलेंस आ गयी',
       'एम्बुलेंस आई',
-      'एम्बुलेंस पहुँच',
-      'एम्बुलेंस पहुंच',
+      'एम्बुलेंस पहुँच गई',
+      'एम्बुलेंस पहुँच गया',
+      'एम्बुलेंस पहुंच गई',
+      'एम्बुलेंस पहुंच गया',
       'एंबुलेंस आ गई',
       'एंबुलेंस आ गयी',
       'एंबुलेंस आई',
-      'एंबुलेंस पहुँच',
-      'एंबुलेंस पहुंच',
+      'एंबुलेंस पहुँच गई',
+      'एंबुलेंस पहुँच गया',
+      'एंबुलेंस पहुंच गई',
+      'एंबुलेंस पहुंच गया',
       'एम्बुलेंस वाले आ गए',
       'डॉक्टर आ गए',
       'ambulance aa gayi',
@@ -152,7 +156,9 @@ const PHRASES: Record<Lang, Phrases> = {
       'ambulance aagayi',
       'ambulance aayi',
       'ambulance aai',
-      'ambulance pahunch',
+      'ambulance pahunch gayi',
+      'ambulance pahunch gaya',
+      'ambulance pahunch gaye',
       'ambulance wale aa gaye',
       'doctor aa gaye',
       'doctor aagaye',
@@ -538,6 +544,185 @@ function cancelled(norm: string, intent: Intent, langs: Lang[]): boolean {
   return false;
 }
 
+/**
+ * English loanwords inside Hindi, Tamil and Telugu sentences ("Ambulance aa gayi hai",
+ * "ambulance வந்துடுச்சு", "ఆంబులెన్స్ వచ్చింది"). The listener writes them in Latin letters, in the
+ * native script, misspelt, or mixed with the other script, so the exact phrases above miss them.
+ * Instead of listing every combination, a loanword counts when the word itself (any spelling)
+ * is followed within a few words by that language's "has come" verb. The ordinary guards
+ * (negation, questions, "not yet") still apply, and the state machine still confirms
+ * before anything stops the beat.
+ */
+type LoanLang = 'hi' | 'ta' | 'te';
+const LOAN_LANGS: LoanLang[] = ['hi', 'ta', 'te'];
+
+/**
+ * No edit-distance matching here: "beating", "breaking" and "treating" are all one letter from
+ * "breathing", and a wrong guess on a beat-stopping word would stop the beat. Only these written
+ * spellings count, and only their native-script transliterations below.
+ */
+const AMBULANCE_LATIN = new Set([
+  'ambulance', 'ambulence', 'ambulanse', 'ambulans', 'ambulense', 'ambulaance', 'ambulanc', 'ambulancee',
+  'embulance', 'embulence', 'embulans', 'ambalance', 'ambilance',
+]);
+const BREATHING_LATIN = new Set(['breathing', 'breathe', 'breathin', 'brething', 'breething', 'brithing', 'breathng']);
+
+interface Loanwords {
+  /** Native-script stems for the word, matched inside a word so case suffixes still count. */
+  ambulance: string[];
+  breathing: string[];
+  /** Complete "has come" forms, matched as whole words (Latin spelling variants and native script). */
+  arrived: string[];
+  arrivedWord?: RegExp;
+  /** Complete "is on / is happening" forms. */
+  breathes: string[];
+  /** "not / no / stopped": anywhere in the sentence it turns breathing round. */
+  negation: string[];
+  /** Partial or weak breathing ("a little", "slowly", "less") is not normal breathing: NOT_BREATHING. */
+  weak: string[];
+  /** "I think / it seems": a guess, never a confirmation. */
+  doubt: string[];
+}
+
+const LOANWORDS: Record<LoanLang, Loanwords> = {
+  hi: {
+    ambulance: ['बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस'],
+    breathing: ['ब्रीदिंग', 'ब्रीथिंग', 'ब्रिदिंग', 'ब्रीदींग'],
+    arrived: [
+      'aa gayi', 'aa gai', 'aa gaya', 'aa gaye', 'aa gyi', 'aa gye', 'aagayi', 'aagai', 'aagaya', 'aagaye', 'a gayi', 'a gai', 'a gaya',
+      'aayi', 'aai', 'aaya', 'ayi', 'pahunch gayi', 'pahunch gai', 'pahunch gaya', 'pahunch gaye', 'pahunchi', 'pahunch chuki', 'pahunch chuka',
+      'pohonch gayi', 'pohonch gaya', 'aa chuki', 'aa chuka', 'pahunch chuke',
+      'आ गई', 'आ गयी', 'आ गया', 'आ गए', 'आ गये', 'आई', 'आयी', 'आया', 'पहुँच गई', 'पहुँच गयी', 'पहुँच गया', 'पहुँच गए', 'पहुंच गई',
+      'पहुंच गयी', 'पहुंच गया', 'पहुंच गए', 'पहुंच चुकी', 'पहुंच चुका', 'पहुंच चुके', 'पहुँच चुकी', 'पहुँच चुका', 'पहुँच चुके', 'पहुंची', 'पहुँची', 'आ चुकी', 'आ चुका',
+    ],
+    breathes: ['ho rahi', 'chal rahi', 'chal raha', 'aa gayi', 'aa gai', 'le rahe', 'le raha', 'le rahi', 'shuru ho gayi', 'हो रही', 'चल रही', 'चल रहा', 'आ गई', 'आ गयी', 'ले रहे', 'ले रहा', 'ले रही', 'शुरू हो गई'],
+    negation: ['nahi', 'nahin', 'band', 'ruk', 'नहीं', 'नही', 'बंद', 'रुक'],
+    weak: ['thoda', 'thodi', 'thodaa', 'halki', 'halka', 'dheere', 'dhire', 'kam', 'थोड़ा', 'थोड़ी', 'हल्की', 'हल्का', 'धीरे', 'कम'],
+    doubt: ['lagta', 'lag raha', 'lag rahi', 'jaise', 'लगता', 'लग रहा', 'लग रही', 'जैसे'],
+  },
+  ta: {
+    ambulance: ['ம்புலன்', 'ம்புலென்', 'ம்புலேன்'],
+    breathing: ['ரீத்திங்', 'ரீதிங்', 'ரீத்தின்'],
+    arrived: ['வந்துடுச்சு', 'வந்துருச்சு', 'வந்திருச்சு', 'வந்துடுச்சி', 'வந்துடிச்சு', 'வந்திடுச்சு', 'வந்துச்சு', 'வந்தாச்சு', 'வந்துவிட்டது', 'வந்தது', 'வந்துட்டாங்க'],
+    arrivedWord: /^van[dt]h?(uchu|uchi|uduchu|uduchi|uruchu|uruchi|aachu|aachi|achu|achi|utu|uttu|iruchu|irukku|iruku|utaanga|uttaanga|utanga|uttanga)$/,
+    breathes: ['irukku', 'iruku', 'varudhu', 'varuthu', 'vidraanga', 'vidurar', 'இருக்கு', 'வருது', 'விடுறாங்க', 'விடுது'],
+    negation: ['illa', 'illai', 'vidala', 'இல்ல', 'இல்லை', 'விடல', 'விடவில்லை'],
+    weak: ['konjam', 'kammi', 'kammiya', 'mella', 'meduvaa', 'கொஞ்சம்', 'குறைவா', 'குறைவாக', 'மெல்ல', 'கம்மி', 'கம்மியா'],
+    doubt: ['maadhiri', 'madhiri', 'maathiri', 'மாதிரி', 'தெரியுது'],
+  },
+  te: {
+    ambulance: ['బులెన్స', 'బులేన్స', 'బులన్స'],
+    breathing: ['బ్రీతింగ్', 'బ్రీథింగ్', 'బ్రీదింగ్'],
+    arrived: ['వచ్చింది', 'వచ్చేసింది', 'వచ్చిందండి'],
+    arrivedWord: /^vac{1,2}h{0,2}(es|esh|ey)?indh?i$/,
+    breathes: ['undi', 'vastondi', 'vastundi', 'vachindi', 'vachesindi', 'ఉంది', 'వస్తోంది', 'వచ్చింది', 'తీసుకుంటున్నారు'],
+    negation: ['ledu', 'ledhu', 'లేదు'],
+    weak: ['koncham', 'konchem', 'takkuva', 'nemmadi', 'nemmadiga', 'కొంచెం', 'తక్కువ', 'నెమ్మది', 'నెమ్మదిగా'],
+    doubt: ['anipistondi', 'anipistundi', 'అనిపిస్తోంది', 'అనిపిస్తుంది'],
+  },
+};
+
+/**
+ * Words that make "ambulance ... came" news, a call, a plan or the past, not the crew standing
+ * there: "ambulance ka phone aaya", "ambulance aa gayi to batana", "ambulance aayi thi kal".
+ * Any one of them anywhere in the sentence refuses the match.
+ */
+const NOT_AN_ARRIVAL = new Set([
+  'call', 'phone', 'fone', 'message', 'msg', 'sms', 'whatsapp', 'bulao', 'bulane', 'bulaane', 'bula', 'bulaya',
+  'to', 'toh', 'agar', 'jab', 'tab', 'batana', 'bataana', 'thi', 'tha', 'kal', 'yesterday', 'pehle', 'earlier', 'tomorrow', 'kaal',
+  'कॉल', 'फोन', 'मैसेज', 'बुलाओ', 'बुलाने', 'तो', 'अगर', 'जब', 'बताना', 'थी', 'था', 'थे', 'कल', 'पहले',
+  // presumptions: "must have come", "I think", "maybe"
+  'hogi', 'hoga', 'hoge', 'honge', 'lagta', 'shayad', 'maybe', 'probably', 'must', 'irukkum', 'untundi', 'untadi',
+  'ninaikiren', 'nenaikiren', 'emo', 'நினைக்கிறேன்', 'நெனைக்கிறேன்', 'ஏமோ', 'ఏమో',
+  'होगी', 'होगा', 'होगे', 'होंगे', 'लगता', 'शायद', 'இருக்கும்', 'ఉంటుంది',
+  'கால்', 'போன்', 'மெசேஜ்', 'కాల్', 'ఫోన్', 'మెసేజ్', 'నిన్న', 'నుంచి', 'nunchi', 'nundi',
+]);
+
+/** After a breathing verb: past or future ("thi", "jayegi", "irukkum"), so it is not breathing now. */
+const NOT_NOW = new Set([
+  'thi', 'tha', 'the', 'thy', 'jayegi', 'jayega', 'jayenge', 'jaayegi', 'jaye', 'jaaye', 'hogi', 'hoga', 'honge', 'gi', 'ga', 'irukkum', 'varum',
+  'था', 'थी', 'थे', 'जाएगी', 'जायेगी', 'जाएगा', 'जाये', 'जाए', 'होगी', 'होगा', 'होंगे',
+]);
+/** Tag questions that ask instead of tell: "breathing ho rahi hai na". */
+const TAG_QUESTION = new Set(['na', 'ना', 'kya', 'क्या', 'kyaa']);
+
+/** Conditionals and questions asked without a "?": "agar breathing ho rahi hai to", "breathing kaise ho rahi hai". */
+const COND_OR_QUESTION = new Set([
+  'agar', 'agr', 'अगर', 'jab', 'जब', 'if', 'when', 'whether', 'to', 'toh', 'तो',
+  'kaise', 'kya', 'kyaa', 'kyun', 'kyu', 'kab', 'kaun', 'kahan', 'kitna', 'कैसे', 'क्या', 'क्यों', 'कब', 'कौन', 'कहाँ',
+  'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
+  'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
+]);
+/** Tamil "-naa/-aal" and Telugu "-ithe/-te" conditional endings. Not for Hindi: "haal", "saal", "kamaal", "khayal", "sawaal" end the same way. */
+const TA_TE_CONDITIONAL = /(naa|ndhaal|aal|ithe)$|(ால்|ன்னா|தால்|ఇతే|ఐతే|టే)$/;
+function conditionalOrQuestion(words: string[], taTeEndings: boolean): boolean {
+  return words.some((w) => COND_OR_QUESTION.has(w) || (taTeEndings && TA_TE_CONDITIONAL.test(w)));
+}
+/** Time words that make breathing something other than now ("kal", "pehle"). */
+const NOT_TODAY = new Set(['kal', 'kaal', 'pehle', 'yesterday', 'earlier', 'tomorrow', 'कल', 'पहले', 'నిన్న']);
+/** Closed list for "ambulance ... has come": crew nouns, adverbs and emphasis only, never a possessive. */
+const ARRIVAL_GAP = new Set([
+  'ab', 'abhi', 'bhi', 'hi', 'aakhir', 'akhir', 'finally', 'wale', 'wali', 'waale', 'waali', 'vale', 'vali', 'ippo', 'ippodhu', 'vandhu', 'ippudu',
+  'अब', 'अभी', 'भी', 'ही', 'आखिर', 'वाले', 'वाली', 'இப்போ', 'ఇప్పుడు',
+]);
+/** Only particles may sit between "breathing" and its verb; any other word ("machine") breaks the link. */
+const GAP_PARTICLES = new Set(['ab', 'abhi', 'bhi', 'hi', 'ippo', 'ippodhu', 'ippudu', 'अब', 'अभी', 'भी', 'ही', 'இப்போ', 'ఇప్పుడు']);
+
+function loanwordAt(words: string[], native: string[], latin: Set<string>): number {
+  return words.findIndex((w) => latin.has(w) || native.some((n) => w.includes(n)));
+}
+
+/** End index (exclusive) of the phrase (as whole words) starting at or after `from`, within `limit` words; -1 if absent. */
+function phraseEnd(words: string[], phrase: string, from: number, limit: number): number {
+  const p = normalize(phrase).split(' ');
+  for (let i = from; i < Math.min(words.length, from + limit); i++) {
+    if (p.every((w, k) => words[i + k] === w)) return i + p.length;
+  }
+  return -1;
+}
+
+/** "ambulance + has come" in this language, however the pieces are spelt, or null. */
+function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
+  const words = norm.split(' ');
+  if (words.some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
+  const lw = LOANWORDS[lang];
+  const at = loanwordAt(words, lw.ambulance, AMBULANCE_LATIN);
+  if (at < 0) return null;
+  // Only a closed list of particles and adverbs may sit between the word and the verb. A possessive
+  // or any other content word ("ka bill aaya", "ka number aaya") means the verb belongs to something else.
+  let from = at + 1;
+  while (from < words.length && ARRIVAL_GAP.has(words[from]!)) from++;
+  for (const v of lw.arrived) if (phraseEnd(words, v, from, 1) >= 0) return `${words[at]} ${v}`;
+  const w = words[from];
+  return w && lw.arrivedWord?.test(w) ? `${words[at]} ${w}` : null;
+}
+
+/**
+ * Loanword breathing. NOT_BREATHING when anything negates, weakens or makes it abnormal (the
+ * English negation and abnormal-breathing checks run on the whole sentence, in any script);
+ * BREATHING only for a plain "is on" verb right after the word, in the present, not asked.
+ */
+function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' | 'BREATHING' | 'UNSURE'; phrase: string } | null {
+  const words = norm.split(' ');
+  const lw = LOANWORDS[lang];
+  const at = loanwordAt(words, lw.breathing, BREATHING_LATIN);
+  if (at < 0) return null;
+  const phrase = words[at]!;
+  const has = (list: string[]) => list.some((n) => containsPhrase(norm, n));
+  if (has(lw.negation) || has(lw.weak) || EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return { intent: 'NOT_BREATHING', phrase };
+  if (has(lw.doubt) || EN_DOUBT.test(norm)) return { intent: 'UNSURE', phrase };
+  if (words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
+  let from = at + 1;
+  while (from < words.length && GAP_PARTICLES.has(words[from]!)) from++;
+  for (const v of lw.breathes) {
+    const end = phraseEnd(words, v, from, 1);
+    if (end < 0) continue;
+    if (words.slice(end, end + 3).some((w) => NOT_NOW.has(w))) return null;
+    return { intent: 'BREATHING', phrase };
+  }
+  return null;
+}
+
 /** Intents that can stop the beat or would be wrong to act on when negated or asked about. */
 const GUARDED: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED', 'TIRED', 'SCARED', 'YES'];
 /** Intents that a question can never be: "is the ambulance here yet?", "saans le rahe hai kya?". */
@@ -561,10 +746,18 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
   const asked = /[?？]/.test(text);
   const enQuestion = EN_QUESTION.test(norm);
 
+  // Loanwords only for the languages that borrow them; with no language known, try all three.
+  const loanLangs: LoanLang[] = lang === null ? LOAN_LANGS : LOAN_LANGS.filter((l) => l === lang);
+  const loanBreath = loanLangs.map((l) => ({ l, r: loanBreathing(norm, l) })).find((x) => x.r);
+  // "breathing ho rahi hai, ambulance aa gayi" has always been AMBULANCE; a loanword breathing report does not outrank it.
+  const loanArrival = loanLangs.some((l) => loanAmbulanceArrival(norm, l) !== null);
+
   const allowed = (intent: Intent, phrase: string, set: Phrases): boolean => {
     if (!GUARDED.includes(intent)) return true;
     if (asked && NOT_A_QUESTION.includes(intent)) return false;
     if (cancelled(norm, intent, cancelLangs)) return false;
+    // News, calls, plans and the past are not the crew standing there ("ambulance ka phone aaya", "... aayi thi kal").
+    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' '), set !== PHRASES.hi))) return false;
     if (set === EN || LATIN.test(phrase)) {
       if (intent === 'YES') return !EN_NEGATION.test(norm);
       if (negatedBefore(norm, normalize(phrase))) return false;
@@ -585,6 +778,15 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
           return { intent, phrase };
         }
       }
+    }
+    if (intent === 'AMBULANCE') {
+      for (const l of loanLangs) {
+        const phrase = loanAmbulanceArrival(norm, l);
+        if (phrase && allowed(intent, phrase, PHRASES[l])) return { intent, phrase };
+      }
+    }
+    if (loanBreath && loanBreath.r!.intent === intent && (intent !== 'BREATHING' || (!loanArrival && allowed(intent, loanBreath.r!.phrase, PHRASES[loanBreath.l])))) {
+      return { intent, phrase: `${loanBreath.r!.phrase} (loanword)` };
     }
     if (intent === 'UNSURE' && enBreath === 'UNSURE') return { intent, phrase: 'breathing (a guess)' };
     if (intent === 'BREATHING' && enBreath === 'BREATHING' && !asked && !cancelled(norm, 'BREATHING', cancelLangs)) return { intent, phrase: 'breathing' };
