@@ -9,6 +9,7 @@ import { PulseLine } from '../components/PulseLine';
 import { Caption } from '../components/Caption';
 import { QrCode } from '../components/QrCode';
 import { useNetMinuteMs } from '../lib/useNetMinute';
+import { AudioResume } from '../lib/audio-resume';
 
 // The call-108 alert is said on the way to the hands step, with its own button above, so it is not a dot.
 const STEPS: StepName[] = ['check', 'hands', 'push', 'handover'];
@@ -58,7 +59,31 @@ export function Coach({ params }: { params: URLSearchParams }) {
     );
   }
 
-  return <CoachView view={view} runtime={runtime} beatPhase={phase} />;
+  return (
+    <>
+      <CoachView view={view} runtime={runtime} beatPhase={phase} />
+      <ResumeSound audio={audio} lang={view.state.lang} />
+    </>
+  );
+}
+
+/** Full-screen "tap to resume sound" after a screen lock left the audio suspended. A label, not a spoken line. */
+function ResumeSound({ audio, lang }: { audio: ReturnType<typeof audioEngine>; lang: Lang }) {
+  const resume = useMemo(() => new AudioResume(audio), [audio]);
+  useEffect(() => {
+    resume.start();
+    return () => resume.stop();
+  }, [resume]);
+  const needsTap = useSyncExternalStore(resume.subscribe, () => resume.needsTap);
+  if (!needsTap) return null;
+  return (
+    <div className="overlay resume-sound" role="alertdialog" aria-label={ui(lang, 'tapToResumeSound')} onClick={() => void resume.tap()}>
+      <button className="sound-btn" aria-label={ui(lang, 'tapToResumeSound')}>
+        <SpeakerIcon />
+      </button>
+      <p lang={lang}>{ui(lang, 'tapToResumeSound')}</p>
+    </div>
+  );
 }
 
 const SHIFT_MS = 120_000;

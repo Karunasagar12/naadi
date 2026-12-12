@@ -201,7 +201,14 @@ export class FakeAudio {
   private speakers = new Set<(s: boolean) => void>();
   private pending: (() => void)[] = [];
   worklet = { addModule: vi.fn(() => Promise.resolve()) };
+  /** Set true to simulate iOS refusing to resume without a tap. */
+  resumeBlocked = false;
   ctx = {
+    state: 'running' as 'running' | 'suspended' | 'interrupted' | 'closed',
+    resume: vi.fn((): Promise<void> => {
+      if (!this.resumeBlocked) this.ctx.state = 'running';
+      return Promise.resolve();
+    }),
     audioWorklet: this.worklet,
     destination: {},
     createMediaStreamSource: () => ({ connect: (n: unknown) => n, disconnect: () => undefined }),
@@ -214,6 +221,11 @@ export class FakeAudio {
   cancelSpeech = vi.fn();
   sayText = vi.fn(() => Promise.resolve());
   beatPhase = () => 0;
+  get running() {
+    return this.ctx.state === 'running';
+  }
+  /** A tap: resumes (unless blocked). */
+  unlock = vi.fn(() => (this.running ? Promise.resolve() : this.ctx.resume()));
 
   say = vi.fn((lang: string, line: string, onStart?: (ms: number) => void) => {
     this.said.push({ lang, line });

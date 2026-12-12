@@ -281,6 +281,7 @@ export type UiKey =
   | 'offline'
   | 'voiceOff'
   | 'tapForSound'
+  | 'tapToResumeSound'
   | 'chooseLanguage'
   | 'call108'
   | 'call108Practice'
@@ -321,6 +322,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'Offline. Coaching continues.',
     voiceOff: 'Voice off. Use the buttons.',
     tapForSound: 'Tap to turn on sound',
+    tapToResumeSound: 'Sound stopped. Tap to resume sound',
     chooseLanguage: 'Choose your language',
     call108: "Call 108",
     call108Practice: "Call 108 is off in practice",
@@ -360,6 +362,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'ऑफ़लाइन। कोचिंग जारी है।',
     voiceOff: 'आवाज़ बंद। बटन दबाइए।',
     tapForSound: 'आवाज़ चालू करने के लिए टैप करें',
+    tapToResumeSound: 'आवाज़ रुक गई। आवाज़ फिर चालू करने के लिए टैप करें',
     chooseLanguage: 'अपनी भाषा चुनें',
     call108: "108 पर कॉल करें",
     call108Practice: "अभ्यास में 108 कॉल बंद है",
@@ -399,6 +402,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'இணையம் இல்லை. வழிகாட்டல் தொடர்கிறது.',
     voiceOff: 'குரல் இல்லை. பட்டன்களை அழுத்துங்கள்.',
     tapForSound: 'ஒலியை இயக்க தட்டுங்கள்',
+    tapToResumeSound: 'ஒலி நின்றுவிட்டது. மீண்டும் இயக்க தட்டுங்கள்',
     chooseLanguage: 'உங்கள் மொழியைத் தேர்ந்தெடுங்கள்',
     call108: "108-ஐ அழைக்கவும்",
     call108Practice: "பயிற்சியில் 108 அழைப்பு இல்லை",
@@ -438,6 +442,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'ఆఫ్‌లైన్. గైడెన్స్ కొనసాగుతోంది.',
     voiceOff: 'వాయిస్ లేదు. బటన్లు నొక్కండి.',
     tapForSound: 'సౌండ్ ఆన్ చేయడానికి తట్టండి',
+    tapToResumeSound: 'సౌండ్ ఆగిపోయింది. మళ్లీ ఆన్ చేయడానికి తట్టండి',
     chooseLanguage: 'మీ భాషను ఎంచుకోండి',
     call108: "108కి కాల్ చేయండి",
     call108Practice: "ప్రాక్టీస్‌లో 108 కాల్ లేదు",
@@ -477,6 +482,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'ಆಫ್‌ಲೈನ್. ಮಾರ್ಗದರ್ಶನ ಮುಂದುವರಿದಿದೆ.',
     voiceOff: 'ಧ್ವನಿ ಇಲ್ಲ. ಬಟನ್ ಒತ್ತಿ.',
     tapForSound: 'ಧ್ವನಿ ಆನ್ ಮಾಡಲು ತಟ್ಟಿ',
+    tapToResumeSound: 'ಧ್ವನಿ ನಿಂತಿದೆ. ಮತ್ತೆ ಆನ್ ಮಾಡಲು ತಟ್ಟಿ',
     chooseLanguage: 'ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ',
     call108: "108ಕ್ಕೆ ಕರೆ ಮಾಡಿ",
     call108Practice: "ಅಭ್ಯಾಸದಲ್ಲಿ 108 ಕರೆ ಇಲ್ಲ",
@@ -516,6 +522,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'ഓഫ്‌ലൈൻ. നിർദ്ദേശങ്ങൾ തുടരുന്നു.',
     voiceOff: 'ശബ്ദം ഇല്ല. ബട്ടണുകൾ അമർത്തൂ.',
     tapForSound: 'ശബ്ദം ഓണാക്കാൻ തൊടൂ',
+    tapToResumeSound: 'ശബ്ദം നിലച്ചു. വീണ്ടും ഓണാക്കാൻ തൊടൂ',
     chooseLanguage: 'നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കൂ',
     call108: "108-ൽ വിളിക്കൂ",
     call108Practice: "പരിശീലനത്തിൽ 108 കോൾ ഇല്ല",
@@ -555,6 +562,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'অফলাইন। নির্দেশনা চলছে।',
     voiceOff: 'ভয়েস বন্ধ। বোতাম টিপুন।',
     tapForSound: 'শব্দ চালু করতে ট্যাপ করুন',
+    tapToResumeSound: 'শব্দ বন্ধ হয়ে গেছে। আবার চালু করতে ট্যাপ করুন',
     chooseLanguage: 'আপনার ভাষা বেছে নিন',
     call108: "108-এ ফোন করুন",
     call108Practice: "অনুশীলনে 108 ফোন বন্ধ",
@@ -594,6 +602,7 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
     offline: 'ऑफलाइन. मार्गदर्शन सुरू आहे.',
     voiceOff: 'आवाज बंद. बटणं दाबा.',
     tapForSound: 'आवाज सुरू करण्यासाठी टॅप करा',
+    tapToResumeSound: 'आवाज थांबला आहे. पुन्हा सुरू करण्यासाठी टॅप करा',
     chooseLanguage: 'तुमची भाषा निवडा',
     call108: "108 वर कॉल करा",
     call108Practice: "सरावात 108 कॉल बंद आहे",
