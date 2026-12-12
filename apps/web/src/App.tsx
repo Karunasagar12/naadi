@@ -8,6 +8,7 @@ const Report = lazy(() => import('./screens/Report'));
 const SelfTest = lazy(() => import('./screens/SelfTest'));
 const Demo = lazy(() => import('./screens/Demo'));
 const Leash = lazy(() => import('./screens/Leash'));
+const Scoreboard = lazy(() => import('./screens/Scoreboard'));
 const Coach2 = lazy(() => import('./screens/coach2/Coach2'));
 
 export function App() {
@@ -18,6 +19,12 @@ export function App() {
     return (
       <Suspense fallback={null}>
         <Coach2 />
+      </Suspense>
+    );
+  if (path === '/scoreboard')
+    return (
+      <Suspense fallback={null}>
+        <Scoreboard />
       </Suspense>
     );
   if (path === '/console')
