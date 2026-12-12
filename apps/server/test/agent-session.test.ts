@@ -1462,6 +1462,40 @@ describe('stop version when the delegation predates the reply', () => {
     });
   });
 
+  describe('the confirm window does not close on a reply in progress (rehearsal 2)', () => {
+    it('a long reply that ends after the 7 s window would have closed is still evaluated and accepted', async () => {
+      await toCpr();
+      await tool('ask_stop_confirmation', { kind: 'breathing' });
+      const id = of('play').find((e) => e.data.confirmationId !== undefined)!.data.confirmationId!;
+      s.onClipEnded('CONFIRM_BREATHING');
+      s.onPlayed(id);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.9 });
+      clock.advance(5000);
+      // the caller starts late and talks long: the reply closes about 7.5 s after the question ended
+      for (const w of ['yes', 'he', 'is', 'breathing', 'normally']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `r${++dn}` });
+        clock.advance(500);
+      }
+      clock.advance(800);
+      await flush();
+      expect(lastState().phase).toBe('RECOVERY');
+    });
+
+    it('a confirming clip goes ahead of the clips still waiting in the queue', async () => {
+      await begin();
+      await say('he collapsed and he is not breathing');
+      await tool('start_compressions'); // ALERT_PRACTICE, POSITION, START are now queued behind the first clip
+      await tool('ask_stop_confirmation', { kind: 'breathing' });
+      const order: string[] = [];
+      for (let i = 0; i < 8 && s.playingClip; i++) {
+        order.push(s.playingClip);
+        s.onClipEnded(s.playingClip);
+      }
+      expect(order.indexOf('CONFIRM_BREATHING')).toBeLessThanOrEqual(1);
+    });
+  });
+
   describe('timers and the fallback (rehearsal 2)', () => {
     it('a timer tick does not make an in-flight tool call stale', async () => {
       await toCpr();

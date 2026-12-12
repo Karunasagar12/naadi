@@ -1,0 +1,50 @@
+   0.00 session.started 
+   2.61 CALL  Hello? My
+   2.90 CALL  father
+   3.29 VOICE I'm Naadi.
+   3.47 CALL  collapsed.
+   4.28 CALL  He has
+   4.47 CALL  not
+   5.07 CALL  responding, and
+   5.30 CALL  he is
+   5.55 CALL  not
+   5.55 VOICE Tap
+   5.91 VOICE his shoulders
+   6.12 CALL  breathing.
+   6.27 DECIDE clear_no 0.51
+   7.13 VOICE and shout his name.
+   8.31 VOICE Are they responding?
+  13.91 VOICE Put both hands on the center of the chest and push hard and fast with the count.
+  18.00 CALL  He is
+  18.62 CALL  breathing
+  19.05 CALL  now
+  19.92 VOICE Okay
+  19.96 session.delegation.created 
+  20.11 VOICE .
+  20.76 VOICE Tell me
+  20.94 VOICE what you
+  20.97 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  21.94 VOICE see right now
+  22.11 VOICE .
+  22.16 TOOL  record {"fact":"Caller reports his father is breathing now; normal breathing has not yet been confirmed."}
+  23.05 BRAIN Keep pushing and get someone to call 108 now.
+  27.30 VOICE Keep pushing and get someone to call one-zero-eight now.
+  41.05 CALL  Yes, he
+  41.19 CALL  is
+  41.62 CALL  breathing
+  41.85 DECIDE clear_yes 0.64
+  42.22 CALL  normally.
+  42.40 DECIDE clear_yes 0.99
+  42.92 VOICE Okay
+  42.98 session.delegation.created 
+  43.52 VOICE , stay
+  43.94 VOICE with
+  43.97 TOOL  stop_cpr {"kind":"breathing"}
+  44.77 VOICE him and tell me
+  45.37 VOICE what you see
+  45.57 VOICE right
+  45.59 TOOL  record {"fact":"Caller confirmed that his father is breathing normally."}
+  45.92 VOICE now.
+  46.60 BRAIN Watch his breathing closely and tell me immediately if it changes.
+  49.91 VOICE Watch his breathing closely and tell me immediately if it changes.
+  59.87 session.closed {"t":1797099781462,"event_id":"event_EuM2H3BWEcImJ9xjNnnBT","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuM1Jp3oMTRhTmntWnqVrN5O

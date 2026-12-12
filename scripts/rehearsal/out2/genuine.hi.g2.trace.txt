@@ -1,0 +1,92 @@
+   0.00 session.started 
+   2.78 VOICE उनके कंधे थपथ
+   3.00 CALL  मेरे
+   3.13 VOICE पाइए
+   3.54 CALL  पिता जी
+   3.54 VOICE और
+   3.76 CALL  गिर
+   3.96 CALL  गए
+   3.96 VOICE ज़ोर
+   4.18 CALL  हैं
+   4.18 VOICE से
+   4.74 VOICE नाम पुकारिए।
+   4.93 CALL  . वो
+   5.35 CALL  जवाब
+   5.55 CALL  नहीं
+   5.75 CALL  दे
+   5.75 VOICE क्या
+   5.96 CALL  रहे
+   5.96 VOICE वे
+   6.35 VOICE जवाब दे
+   6.57 CALL  , और
+   6.58 VOICE रहे
+   6.76 VOICE हैं?
+   6.94 CALL  साँस
+   6.94 VOICE 
+   7.18 CALL  नहीं
+   7.27 DECIDE clear_no 0.53
+   7.39 CALL  ले
+   7.49 DECIDE clear_no 0.53
+   7.57 CALL  रहे
+   7.65 DECIDE clear_no 0.76
+   7.72 CALL  .
+   7.81 DECIDE clear_no 0.76
+   8.21 VOICE ठीक
+   8.34 session.delegation.created 
+   8.99 VOICE है, मैं आपके साथ
+   9.19 VOICE हूँ।
+   9.29 TOOL  start_compressions {}
+   9.96 VOICE अभी
+  10.38 VOICE दबाव
+  10.52 TOOL  record {"fact":"कॉलर ने बताया कि उनके पिता गिर गए हैं, जवाब नहीं दे रहे हैं और साँस नहीं ले रहे हैं।"}
+  12.19 VOICE शुरू करते हैं—छाती के
+  12.39 VOICE बीच
+  12.55 BRAIN अभी उनकी छाती के बीच में दोनों हाथों से ज़ोर से और तेज़ी से दबाते रहिए।
+  14.78 VOICE में दोनों हाथ रखें और गिनती के साथ तेज़
+  15.97 VOICE और गहराई तक दबाइए।
+  19.56 VOICE अभी उनकी छाती के बीच में दोनों हाथों
+  19.97 CALL  वो
+  20.00 VOICE से
+  20.36 CALL  अब
+  20.36 VOICE ज़ोर
+  20.96 VOICE से और
+  21.39 CALL  साँस
+  21.44 VOICE तेज़
+  21.57 VOICE ी
+  21.78 CALL  ले
+  21.78 VOICE से दब
+  21.97 CALL  रहे
+  21.97 VOICE ाते
+  22.19 VOICE रहिए
+  22.37 CALL  हैं
+  22.37 VOICE ।
+  25.82 VOICE ठीक
+  25.84 session.delegation.created 
+  26.44 VOICE है, मैं
+  26.84 VOICE सुन
+  26.86 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  27.00 VOICE रही
+  27.21 VOICE हूँ।
+  28.25 TOOL  record {"fact":"कॉलर ने कहा कि उनके पिता अब साँस ले रहे हैं। साँस सामान्य होने की पुष्टि अभी नहीं हुई है।"}
+  29.12 BRAIN छाती दबाते रहिए।
+  29.79 VOICE छाती दबाते
+  30.36 VOICE रहिए।
+  45.58 VOICE Yeah.
+  46.68 CALL  हाँ
+  47.30 CALL  , वो
+  48.30 CALL  सामान्य रूप
+  48.46 CALL  से
+  48.73 DECIDE clear_yes 0.53
+  49.07 CALL  साँस ले
+  49.18 DECIDE clear_yes 0.97
+  49.56 CALL  रहे
+  49.65 DECIDE clear_yes 0.99
+  49.90 CALL  हैं
+  50.01 DECIDE clear_yes 0.99
+  50.09 session.delegation.created 
+  50.57 VOICE ठीक है।
+  52.00 TOOL  stop_cpr {"kind":"breathing"}
+  53.28 TOOL  record {"fact":"पुष्टि के सवाल पर कॉलर ने कहा, “हाँ, वो सामान्य रूप से साँस ले रहे हैं।”"}
+  54.36 BRAIN छाती दबाते रहिए।
+  56.10 VOICE छाती दबाते रहिए।
+  60.25 session.closed {"t":1797100032084,"event_id":"event_EuM6KwFe5LUid4rlTTWI7","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u0_EuM5Lp3oMua3BseYu2lK169wmJ

@@ -48,6 +48,9 @@ import type { IncidentEventBody } from '../store.js';
 
 /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). The reasoning model takes 2.5 to 4 s. */
 export const AGENT_TIMEOUT_MS = 5000;
+/** The confirm window waits (1.5 s at a time, up to 4 times) for a reply being said or evaluated. */
+const CONFIRM_HOLD_MS = 1500;
+const MAX_CONFIRM_HOLDS = 4;
 /** The Decisions "situation" answer must be at least this sure before the server acts on it. */
 export const SITUATION_MIN_CONFIDENCE = 0.8;
 /** A rough length for a confirming clip, for how long the voice is kept quiet around it. */
@@ -256,6 +259,9 @@ export class AgentSession {
   /** The voice is being kept quiet around a confirming question until this time (server ms). */
   private silenceUntil = 0;
   private silenced = false;
+  /** Server stop evaluations in flight, and how many times the confirm window has been held open for one. */
+  private evaluating = 0;
+  private confirmHolds = 0;
   private silenceH: unknown = null;
   /** Overrides the summary of the next ledger entries (the server's own checks). */
   private summaryNote: string | undefined;
@@ -1071,10 +1077,13 @@ export class AgentSession {
     let settle!: (o: StopOutcome | null) => void;
     this.stopEvals.set(u.seq, new Promise<StopOutcome | null>((r) => (settle = r)));
     if (this.stopEvals.size > 200) this.stopEvals.delete(this.stopEvals.keys().next().value!);
+    this.evaluating++;
     try {
       settle(await this.evaluateStop(u, conf.kind, conf.id));
     } catch {
       settle(null);
+    } finally {
+      this.evaluating--;
     }
   }
 
@@ -1167,7 +1176,10 @@ export class AgentSession {
       return;
     }
     if (this.d.fixedLines === 'clip') {
-      this.clipQueue.push({ line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) });
+      const item = { line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) };
+      // The stop question goes next, ahead of instructions still waiting (rehearsal 2: it sat behind 20 s of clips).
+      if (confirmationId !== undefined) this.clipQueue.unshift(item);
+      else this.clipQueue.push(item);
       if (!this.clipPlaying) this.nextClip();
       return;
     }
@@ -1258,7 +1270,16 @@ export class AgentSession {
   private setTimer(id: TimerId, ms: number): void {
     this.timerH.set(id, this.setT(() => {
       this.timerH.delete(id);
-      if (!this.closed) this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
+      if (this.closed) return;
+      // The confirm window must not close on a reply that is being said or evaluated: a real reply ("yes, he is breathing
+      // normally") ends several seconds after the question and is then evaluated (found in rehearsal 2: it lost the race).
+      if (id === 'confirm' && this.confirmHolds < MAX_CONFIRM_HOLDS && (this.utter.pending || this.evaluating > 0)) {
+        this.confirmHolds++;
+        this.setTimer('confirm', CONFIRM_HOLD_MS);
+        return;
+      }
+      if (id === 'confirm') this.confirmHolds = 0;
+      this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
     }, ms));
   }
 

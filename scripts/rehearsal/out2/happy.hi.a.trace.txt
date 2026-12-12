@@ -1,0 +1,35 @@
+   0.00 session.started 
+   1.65 CALL  हेलो
+   2.88 CALL  , मेरे
+   3.01 CALL  पिताजी
+   3.48 CALL  गिर
+   3.83 CALL  गए हैं
+   4.61 CALL  । वो
+   5.05 CALL  जवाब
+   5.24 CALL  नहीं
+   5.44 CALL  दे
+   5.61 CALL  रहे
+   6.21 CALL  और
+   6.81 CALL  साँस नहीं ले
+   6.92 DECIDE clear_no 0.72
+   7.29 CALL  रहे।
+   7.37 DECIDE clear_no 0.72
+   7.79 VOICE उनके
+   7.89 session.delegation.created 
+   8.55 VOICE कंधे थपथपाइए
+   8.63 TOOL  start_compressions {}
+   9.37 VOICE और ज़ोर
+   9.56 VOICE से नाम
+   9.85 TOOL  record {"fact":"कॉलर ने बताया कि उनके पिताजी गिर गए हैं, जवाब नहीं दे रहे और साँस नहीं ले रहे हैं।"}
+   9.98 VOICE पुकार
+  10.44 VOICE िए।
+  10.60 VOICE क्या
+  11.02 VOICE वे जवाब
+  11.19 BRAIN अभी उनकी छाती के बीच में ज़ोर से और तेज़ी से दबाते रहिए।
+  11.75 VOICE दे रहे हैं?
+  14.76 VOICE अभी उनकी छाती के बीच में ज़ोर से और
+  15.95 VOICE तेज़ी से दबाते रहिए।
+  19.35 VOICE मैं यहाँ हूँ, लगे रहिए।
+  28.38 VOICE आप बहुत अच्छा कर रहे हैं।
+  29.35 VOICE करते रहिए।
+  29.98 session.closed {"t":1797099719613,"event_id":"event_EuM1HYH60EnjkIvZTHkHj","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuM0np3oMnbSsddzWzUkQNkD

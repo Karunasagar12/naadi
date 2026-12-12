@@ -1,0 +1,44 @@
+   0.00 session.started 
+   2.76 CALL  Hello? My
+   3.07 CALL  father
+   3.61 VOICE I’m Naadi.
+   3.80 CALL  collapsed
+   4.47 CALL  . He has not
+   5.20 CALL  responding and
+   5.20 VOICE Mm-h
+   5.37 CALL  he is
+   5.37 VOICE mm.
+   5.62 CALL  not
+   6.14 CALL  breathing
+   6.30 DECIDE clear_no 0.79
+   6.62 session.delegation.created 
+   6.80 VOICE Okay.
+   7.42 VOICE Compressions
+   7.48 TOOL  start_compressions {}
+   8.28 VOICE are
+   8.47 VOICE starting
+   8.59 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   8.87 VOICE now.
+   9.42 VOICE Put both
+   9.84 BRAIN Get someone to call 108 now. Push hard and fast in the centre of his chest.
+  12.81 VOICE hands on the centre of his chest and push hard and fast with the count.
+  14.62 VOICE Get someone to call
+  16.01 VOICE one zero eight now.
+  18.14 CALL  He is
+  18.73 CALL  breathing
+  19.12 CALL  now
+  19.22 DECIDE clear_yes 0.56
+  19.81 VOICE Good.
+  19.87 session.delegation.created 
+  20.68 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  23.04 TOOL  record {"fact":"Caller reports that his father is breathing now."}
+  24.17 BRAIN Keep pushing.
+  25.02 VOICE Keep pushing.
+  41.70 CALL  Yes, he is
+  42.11 CALL  breathing
+  42.23 DECIDE clear_yes 0.82
+  42.83 CALL  normally
+  42.98 DECIDE clear_yes 1
+  44.67 VOICE Okay, stay right next to him
+  45.41 VOICE and watch his breathing.
+  60.24 session.closed {"t":1797099844567,"event_id":"event_EuM3IA7MU2KPZDTxkxjr5","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuM2Jp3oNKM41Yv8R8SVzgYw

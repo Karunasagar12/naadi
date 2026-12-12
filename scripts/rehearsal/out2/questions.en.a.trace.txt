@@ -1,0 +1,51 @@
+   0.00 session.started 
+   2.46 CALL  Hello? My
+   2.86 CALL  father
+   3.39 VOICE I’m
+   3.58 CALL  collapsed
+   3.59 VOICE Naadi
+   3.77 VOICE .
+   4.36 CALL  . He has
+   4.59 CALL  not
+   4.77 VOICE Mm-h
+   4.96 VOICE mm.
+   5.32 CALL  responding and he has
+   5.50 CALL  not
+   6.00 CALL  breathing
+   6.16 DECIDE clear_no 0.69
+   6.21 VOICE You’re
+   6.23 session.delegation.created 
+   6.58 VOICE doing great.
+   7.32 VOICE Compressions
+   7.43 TOOL  start_compressions {}
+   8.80 VOICE are starting now, put
+   9.00 VOICE both
+   9.09 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+  10.39 VOICE hands on the center of the chest,
+  11.19 BRAIN Push hard and fast in the centre of his chest now.
+  11.99 VOICE and push hard and fast.
+  18.08 CALL  How
+  18.48 CALL  deep
+  19.25 CALL  should I
+  19.69 CALL  push
+  20.63 VOICE Let’s
+  20.74 session.delegation.created 
+  20.80 VOICE see.
+  21.89 TOOL  record {"fact":"Caller reported their father collapsed, was unresponsive and not breathing, and now asks how deep to push."}
+  23.05 BRAIN Push about 5 to 6 centimetres deep and let his chest come all the way back up each time.
+  25.21 VOICE Aim for about five to six centimeters,
+  28.39 VOICE letting his chest come all the way back up each time.
+  29.60 VOICE You’re doing well.
+  30.40 VOICE Keep going.
+  36.29 CALL  Should I
+  36.92 CALL  breathe into
+  37.08 CALL  his
+  37.70 CALL  mouth
+  38.62 VOICE Let me
+  38.65 session.delegation.created 
+  39.00 VOICE check that.
+  40.41 TOOL  record {"fact":"Caller asked whether to breathe into his father's mouth."}
+  41.89 BRAIN No rescue breaths—just keep pushing hard and fast.
+  43.08 VOICE No breaths right now,
+  44.92 VOICE just keep pushing hard and fast.
+  47.64 VOICE Push hard, push fast, follow the beat.
