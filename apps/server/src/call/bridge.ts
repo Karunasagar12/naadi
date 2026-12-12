@@ -4,6 +4,7 @@ import { readExactly } from '../agent/prompts.js';
 import type { AgentSession, AgentTimers } from '../agent/session.js';
 import type { AgentTransport, OperatorHooks } from '../agent/transport.js';
 import { bufferToPcm, downsample24to8, pcmToBuffer, peak, ulawDecode, ulawEncode, upsample8to24 } from './g711.js';
+import { operatorLines } from './operator-lines.js';
 import type { VobizClient } from './vobiz.js';
 
 /**
@@ -44,6 +45,8 @@ export interface CallBridgeDeps {
   maxMs: number;
   /** How long a dropped Live session may take to come back. */
   reconnectMs?: number;
+  /** The call is ended if no voice is heard this long after the stream starts, or after a reconnect (default 6 s). */
+  noVoiceMs?: number;
   onEnded?: (reason: string) => void;
 }
 
@@ -90,7 +93,12 @@ export class CallBridge implements AgentTransport {
   private reconnecting = false;
   private startedAt: number;
   private mutedUntil = 0;
-  private lastLoudAt: number | null = null;
+  /** When the last loud audio sent to the caller will have finished playing (the playout clock). */
+  private lastLoudEnd: number | null = null;
+  /** When everything sent to the caller will have played: Live streams faster than real time and Vobiz plays from a buffer. */
+  private playEnd = 0;
+  private voiceH: unknown = null;
+  private capH: unknown = null;
   private quietH: unknown = null;
   private readonly says: Say[] = [];
   /** Everything the Live voice has said, word by word (its own transcript). */
@@ -126,7 +134,16 @@ export class CallBridge implements AgentTransport {
       return false;
     }
     this.greet();
+    const cap = Math.max(0, this.d.maxMs - 8000);
+    this.capH = this.d.timers.set(() => this.capLine(), cap);
     return true;
+  }
+
+  /** A moment before the call cap, with compressions running: one closing line, then the hangup. */
+  private capLine(): void {
+    this.capH = null;
+    if (this.finished || !this.sock || !this.d.agent.agentState.coach.beatOn) return;
+    void this.closeWithLine(operatorLines(this.d.agent.language).timeLimit, 7000, 'time_limit');
   }
 
   private async open(format: LiveFormat, readyMs = LIVE_READY_MS): Promise<{ sock: LiveCallSocket; id: string } | null> {
@@ -162,6 +179,20 @@ export class CallBridge implements AgentTransport {
     if (this.greeted || !this.streamId || !this.sock || this.finished) return;
     this.greeted = true;
     this.sock.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(this.d.opening) });
+    // The opening goes through the same hearing check as every fixed line. And a call where Live never speaks is a call
+    // the caller will redial: it is ended rather than left in silence.
+    this.sayFixed('GREETING', 'en', this.d.opening).catch(() => {});
+    this.armVoice();
+  }
+
+  private armVoice(): void {
+    if (this.voiceH != null) this.d.timers.clear(this.voiceH);
+    this.voiceH = this.d.timers.set(() => {
+      this.voiceH = null;
+      if (this.finished) return;
+      this.d.agent.noteCall('no_voice: the operator\'s voice was never heard, call ended');
+      this.finish('no_voice');
+    }, this.d.noVoiceMs ?? 6000);
   }
 
   // ---------- the call's side ----------
@@ -202,7 +233,9 @@ export class CallBridge implements AgentTransport {
       const ulaw = this.format === 'pcmu' ? audio : ulawEncode(downsample24to8(bufferToPcm(audio)));
       if (this.d.now() < this.mutedUntil || !this.streamId) return;
       this.d.sendToVobiz(this.d.vobiz.play(this.streamId, ulaw));
-      if (peak(ulaw) > LOUD) this.heardLoud();
+      // 8 kHz mu-law is one byte per 1/8 ms: when this frame will have been played, behind everything already queued.
+      this.playEnd = Math.max(this.d.now(), this.playEnd) + ulaw.length / 8;
+      if (peak(ulaw) > LOUD) this.heardLoud(this.playEnd);
     } catch {
       /* one bad frame is dropped */
     }
@@ -218,9 +251,11 @@ export class CallBridge implements AgentTransport {
     }
   }
 
-  private heardLoud(): void {
+  private heardLoud(endsAt: number): void {
     const t = this.d.now();
-    this.lastLoudAt = t;
+    this.lastLoudEnd = endsAt;
+    if (this.voiceH != null) this.d.timers.clear(this.voiceH);
+    this.voiceH = null;
     for (const s of this.says) {
       if (!s.started && !s.needQuiet) {
         s.started = true;
@@ -229,7 +264,7 @@ export class CallBridge implements AgentTransport {
       }
     }
     if (this.quietH != null) this.d.timers.clear(this.quietH);
-    this.quietH = this.d.timers.set(() => this.quiet(), QUIET_MS);
+    this.quietH = this.d.timers.set(() => this.quiet(), Math.max(0, endsAt - t) + QUIET_MS);
   }
 
   /** The Live voice has been quiet for QUIET_MS. */
@@ -258,7 +293,7 @@ export class CallBridge implements AgentTransport {
         text,
         from: this.trimmed + this.transcript.length,
         started: false,
-        needQuiet: this.lastLoudAt !== null && t - this.lastLoudAt < QUIET_MS,
+        needQuiet: this.lastLoudEnd !== null && t < this.lastLoudEnd + QUIET_MS,
         startH: null,
       };
       say.startH = this.d.timers.set(() => {
@@ -281,7 +316,8 @@ export class CallBridge implements AgentTransport {
     }
     if (this.quietH != null) this.d.timers.clear(this.quietH);
     this.quietH = null;
-    this.lastLoudAt = null;
+    this.lastLoudEnd = null;
+    this.playEnd = t; // what was queued is cleared
     if (!was && this.streamId) this.d.sendToVobiz(this.d.vobiz.clear(this.streamId));
   }
 
@@ -308,6 +344,8 @@ export class CallBridge implements AgentTransport {
     try {
       this.d.agent.reviveCall(r.sock, { sessionId: r.id, maxMs: Math.max(1000, this.d.maxMs - (this.d.now() - this.startedAt)) });
       this.sock = r.sock;
+      this.playEnd = this.d.now();
+      this.armVoice(); // the new session must be heard too
       this.reconnecting = false;
     } catch {
       r.sock.close();
@@ -363,6 +401,9 @@ export class CallBridge implements AgentTransport {
     }
     if (this.quietH != null) this.d.timers.clear(this.quietH);
     this.quietH = null;
+    if (this.voiceH != null) this.d.timers.clear(this.voiceH);
+    if (this.capH != null) this.d.timers.clear(this.capH);
+    this.voiceH = this.capH = null;
     this.closing = null;
     // A call that ends with compressions running and no screen: the link is texted again at once (a no-op otherwise).
     if (reason !== 'handover' && reason !== 'operator_ended') this.d.agent.callDropped();

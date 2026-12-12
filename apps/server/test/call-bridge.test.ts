@@ -31,7 +31,7 @@ let bridge: CallBridge;
 let incidentId: string;
 let sms: FakeSms;
 
-function rig(o: { maxMs?: number; reconnectMs?: number } = {}) {
+function rig(o: { maxMs?: number; reconnectMs?: number; noVoice?: boolean } = {}) {
   sms = fakeSms();
   clock = makeClock();
   fake = fakeOpenAI();
@@ -55,6 +55,8 @@ function rig(o: { maxMs?: number; reconnectMs?: number } = {}) {
     now: clock.now,
     timers: clock.timers,
     maxMs: o.maxMs ?? 20 * 60_000,
+    // most tests are about something else and let long stretches of time pass with no voice: the check is off
+    ...(o.noVoice ? {} : { noVoiceMs: 1e12 }),
     reconnectMs: o.reconnectMs ?? 20_000,
     onEnded: (r) => void ended.push(r),
   });
@@ -71,7 +73,7 @@ afterEach(() => {
 const live = () => fake.liveSockets.at(-1)!;
 const plays = () => toVobiz.map((t) => JSON.parse(t)).filter((m) => m.event === 'playAudio');
 const clears = () => toVobiz.map((t) => JSON.parse(t)).filter((m) => m.event === 'clearAudio');
-async function up() {
+async function up(_voice = true) {
   expect(await bridge.start()).toBe(true);
   bridge.onVobizMessage(START);
 }
@@ -305,6 +307,145 @@ describe('sayFixed: heard to the end, and it was that line', () => {
     silence(700);
     await flush();
     expect(done).toBe(true);
+  });
+});
+
+describe('the playout clock: heard when the caller hears it, not when the audio arrives (B)', () => {
+  const burst = (ms: number) => {
+    for (let t = 0; t < ms; t += 20) live().emitAudio(LOUD); // arrives at once, plays over `ms`
+  };
+  it('3 s of audio arriving in one burst is not "heard" 650 ms later', async () => {
+    await up();
+    clock.advance(1000);
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    burst(3000);
+    transcript(Q);
+    let done = false;
+    void out.then(() => (done = true));
+    clock.advance(700);
+    await flush();
+    expect(done).toBe(false);
+    clock.advance(2000);
+    await flush();
+    expect(done).toBe(false); // 2.7 s in: still playing
+    clock.advance(1000); // 3.7 s: played out at 3.0 s plus 600 ms
+    await flush();
+    expect(await out).toBe('heard');
+  });
+  it('a second burst queues behind the first: the clock keeps adding', async () => {
+    await up();
+    clock.advance(1000);
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    burst(2000);
+    burst(2000);
+    transcript(Q);
+    let done = false;
+    void out.then(() => (done = true));
+    clock.advance(4500);
+    await flush();
+    expect(done).toBe(false);
+    clock.advance(300);
+    await flush();
+    expect(await out).toBe('heard');
+  });
+  it('a mute resets the clock: what was queued is cleared and is not heard', async () => {
+    await up();
+    clock.advance(1000);
+    const out = bridge.sayFixed('CONFIRM_BREATHING', 'en', Q).then(() => 'heard', (e: Error) => e.message);
+    burst(3000);
+    bridge.mute(2500);
+    await flush();
+    expect(await out).toBe('muted');
+    clock.advance(3000);
+    const next = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(500);
+    transcript(Q);
+    silence(700);
+    expect(await next).toBe('heard'); // new line, clean clock
+  });
+  it('a stall mid-line, with half the words said, is not the line', async () => {
+    await up();
+    const out = outcome(bridge.sayFixed('CONFIRM_BREATHING', 'en', Q));
+    speak(600);
+    transcript('Say breathing normally, if they');
+    silence(1500); // the voice stalls
+    speak(600);
+    expect(await out).toBe('not heard');
+  });
+});
+
+describe('a call with no voice (C)', () => {
+  beforeEach(() => rig({ noVoice: true }));
+  it('the opening is asked through sayFixed, and a voice must be heard within 6 s of the stream starting', async () => {
+    await up(false);
+    clock.advance(5900);
+    expect(ended).toEqual([]);
+    clock.advance(200);
+    expect(ended).toEqual(['no_voice']);
+    expect(vobiz.hangups).toEqual(['C1']);
+    expect(agent.ledgerLog.some((e) => e.summary.includes('no_voice'))).toBe(true);
+  });
+  it('the caller saying hello does not keep it alive', async () => {
+    await up(false);
+    for (let i = 0; i < 5; i++) {
+      live().emit({ type: 'session.input_transcript.delta', delta: ' hello', event_id: `h${i}` });
+      clock.advance(1000);
+    }
+    clock.advance(1100);
+    expect(ended).toEqual(['no_voice']);
+  });
+  it('a voice heard in time cancels it', async () => {
+    await up(false);
+    clock.advance(2000);
+    live().emitAudio(LOUD);
+    clock.advance(30_000);
+    expect(ended).toEqual([]);
+  });
+  it('digital silence is not a voice', async () => {
+    await up(false);
+    for (let i = 0; i < 400; i++) {
+      live().emitAudio(QUIET);
+      clock.advance(20);
+    }
+    expect(ended).toEqual(['no_voice']);
+  });
+  it('after a reconnect a voice must be heard within 6 s too', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    clock.advance(20);
+    live().drop();
+    await flush();
+    expect(agent.live).toBe(true);
+    clock.advance(5900);
+    expect(ended).toEqual([]);
+    clock.advance(200);
+    expect(ended).toEqual(['no_voice']);
+  });
+  it('before a call-cap hangup during compressions, one closing line is spoken first', async () => {
+    rig({ maxMs: 60_000, noVoice: false });
+    await up();
+    live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
+    clock.advance(800);
+    live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
+    live().emit({ type: 'response.event', delegation_id: 'd1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c1', name: 'start_compressions', arguments: '{}' } } });
+    await flush();
+    expect(agent.agentState.coach.beatOn).toBe(true);
+    clock.advance(51_500);
+    expect(live().sent.some((m) => String(m.content ?? '').includes('Keep pushing. Call back if you need me.'))).toBe(true);
+    expect(ended).toEqual([]);
+    speak(1500);
+    silence(700);
+    await flush();
+    expect(ended).toEqual(['time_limit']);
+    expect(vobiz.hangups).toEqual(['C1']);
+  });
+  it('without compressions there is no closing line, just the hangup at the limit', async () => {
+    rig({ maxMs: 60_000, noVoice: false });
+    await up();
+    clock.advance(55_000);
+    expect(live().sent.some((m) => String(m.content ?? '').includes('Call back'))).toBe(false);
+    clock.advance(6000);
+    expect(ended).toEqual(['time_limit']);
   });
 });
 
