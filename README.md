@@ -49,8 +49,20 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 
 | Variable | Used for | Without it |
 |---|---|---|
+| `PORT` | Host port for `docker compose` and local listen | 8080 |
+| `HOST` | Bind address for the HTTP server | `0.0.0.0` |
+| `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
+| `WEB_DIR` | Built web assets directory; empty string serves the API only | `./apps/web/dist` |
 | `ELEVENLABS_API_KEY` | Live listening (Scribe realtime, language detected from speech) and the coach's voice in all 8 languages (`eleven_v4`, one native voice per language) | Buttons instead of listening, the device's own voice |
-| `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice and listener | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
+| `ELEVENLABS_STT_URL` | Override for the ElevenLabs Scribe websocket URL | `wss://api.elevenlabs.io/v1/speech-to-text/realtime` |
+| `ELEVENLABS_STT_MODEL` | Scribe realtime model id | `scribe_v3_live` |
+| `ELEVENLABS_TTS_MODEL` | ElevenLabs text-to-speech model | `eleven_v4` |
+| `ELEVENLABS_VOICE_ID` | Override the English ElevenLabs voice id | Built-in Alisha voice |
+| `SCRIBE_KEYTERMS` | Set to `1` to send language keyterms on the Scribe URL (costs extra) | Off |
+| `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
+| `STT_PROVIDER` | Set to `sarvam` to force Sarvam as the listener (needs `SARVAM_API_KEY`) | ElevenLabs when its key is set |
+| `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice when ElevenLabs is off | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
+| `SARVAM_STT_URL` | Override for the Sarvam speech-to-text websocket URL | `wss://api.sarvam.ai/speech-to-text-realtime/ws` |
 | `OPENAI_API_KEY` | Live coach on `/coach2` (agent-coach branch): the server starts GPT-Live sessions and checks stop replies with the Decisions API. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
 | `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach | `gpt-6.3-astra` |
 | `AGENT_FIXED_LINES` | `clip` plays the fixed lines as recorded clips in the browser; `live` has the Live voice read them exactly | `clip` |
@@ -58,20 +70,27 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
 | `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
 | `AGENT_TIMEOUT_MS` | How long the agent has to answer a caller utterance before the keyword coach takes the turn | 5000 |
-| `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
-| `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
-| `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |
-| `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
-| `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
-| `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
-| `RETENTION_HOURS` | How long sessions are kept | 24 hours |
 | `RATE_SESSIONS_PER_MIN` | New sessions one address may start per minute | 10 |
-| `RATE_STT_PER_MIN` | Live-listening sockets one address may open per minute (each is a paid speech stream) | 30 |
 | `RATE_EVENTS_PER_MIN` | Session event uploads, demo script steps and console staff actions per minute per address | 240 |
-| `RATE_VOICE_PER_MIN` | Cached voice-line fetches per minute per address | 240 |
 | `RATE_TTS_PER_MIN` | Server text-to-speech requests per minute per address | 10 |
 | `RATE_REPORT_PER_MIN` | Report data requests per minute per address | 120 |
-| `PORT` | Host port for `docker compose` | 8080 |
+| `RATE_VOICE_PER_MIN` | Cached voice-line fetches per minute per address | 240 |
+| `RATE_STT_PER_MIN` | Live-listening sockets one address may open per minute (each is a paid speech stream) | 30 |
+| `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |
+| `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
+| `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
+| `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
+| `RETENTION_HOURS` | How long sessions are kept | 24 hours |
+| `VOBIZ_AUTH_ID` | Phone line (not yet merged): Vobiz account id. Held on the server only | Phone line off |
+| `VOBIZ_AUTH_TOKEN` | Phone line (not yet merged): Vobiz auth token for signed webhooks and ending calls. Held on the server only | Every call webhook is refused (`403`) |
+| `TWILIO_ACCOUNT_SID` | Phone line (not yet merged): Twilio account SID for the SMS link. Held on the server only | SMS fails; operator coaches by voice only |
+| `TWILIO_API_KEY_SID` | Phone line (not yet merged): Twilio API key SID. Held on the server only | SMS fails |
+| `TWILIO_API_KEY_SECRET` | Phone line (not yet merged): Twilio API key secret. Held on the server only | SMS fails |
+| `TWILIO_FROM` | Phone line (not yet merged): Twilio sending number. Held on the server only | SMS fails |
+| `CALL_LINK_TIMEOUT_MS` | Phone line (not yet merged): after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
+| `CALL_MAX_MINUTES` | Phone line (not yet merged): the longest one call may last | 20 |
+| `CALL_MAX_PER_HOUR` | Phone line (not yet merged): calls accepted an hour across all callers | 30 |
+| `SMS_MAX_PER_HOUR` | Phone line (not yet merged): text messages sent an hour across all calls | 30 |
 
 The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable. There is no upper ceiling, so a very high `RATE_STT_PER_MIN` removes the cap on paid speech streams.
 
