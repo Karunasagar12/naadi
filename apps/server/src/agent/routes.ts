@@ -31,13 +31,17 @@ const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing',
 
 const KEEPALIVE_MS = 15_000;
 const MAX_HUBS = 500;
+/** Streams one incident may hold open, and leash streams one token may; past it the oldest is closed. */
+const MAX_STREAMS = 5;
+/** A session must end well before its incident is purged. */
+const PURGE_MARGIN_MS = 3600_000;
 
 interface Hub {
   session: AgentSession | null;
   subs: Set<(ev: AgentStreamEvent) => void>;
 }
 
-export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
+export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; available(): boolean } {
   const { app, store } = ctx;
   const openai: OpenAIClient | null = ctx.deps.openai !== undefined ? ctx.deps.openai : ctx.config.openaiKey ? realOpenAI(ctx.config.openaiKey) : null;
   const now = ctx.deps.now ?? Date.now;
@@ -50,6 +54,21 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     clear: (h) => clearTimeout(h as NodeJS.Timeout),
   };
   const hubs = new Map<string, Hub>();
+  /** Open streams, oldest first, each with how to end it. */
+  const agentStreams = new Map<string, Array<() => void>>();
+  const leashStreams = new Map<string, Array<() => void>>();
+  /** Adds a stream; if there are already MAX_STREAMS, the oldest is closed. Returns how to forget this one. */
+  const track = (map: Map<string, Array<() => void>>, key: string, end: () => void): (() => void) => {
+    const list = map.get(key) ?? [];
+    map.set(key, list);
+    list.push(end);
+    while (list.length > MAX_STREAMS) list.shift()!();
+    return () => {
+      const i = list.indexOf(end);
+      if (i >= 0) list.splice(i, 1);
+      if (list.length === 0) map.delete(key);
+    };
+  };
   /** Sessions each incident has started, for its lifetime cap. */
   const startedPer = new Map<string, number>();
   const liveCount = () => {
@@ -101,6 +120,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     if (!openai) return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = hubFor(inc.id);
     if (hub.session?.live) return reply.code(409).send({ error: 'session_live' });
+    // Too close to the purge: the incident would vanish under the session.
+    if (inc.createdAt + ctx.config.retentionMs - PURGE_MARGIN_MS < now()) return reply.code(503).send({ reason: 'agent_unavailable' });
     // Costs are capped. A live session is never evicted to make room: the newcomer is refused.
     if (liveCount() >= ctx.config.agentMaxSessions || (startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) {
       return reply.code(503).send({ reason: 'agent_unavailable' });
@@ -120,6 +141,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
       maxMs: ctx.config.agentMaxMinutes * 60_000,
     });
     // Claim the slot before the first await so a second request gets 409.
+    // A session that lost its sideband is replaced: end it (and its paid OpenAI session) now.
+    hub.session?.close('replaced');
     hub.session = session;
     startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
     if (startedPer.size > 5000) for (const k of startedPer.keys()) if (!store.get(k)) startedPer.delete(k);
@@ -135,6 +158,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
   });
 
   app.get<{ Params: { id: string } }>('/api/agent/:id/stream', (req, reply) => {
+    if (ctx.limitedEvents(req, reply)) return;
     const inc = ctx.incidentFor(req);
     if (!inc) {
       void reply.code(404).send({ error: 'not_found' });
@@ -147,13 +171,16 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     if (hub.session) for (const ev of hub.session.snapshot()) send(ev);
     hub.subs.add(send);
     const beat = setInterval(() => res.write(': keepalive\n\n'), KEEPALIVE_MS);
+    const forget = track(agentStreams, inc.id, () => res.end());
     req.raw.on('close', () => {
       hub.subs.delete(send);
       clearInterval(beat);
+      forget();
     });
   });
 
   app.get<{ Params: { token: string } }>('/api/leash/:token', (req, reply) => {
+    if (ctx.limitedEvents(req, reply)) return;
     const inc = store.byReportToken(req.params.token);
     if (!inc || reportTokenOf(inc) !== req.params.token) {
       void reply.code(404).send({ error: 'not_found' });
@@ -168,9 +195,11 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
     for (const e of hub.session?.ledgerLog ?? ([] as LedgerView[])) res.write(frame({ event: 'ledger', data: e }));
     hub.subs.add(send);
     const beat = setInterval(() => res.write(': keepalive\n\n'), KEEPALIVE_MS);
+    const forget = track(leashStreams, req.params.token, () => res.end());
     req.raw.on('close', () => {
       hub.subs.delete(send);
       clearInterval(beat);
+      forget();
     });
   });
 
@@ -193,6 +222,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void } {
   action('button', ButtonZ, (s, b) => s.onButton(b.action));
 
   return {
+    /** Whether a new live session could start right now (what /api/config reports). */
+    available: () => openai !== null && liveCount() < ctx.config.agentMaxSessions,
     closeAll() {
       for (const h of hubs.values()) {
         h.session?.close('server_closing');

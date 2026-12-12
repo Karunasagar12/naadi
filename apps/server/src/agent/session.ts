@@ -6,6 +6,7 @@ import {
   buildHandover,
   cprElapsedMs,
   guardSpeech,
+  guardedPhase,
   initialAgentState,
   initialState,
   line as lineText,
@@ -28,7 +29,8 @@ import {
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, thinkingFor } from './prompts.js';
-import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, type Utterance } from './utterances.js';
+import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
+import type { IncidentEventBody } from '../store.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -43,6 +45,10 @@ import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, type Utterance }
 
 export const AGENT_TIMEOUT_MS = 2500;
 export const GUARD_MUTE_MS = 2500;
+/** After a confirming question finished playing, its own words heard back are not a reply for this long. */
+export const CONFIRM_TAIL_MS = 4000;
+/** Mute the Live voice for this long when its sideband is lost: nothing is checking what it says. */
+export const LOST_MUTE_MS = 600_000;
 /** Without a spoken-line-finished event, a live-mode question counts as played this long after its last word. */
 export const LIVE_PLAYED_GAP_MS = 2500;
 /** If the browser never reports a clip ended, carry on after this long so nothing waits forever. */
@@ -101,6 +107,24 @@ export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
 export const FIXED_LINES: readonly LineId[] = [
   'POSITION', 'START', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'KEEP_GOING', 'RECOVERY', 'RESTART', 'HANDOVER', 'ALERT_PRACTICE',
 ];
+
+const KNOWN_TOOLS = new Set([
+  'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
+  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard',
+]);
+
+/**
+ * The leash page is public. A tool name the model made up could carry a caller's name or address, so
+ * anything that is not one of ours becomes "unknown" before it reaches the ledger or the stream.
+ */
+export function safeToolName(name: string): string {
+  if (KNOWN_TOOLS.has(name)) return name;
+  if (/^button:(breathing|crew|not_breathing|ready|resume|reset)$/.test(name)) return name;
+  if (/^event:(START|INTENT|NEWS|LANG|TIMER|READY|RESUME|RESET|unknown)$/.test(name)) return name;
+  return 'unknown';
+}
+
+export const MAX_SUMMARY_CHARS = 120;
 
 const COUNT_WORDS = ['one', 'two', 'three', 'four', 'एक', 'दो', 'तीन', 'चार'];
 
@@ -185,6 +209,13 @@ export class AgentSession {
   private closed = false;
   private expectedClose = false;
   private sbUp = false;
+  private sbLost = false;
+  /** Text of each confirming question by id, and the one most recently played (its tail can be heard as the caller). */
+  private readonly confirmText = new Map<number, string>();
+  private lastConfirm: { text: string; at: number } | null = null;
+  /** Lines the server asked the voice to read exactly: never guard-checked. */
+  private exactTexts: Array<{ text: string; at: number }> = [];
+  private sessionId: string | null = null;
   private listening: ListeningStatus = 'on';
 
   private readonly utter = new Utterances();
@@ -202,7 +233,8 @@ export class AgentSession {
   private idleH: unknown = null;
   private readonly cidPrefix = randomBytes(4).toString('hex');
   private readonly handled = new Set<string>();
-  private readonly respTimers = new Set<unknown>();
+  /** The pending "no answer in time" timer of each caller utterance, by its sequence. */
+  private readonly respTimers = new Map<number, unknown>();
 
   private readonly coachRecent: Array<{ text: string; at: number }> = [];
   private outBuf = '';
@@ -216,7 +248,7 @@ export class AgentSession {
   private readonly timerH = new Map<TimerId, unknown>();
   private readonly waiting = new Map<TimerId, number>();
   private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
-  private clipPlaying: { line: LineId; h: unknown } | null = null;
+  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number } } | null = null;
 
   private lastKey = '';
   private lastPhase: Phase = 'IDLE';
@@ -226,12 +258,49 @@ export class AgentSession {
     this.agent = initialAgentState(initialState(d.lang));
   }
 
+  // ---------- nothing may throw out of the session ----------
+
+  /** A timer that can never throw: an error is swallowed, and a vanished incident ends the session. */
+  private setT(fn: () => void, ms: number): unknown {
+    return this.d.timers.set(() => this.guarded(fn), ms);
+  }
+
+  private guarded(fn: () => void): void {
+    try {
+      fn();
+    } catch {
+      this.checkIncident();
+    }
+  }
+
+  private checkIncident(): void {
+    if (!this.closed && !this.d.store.get(this.d.incidentId)) this.close('incident_gone');
+  }
+
+  /** Writes to the incident. The incident may have been purged: then the session ends instead of throwing. */
+  private persist(body: IncidentEventBody, at: number): void {
+    try {
+      this.d.store.append(this.d.incidentId, body, at, this.nextCid());
+    } catch {
+      this.checkIncident();
+    }
+  }
+
+  private emit(ev: AgentStreamEvent): void {
+    try {
+      this.d.emit(ev);
+    } catch {
+      /* a broken listener never breaks the session */
+    }
+  }
+
   get agentState(): AgentState {
     return this.agent;
   }
 
+  /** Live while it can still hear the caller. A session that lost its sideband is not live, so a new one may start. */
   get live(): boolean {
-    return this.started && !this.closed;
+    return this.started && !this.closed && !this.sbLost;
   }
 
   /** The clip the browser is playing now, for tests and the stream. */
@@ -256,25 +325,34 @@ export class AgentSession {
       this.started = false;
       throw err;
     }
-    const sb = this.d.openai.attach(created.id);
-    this.sb = sb;
-    this.sbUp = true;
-    sb.onEvent((ev) => this.onLiveEvent(ev));
-    sb.onClose(() => this.onSidebandClose());
-    this.d.store.append(this.d.incidentId, { kind: 'lang', lang: this.d.lang }, this.d.now(), this.nextCid());
-    this.d.emit({ event: 'listening', data: { status: 'on' } });
-    this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
-    this.limitH = this.d.timers.set(() => this.close('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
-    this.armIdle();
+    this.sessionId = created.id;
+    try {
+      const sb = this.d.openai.attach(created.id);
+      this.sb = sb;
+      this.sbUp = true;
+      sb.onEvent((ev) => this.onLiveEvent(ev));
+      sb.onClose(() => this.onSidebandClose());
+      this.persist({ kind: 'lang', lang: this.d.lang }, this.d.now());
+      if (this.closed) throw new Error('incident gone');
+      this.emit({ event: 'listening', data: { status: 'on' } });
+      this.applyEvent({ type: 'START', mode: 'practice', lang: this.d.lang, now: this.d.now() }, 'user');
+      this.limitH = this.setT(() => this.close('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
+      this.armIdle();
+    } catch (err) {
+      // The paid session exists: end it.
+      this.close('start_failed');
+      throw err;
+    }
     return created.sdp;
   }
 
+  /** Ends the session, and the paid OpenAI session with it, on every path. */
   close(reason = 'closed'): void {
     if (this.closed) return;
     this.closed = true;
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers, ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.liveConfirm?.h, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -283,11 +361,23 @@ export class AgentSession {
     this.clipQueue = [];
     this.clipPlaying = null;
     this.liveConfirm = null;
-    if (this.started) {
-      try {
-        this.sb?.send({ type: 'session.close' });
-      } catch {
-        /* already gone */
+    if (this.sessionId) {
+      let sent = false;
+      if (this.sbUp && this.sb) {
+        try {
+          this.sb.send({ type: 'session.close' });
+          sent = true;
+        } catch {
+          /* fall through to a fresh attach */
+        }
+      }
+      // Our sideband was lost or never attached: a fresh one ends the session so it stops billing.
+      if (!sent) {
+        try {
+          this.d.openai.closeSession(this.sessionId);
+        } catch {
+          /* the session ends by itself at its own limit */
+        }
       }
     }
     try {
@@ -295,12 +385,16 @@ export class AgentSession {
     } catch {
       /* already gone */
     }
-    if (this.started) this.d.emit({ event: 'ended', data: { reason } });
+    if (this.started) this.emit({ event: 'ended', data: { reason } });
   }
 
   // ---------- from the browser ----------
 
   onButton(action: ButtonAction): void {
+    this.guarded(() => this.doButton(action));
+  }
+
+  private doButton(action: ButtonAction): void {
     if (this.closed || !this.started) return;
     const now = this.d.now();
     const ev: CoachEvent | null =
@@ -313,30 +407,45 @@ export class AgentSession {
       : null;
     if (!ev) return;
     const phaseBefore = this.agent.coach.phase;
+    const versionBefore = this.agent.version;
     this.applyEvent(ev, 'user');
+    // A press the machine ignored (nothing to do in this phase) is shown as refused, not as an action.
+    const changed = this.agent.version !== versionBefore;
     this.pushLedger({
-      at: now, version: this.agent.version, tool: `button:${action}`, accepted: true,
+      at: now, version: this.agent.version, tool: `button:${action}`, accepted: changed,
+      ...(changed ? {} : { reason: 'wrong_phase' as const }),
       phaseBefore, phaseAfter: this.agent.coach.phase,
-      summary: `button pressed: ${BUTTON_TEXT[action]}`,
+      summary: changed ? `button pressed: ${BUTTON_TEXT[action]}` : `button "${BUTTON_TEXT[action]}" ignored: not allowed at this point`,
     });
   }
 
   /** The confirming question with this id finished playing in the browser. */
   onPlayed(confirmationId: number): void {
-    if (this.closed || !this.started) return;
+    this.guarded(() => {
+      if (this.closed || !this.started) return;
+      this.notePlayedNow(confirmationId);
+    });
+  }
+
+  private notePlayedNow(confirmationId: number): void {
+    const before = this.agent;
     this.agent = notePlayed(this.agent, confirmationId, this.d.now());
+    const text = this.confirmText.get(confirmationId);
+    if (text && this.agent !== before) this.lastConfirm = { text, at: this.d.now() };
   }
 
   onClipEnded(line: LineId): void {
-    if (this.closed || !this.started) return;
-    if (this.clipPlaying?.line !== line) return;
-    this.finishClip();
+    this.guarded(() => {
+      if (this.closed || !this.started) return;
+      if (this.clipPlaying?.line !== line) return;
+      this.finishClip(true);
+    });
   }
 
   /** Idle: no caller words for IDLE_MS and no compressions running. Compressions keep a session alive. */
   private armIdle(): void {
     if (this.idleH != null) this.d.timers.clear(this.idleH);
-    this.idleH = this.d.timers.set(() => {
+    this.idleH = this.setT(() => {
       this.idleH = null;
       if (this.agent.coach.beatOn) this.armIdle();
       else this.close('idle');
@@ -353,27 +462,45 @@ export class AgentSession {
       else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
       else if (type === 'decision.event') this.onDecision(ev);
       else if (type === 'session.delegation.created') this.onDelegationCreated(ev);
+      else if (type === 'session.closed') this.sidebandLost();
       else if (type === 'response.event') this.onResponseEvent(ev);
     } catch {
       /* a malformed event never takes the session down */
+      this.checkIncident();
     }
   }
 
   private onSidebandClose(): void {
     if (this.expectedClose || this.closed) return;
+    this.sidebandLost();
+  }
+
+  /**
+   * The Live session can no longer be watched (the sideband dropped, or OpenAI closed the session). Its voice
+   * is no longer guarded, so the browser silences it; the machine, the count and the buttons carry on, and the
+   * slot is freed for a new session.
+   */
+  private sidebandLost(): void {
+    if (this.sbLost || this.closed) return;
+    this.sbLost = true;
     this.sbUp = false;
+    this.emit({ event: 'mute', data: { ms: LOST_MUTE_MS } });
     this.setListening('agent_down');
   }
 
   private setListening(status: ListeningStatus): void {
     if (this.listening === status) return;
     this.listening = status;
-    this.d.emit({ event: 'listening', data: { status } });
+    this.emit({ event: 'listening', data: { status } });
   }
 
-  private agentResponded(): void {
-    for (const h of this.respTimers) this.d.timers.clear(h);
-    this.respTimers.clear();
+  /** The agent answered (a tool call or speech). It answers one utterance: only that one's timer is cancelled. */
+  private agentResponded(seq: number | undefined): void {
+    const h = seq === undefined ? undefined : this.respTimers.get(seq);
+    if (h !== undefined) {
+      this.d.timers.clear(h);
+      this.respTimers.delete(seq!);
+    }
     if (this.listening === 'agent_down' && this.sbUp) this.setListening('on');
   }
 
@@ -395,7 +522,7 @@ export class AgentSession {
     }
     if (this.flushH != null) this.d.timers.clear(this.flushH);
     this.flushH = this.utter.pending
-      ? this.d.timers.set(() => {
+      ? this.setT(() => {
           this.flushH = null;
           const u = this.utter.flush(this.d.now());
           if (u) this.onUtteranceDone(u);
@@ -405,6 +532,7 @@ export class AgentSession {
 
   private recentCoach(at: number): string[] {
     const out = this.coachRecent.filter((c) => c.at >= at - ECHO_WINDOW_MS).map((c) => c.text);
+    if (this.clipPlaying) out.push(this.clipPlaying.text); // still playing: audible however long it waited
     if (this.outBuf) out.push(this.outBuf);
     return out;
   }
@@ -419,14 +547,18 @@ export class AgentSession {
   private onUtteranceDone(u: Utterance): void {
     const cur = this.curUtt;
     if (!u.text || !cur || cur.at !== u.at) return;
-    const echo = isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
+    // The tail of the confirming question ("say breathing normally") can be heard as the caller: for 4 s after
+    // it finished playing, words that are all in that question are treated as the question, not a reply.
+    const lc = this.lastConfirm;
+    const tail = lc !== null && u.at <= lc.at + CONFIRM_TAIL_MS && wordsWithin(u.text, lc.text);
+    const echo = tail || isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
-    this.d.store.append(this.d.incidentId, { kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now(), this.nextCid());
-    const h = this.d.timers.set(() => {
-      this.respTimers.delete(h);
+    this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now());
+    const h = this.setT(() => {
+      this.respTimers.delete(cur.seq);
       this.onNoResponse(u.text, echo, cur.seq);
     }, AGENT_TIMEOUT_MS);
-    this.respTimers.add(h);
+    this.respTimers.set(cur.seq, h);
   }
 
   /** No tool call and no speech in time: the keyword coach handles this turn. The count is unaffected. */
@@ -481,7 +613,7 @@ export class AgentSession {
 
   private onOutputDelta(ev: any): void {
     if (typeof ev.delta !== 'string') return;
-    this.agentResponded();
+    this.agentResponded(this.lastUtt?.seq);
     if (this.liveConfirm) this.armLivePlayed();
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
@@ -495,7 +627,7 @@ export class AgentSession {
     if (this.outH != null) this.d.timers.clear(this.outH);
     this.outH = null;
     if (this.outBuf) {
-      this.outH = this.d.timers.set(() => {
+      this.outH = this.setT(() => {
         this.outH = null;
         const s = this.outBuf;
         this.outBuf = '';
@@ -512,15 +644,24 @@ export class AgentSession {
     this.guard(text, phase);
   }
 
+  /** True when `text` is part of a line the server asked the voice to read exactly in the last minute. */
+  private readExactly(text: string): boolean {
+    const w = ` ${words(text).join(' ')} `;
+    if (w.trim() === '') return false;
+    const now = this.d.now();
+    return this.exactTexts.some((e) => now - e.at < 60_000 && ` ${words(e.text).join(' ')} `.includes(w));
+  }
+
   private guard(text: string, phase: Phase): void {
+    if (this.readExactly(text)) return; // the server chose these words
     const v = guardSpeech(text.trim(), this.d.lang, phase);
     if (v.ok) return;
     const now = this.d.now();
     if (now < this.guardUntil) return; // already corrected this stretch of speech
     this.guardUntil = now + GUARD_MUTE_MS;
     this.outBuf = '';
-    this.d.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
-    this.d.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.d.lang } });
+    this.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
+    this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.d.lang } });
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: STOP_NOW_INSTRUCTION });
     this.pushLedger({
       at: now, version: this.agent.version, tool: 'voice_guard', accepted: false,
@@ -533,10 +674,10 @@ export class AgentSession {
     const lc = this.liveConfirm;
     if (!lc) return;
     if (lc.h != null) this.d.timers.clear(lc.h);
-    lc.h = this.d.timers.set(() => {
+    lc.h = this.setT(() => {
       const c = this.liveConfirm;
       this.liveConfirm = null;
-      if (c) this.agent = notePlayed(this.agent, c.id, this.d.now());
+      if (c) this.notePlayedNow(c.id);
     }, LIVE_PLAYED_GAP_MS);
   }
 
@@ -550,8 +691,8 @@ export class AgentSession {
     if (this.handled.has(item.call_id)) return;
     this.handled.add(item.call_id);
     if (this.handled.size > MAX_HANDLED_CALLS) this.handled.delete(this.handled.values().next().value!);
-    this.agentResponded();
     const delegation = typeof ev.delegation_id === 'string' ? ev.delegation_id : 'none';
+    this.agentResponded(this.delegationAt(delegation).seq);
     this.onToolCall(item.call_id, item.name, typeof item.arguments === 'string' ? item.arguments : '', delegation).catch(() => {});
   }
 
@@ -559,7 +700,7 @@ export class AgentSession {
     // The version this call was generated for: that of its own delegation, not whatever is current now.
     const d = this.delegationAt(delegationId);
     if (this.fallbackSeqs.has(d.seq)) {
-      this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[name] ?? name} refused: the keyword fallback already handled what the caller said`);
+      this.refuseHere(callId, name, 'handled_by_fallback', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the keyword fallback already handled what the caller said`);
       return;
     }
     const version = d.version;
@@ -683,13 +824,13 @@ export class AgentSession {
         case 'record': {
           const at = this.d.now();
           this.records.push({ at, kind: e.kind, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
-          this.d.store.append(this.d.incidentId, { kind: 'record', record: e.kind, ...(e.detail !== undefined ? { detail: e.detail } : {}) }, at, this.nextCid());
+          this.persist({ kind: 'record', record: e.kind, ...(e.detail !== undefined ? { detail: e.detail } : {}) }, at);
           break;
         }
         case 'handover': {
           const at = this.d.now();
           const summary = buildHandover(this.agent.coach, at, this.records);
-          this.d.store.append(this.d.incidentId, { kind: 'handover', lines: summary.lines, ...(summary.family ? { family: summary.family } : {}) }, at, this.nextCid());
+          this.persist({ kind: 'handover', lines: summary.lines, ...(summary.family ? { family: summary.family } : {}) }, at);
           break;
         }
         default:
@@ -700,8 +841,15 @@ export class AgentSession {
 
   private say(id: LineId, lang: Lang, confirmationId?: number): void {
     const text = lineText(lang, id);
-    this.coachRecent.push({ text, at: this.d.now() });
-    if (this.coachRecent.length > 20) this.coachRecent.shift();
+    if (confirmationId !== undefined) {
+      this.confirmText.set(confirmationId, text);
+      if (this.confirmText.size > 20) this.confirmText.delete(this.confirmText.keys().next().value!);
+    }
+    // A clip counts as coach speech from the moment it plays, not from when it was queued.
+    if (this.d.fixedLines !== 'clip' || !FIXED_LINES.includes(id)) {
+      this.coachRecent.push({ text, at: this.d.now() });
+      if (this.coachRecent.length > 20) this.coachRecent.shift();
+    }
     if (!FIXED_LINES.includes(id)) {
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
       this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
@@ -713,6 +861,8 @@ export class AgentSession {
       return;
     }
     this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+    this.exactTexts.push({ text, at: this.d.now() });
+    if (this.exactTexts.length > 8) this.exactTexts.shift();
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
     if (confirmationId !== undefined) {
       if (this.liveConfirm?.h != null) this.d.timers.clear(this.liveConfirm.h);
@@ -727,13 +877,21 @@ export class AgentSession {
       this.releaseWaiting();
       return;
     }
-    const h = this.d.timers.set(() => this.finishClip(), CLIP_FALLBACK_MS);
-    this.clipPlaying = { line: c.line, h };
-    this.d.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
+    const text = lineText(c.lang, c.line);
+    const entry = { text, at: this.d.now() };
+    this.coachRecent.push(entry);
+    if (this.coachRecent.length > 20) this.coachRecent.shift();
+    const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
+    this.clipPlaying = { line: c.line, h, text, entry };
+    this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
-  private finishClip(): void {
-    if (this.clipPlaying) this.d.timers.clear(this.clipPlaying.h);
+  private finishClip(ended: boolean): void {
+    if (this.clipPlaying) {
+      this.d.timers.clear(this.clipPlaying.h);
+      // The 8 seconds of possible echo run from when the clip ended.
+      if (ended) this.clipPlaying.entry.at = this.d.now();
+    }
     this.clipPlaying = null;
     this.nextClip();
   }
@@ -749,7 +907,7 @@ export class AgentSession {
   }
 
   private setTimer(id: TimerId, ms: number): void {
-    this.timerH.set(id, this.d.timers.set(() => {
+    this.timerH.set(id, this.setT(() => {
       this.timerH.delete(id);
       if (!this.closed) this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
     }, ms));
@@ -785,7 +943,7 @@ export class AgentSession {
     const key = JSON.stringify(rest);
     if (key === this.lastKey) return;
     this.lastKey = key;
-    this.d.emit(ev);
+    this.emit(ev);
   }
 
   private afterChange(): void {
@@ -793,21 +951,31 @@ export class AgentSession {
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
       if (!this.closed && this.started) this.armIdle();
-      this.d.store.append(this.d.incidentId, { kind: 'phase', phase }, this.d.now(), this.nextCid());
+      if (!guardedPhase(phase)) {
+        // Words from before are not judged against the new phase.
+        this.outBuf = '';
+        if (this.outH != null) this.d.timers.clear(this.outH);
+        this.outH = null;
+      }
+      this.persist({ kind: 'phase', phase }, this.d.now());
     }
     this.emitState();
   }
 
   private flushLedger(from: number): void {
-    for (const e of this.agent.ledger.slice(from)) this.pushLedger({ ...e, summary: summaryOf(e, this.fallbackIntent) });
+    for (const e of this.agent.ledger.slice(from)) {
+      const tool = safeToolName(e.tool);
+      this.pushLedger({ ...e, tool, summary: summaryOf({ ...e, tool }, this.fallbackIntent) });
+    }
     // The gate's own ledger is capped too, after the new entries were read.
     if (this.agent.ledger.length > MAX_LEDGER_ENTRIES) this.agent = { ...this.agent, ledger: this.agent.ledger.slice(-MAX_LEDGER_ENTRIES) };
   }
 
   private pushLedger(v: LedgerView): void {
+    v = { ...v, tool: safeToolName(v.tool), summary: v.summary.slice(0, MAX_SUMMARY_CHARS) };
     this.ledgerLog.push(v);
     if (this.ledgerLog.length > MAX_LEDGER_ENTRIES) this.ledgerLog.splice(0, this.ledgerLog.length - MAX_LEDGER_ENTRIES);
-    this.d.emit({ event: 'ledger', data: v });
+    this.emit({ event: 'ledger', data: v });
   }
 
   private sendLive(ev: object): void {
@@ -822,6 +990,13 @@ export class AgentSession {
   private nextCid(): string {
     return `s:agent:${this.d.incidentId}:${this.cidPrefix}:${++this.cid}`;
   }
+}
+
+/** Every word of `said` is a word of `question`. */
+function wordsWithin(said: string, question: string): boolean {
+  const q = new Set(words(question));
+  const w = words(said);
+  return w.length > 0 && w.every((x) => q.has(x));
 }
 
 function toVerdict(a: Answer): { verdict: 'clear_yes' | 'clear_no' | 'unclear'; confidence: number } {

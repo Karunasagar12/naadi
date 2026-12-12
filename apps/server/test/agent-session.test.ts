@@ -293,7 +293,7 @@ describe('stop_cpr evidence is built by the server', () => {
     clock.advance(6000);
     s.onClipEnded(p.line);
     s.onPlayed(p.confirmationId!);
-    clock.advance(1000);
+    clock.advance(5000);
   }
 
   it('accepts a clear reply after the question finished: crew handover, evidence from the caller transcript and Decisions', async () => {
@@ -398,7 +398,7 @@ describe('stop_cpr evidence is built by the server', () => {
     await tool('ask_stop_confirmation', { kind: 'crew' });
     voice('Keep pushing. Has the ambulance team taken over?');
     clock.advance(2500);
-    clock.advance(1000);
+    clock.advance(5000);
     fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
     await say('the ambulance is here');
     await tool('stop_cpr', { kind: 'crew' });
@@ -601,7 +601,7 @@ describe('review findings', () => {
     clock.advance(6000);
     s.onClipEnded(p.line);
     s.onPlayed(p.confirmationId!);
-    clock.advance(1000);
+    clock.advance(5000);
     await say('he is breathing normally');
   }
   const slowDecide = () => {
@@ -811,6 +811,195 @@ describe('review findings', () => {
       expect(started).toHaveLength(2);
       expect(new Set(store.get(incidentId)!.events.map((e) => e.cid)).size).toBe(store.get(incidentId)!.events.length);
       s2.close();
+    });
+  });
+});
+
+describe('second review', () => {
+  describe('1. a purged incident never crashes the process', () => {
+    function purgedStore() {
+      let at = 0;
+      store = new Store(dir, 1000, () => at);
+      make();
+      return { purge: () => { at = 5000; store.purge(); expect(store.get(incidentId)).toBeUndefined(); } };
+    }
+
+    it('the utterance flush after a purge does not throw; the session ends incident_gone and closes OpenAI', async () => {
+      const x = purgedStore();
+      await begin();
+      x.purge();
+      for (const w of ['hello', 'there']) {
+        fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `d${++dn}` });
+        clock.advance(100);
+      }
+      expect(() => clock.advance(800)).not.toThrow();
+      expect(of('ended').at(-1)!.data.reason).toBe('incident_gone');
+      expect(sentTypes()).toContain('session.close');
+    });
+
+    it('a machine timer after a purge does not throw either', async () => {
+      const x = purgedStore();
+      await toCpr();
+      s.onButton('breathing');
+      s.onClipEnded('CONFIRM_BREATHING');
+      x.purge();
+      expect(() => clock.advance(8000)).not.toThrow();
+      expect(of('ended').at(-1)!.data.reason).toBe('incident_gone');
+    });
+
+    it('a button after a purge does not throw', async () => {
+      const x = purgedStore();
+      await toCpr();
+      x.purge();
+      expect(() => s.onButton('breathing')).not.toThrow();
+      expect(of('ended').at(-1)!.data.reason).toBe('incident_gone');
+    });
+  });
+
+  describe('2. losing the sideband', () => {
+    for (const how of ['drop', 'closed event'] as const) {
+      it(`${how}: mutes the Live voice for a long time, says agent_down, stops being live; buttons and count carry on`, async () => {
+        await toCpr();
+        if (how === 'drop') fake.dropSideband();
+        else fake.sideband.emit({ type: 'session.closed', reason: 'x' });
+        expect(of('mute').at(-1)!.data.ms).toBe(600_000);
+        expect(of('listening').at(-1)!.data.status).toBe('agent_down');
+        expect(s.live).toBe(false);
+        expect(lastState().counting).toBe(true);
+        s.onButton('crew');
+        s.onButton('crew');
+        expect(lastState().phase).toBe('HANDOVER');
+      });
+    }
+  });
+
+  describe('3. the guard never fires on text the server asked to be read exactly', () => {
+    it('crew confirmed in live mode: no mute and no KEEP_GOING at handover', async () => {
+      make({ fixedLines: 'live' });
+      await toCpr();
+      await say('the ambulance is here');
+      await tool('ask_stop_confirmation', { kind: 'crew' });
+      voice('Keep pushing. Has the ambulance team taken'); // an unterminated buffer from a CONFIRM phase
+      s.onButton('crew');
+      expect(lastState().phase).toBe('HANDOVER');
+      voice('Stop now and let the ambulance team take over.');
+      clock.advance(2000);
+      expect(of('mute')).toHaveLength(0);
+      expect(plays().filter((l) => l === 'KEEP_GOING')).toHaveLength(0);
+    });
+
+    it('an unterminated buffer is dropped when the machine leaves compressions', async () => {
+      await toCpr();
+      voice('Okay you are');
+      s.onButton('breathing');
+      s.onButton('breathing'); // recovery
+      voice('doing great. You can rest now.');
+      clock.advance(2000);
+      expect(of('mute')).toHaveLength(0);
+    });
+  });
+
+  describe('4. echo', () => {
+    it('(a) a queued clip is recognised as echo for 8 s after it plays, however long it waited in the queue', async () => {
+      await begin();
+      await say('he is not breathing');
+      await tool('start_compressions');
+      clock.advance(20_000); // the first clips are slow to finish
+      s.onClipEnded('ALERT_PRACTICE');
+      clock.advance(9000);
+      s.onClipEnded('POSITION');
+      expect(s.playingClip).toBe('START');
+      clock.advance(3000);
+      await say('Push down hard and fast with the beat. Let the chest come back up each time.');
+      expect((s as any).lastUtt.fromCaller).toBe(false);
+    });
+
+    it('(b) words all contained in the confirming question just played are echo for 4 s after it ended', async () => {
+      await toCpr();
+      await say('the ambulance is here');
+      await tool('ask_stop_confirmation', { kind: 'crew' });
+      const p = of('play').at(-1)!.data;
+      clock.advance(6000);
+      s.onClipEnded(p.line);
+      s.onPlayed(p.confirmationId!);
+      clock.advance(1000);
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
+      await say('the ambulance is here'); // the tail of "say the ambulance is here", heard right after
+      expect((s as any).lastUtt.fromCaller).toBe(false);
+      await tool('stop_cpr', { kind: 'crew' });
+      expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'reply_not_from_caller' });
+      clock.advance(5000);
+      await say('the ambulance is here'); // later: a real reply
+      expect((s as any).lastUtt.fromCaller).toBe(true);
+    });
+
+    it('(b) a longer real reply is not the tail', async () => {
+      await toCpr();
+      await say('he is breathing now');
+      await tool('ask_stop_confirmation', { kind: 'breathing' });
+      const p = of('play').at(-1)!.data;
+      clock.advance(6000);
+      s.onClipEnded(p.line);
+      s.onPlayed(p.confirmationId!);
+      clock.advance(1000);
+      await say('yes he is breathing normally');
+      expect((s as any).lastUtt.fromCaller).toBe(true);
+    });
+  });
+
+  describe('6. the leash is public: nothing the model invents reaches it', () => {
+    it('a model-invented tool name becomes "unknown" and summaries are capped at 120 characters', async () => {
+      await begin();
+      await tool('send_alice_at_12_Main_Street_the_address', {});
+      const led = of('ledger').map((e) => e.data);
+      expect(led.some((l) => l.tool === 'unknown')).toBe(true);
+      expect(JSON.stringify({ led, ledgerLog: s.ledgerLog })).not.toMatch(/alice|Main_Street/i);
+      for (const l of s.ledgerLog) expect(l.summary.length).toBeLessThanOrEqual(120);
+    });
+    it('known names pass through', async () => {
+      await begin();
+      await tool('record', { fact: 'x' });
+      expect(of('ledger').at(-1)!.data.tool).toBe('record');
+    });
+  });
+
+  describe('7. close ends the paid OpenAI session on every path', () => {
+    const closes = () => sent().filter((m: any) => m.type === 'session.close').length;
+    it('time limit, idle, and close()', async () => {
+      await toCpr();
+      s.close();
+      expect(closes()).toBe(1);
+    });
+    it('after the sideband was lost, a fresh attach sends session.close', async () => {
+      await toCpr();
+      fake.dropSideband();
+      s.close();
+      expect(fake.closedSessions).toEqual(['live_fake_1']);
+    });
+    it('a start that fails after the session was created closes it', async () => {
+      fake.failAttach = true;
+      await expect(s.start('x')).rejects.toThrow();
+      expect(fake.closedSessions).toEqual(['live_fake_1']);
+    });
+  });
+
+  describe('8. smaller', () => {
+    it('a button the machine ignores is ledgered as refused wrong_phase', async () => {
+      await begin();
+      s.onButton('resume');
+      const led = of('ledger').at(-1)!.data;
+      expect(led).toMatchObject({ tool: 'button:resume', accepted: false, reason: 'wrong_phase' });
+    });
+    it('a response only cancels the fallback timer of its own utterance', async () => {
+      await toCpr();
+      await say('the ambulance is here'); // utterance A (delegation created for A)
+      const delegA = currentDelegation;
+      await say('he is breathing now'); // utterance B, its delegation answers B
+      await tool('record', { fact: 'b' }); // answers B only
+      clock.advance(2600);
+      // A was never answered: the fallback took it
+      expect(s.agentState.ledger.some((l) => l.tool === 'fallback_intent')).toBe(true);
+      void delegA;
     });
   });
 });

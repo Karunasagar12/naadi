@@ -76,7 +76,7 @@ function sse(url: string, token: string | null) {
       }
     }
   }).catch(() => {});
-  return { frames, status: () => status, stop: () => { ac.abort(); return done; } };
+  return { frames, status: () => status, closed: done, stop: () => { ac.abort(); return done; } };
 }
 const until = async (f: () => boolean, ms = 1500) => {
   const t0 = Date.now();
@@ -246,6 +246,72 @@ describe('caps', () => {
     const r = await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' });
     expect(r.status).toBe(503);
     expect(await r.json()).toEqual({ reason: 'agent_unavailable' });
+  });
+});
+
+describe('streams and recovery', () => {
+  it('rate-limits the streams with the events limiter', async () => {
+    await boot({ RATE_EVENTS_PER_MIN: '2' }); // a bucket of 1
+    const inc = await incident();
+    const a = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => a.status() === 200);
+    const b = await fetch(`${base}/api/agent/${inc.id}/stream`, { headers: { 'x-incident-token': inc.token } });
+    expect(b.status).toBe(429);
+    const l = await fetch(`${base}/api/leash/${inc.report}`);
+    expect(l.status).toBe(429);
+    await a.stop();
+  });
+
+  it('at most 5 streams per incident (oldest closed) and 5 leash streams per token', async () => {
+    await boot({});
+    const inc = await incident();
+    const streams = Array.from({ length: 6 }, () => sse(`/api/agent/${inc.id}/stream`, inc.token));
+    await until(() => streams.every((x) => x.status() === 200));
+    await new Promise((r) => setTimeout(r, 100));
+    const open = await Promise.all(streams.map((x) => Promise.race([x.closed.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 150))])));
+    expect(open.filter((o) => !o)).toHaveLength(1);
+    expect(open[0]).toBe(false); // the oldest
+    const leashes = Array.from({ length: 6 }, () => sse(`/api/leash/${inc.report}`, null));
+    await until(() => leashes.every((x) => x.status() === 200));
+    const lopen = await Promise.all(leashes.map((x) => Promise.race([x.closed.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 150))])));
+    expect(lopen.filter((o) => !o)).toHaveLength(1);
+    expect(lopen[0]).toBe(false);
+    await Promise.all([...streams, ...leashes].map((x) => x.stop()));
+  });
+
+  it('a lost sideband frees the slot: a new session is allowed, not 409', async () => {
+    await boot({});
+    const inc = await incident();
+    expect((await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+    fake.dropSideband();
+    expect((await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' })).status).toBe(201);
+    expect(fake.created).toHaveLength(2);
+  });
+
+  it('refuses a session on an incident older than the retention minus an hour', async () => {
+    await boot({ RETENTION_HOURS: '1' });
+    const inc = await incident();
+    const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'x', lang: 'en' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ reason: 'agent_unavailable' });
+    expect(fake.created).toHaveLength(0);
+  });
+
+  it('/api/config agent is false when the agent cannot take a new session', async () => {
+    await boot({ AGENT_MAX_SESSIONS: '1' });
+    const a = await incident();
+    expect(((await (await fetch(`${base}/api/config`)).json()) as any).agent).toBe(true);
+    await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' });
+    expect(((await (await fetch(`${base}/api/config`)).json()) as any).agent).toBe(false);
+  });
+
+  it('shutdown closes the OpenAI session', async () => {
+    await boot({});
+    const a = await incident();
+    await post(`/api/agent/${a.id}/session`, a.token, { sdp: 'x', lang: 'en' });
+    await app.close();
+    expect((fake.sideband.sent as any[]).some((m) => m.type === 'session.close')).toBe(true);
+    await boot({}); // so afterEach has something to close
   });
 });
 

@@ -26,6 +26,8 @@ export interface OpenAIClient {
   createWebrtcSession(session: object, sdp: string): Promise<{ id: string; sdp: string }>;
   /** wss://api.openai.com/v1/live/sessions/{id}/attach */
   attach(sessionId: string): LiveSideband;
+  /** End a paid session with a fresh sideband (used when ours was lost, or never attached). Never throws. */
+  closeSession(sessionId: string): void;
   /** POST /v1/decisions */
   decide(input: Array<{ role: 'assistant' | 'user'; content: string }>, questions: object[]): Promise<DecisionAnswer[]>;
 }
@@ -69,6 +71,56 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
     }
   }
 
+  function attach(sessionId: string): LiveSideband {
+    const ws = new WebSocket(`${wsBase}/v1/live/sessions/${encodeURIComponent(sessionId)}/attach`, {
+      headers: { authorization: `Bearer ${key}` },
+    });
+    const eventCbs: Array<(ev: any) => void> = [];
+    const closeCbs: Array<() => void> = [];
+    const pending: string[] = [];
+    const seenIds = new Set<string>();
+    let closed = false;
+    const fireClose = () => {
+      if (closed) return;
+      closed = true;
+      for (const cb of closeCbs) cb();
+    };
+    ws.on('open', () => {
+      for (const m of pending.splice(0)) ws.send(m);
+    });
+    ws.on('message', (data) => {
+      let ev: any;
+      try {
+        ev = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+      // Attach replays the last few seconds: an event we already delivered is dropped.
+      const id = ev && typeof ev.event_id === 'string' ? ev.event_id : null;
+      if (id) {
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+      }
+      for (const cb of eventCbs) cb(ev);
+    });
+    ws.on('close', fireClose);
+    // Never log the error: it can carry the request URL and headers.
+    ws.on('error', () => fireClose());
+    return {
+      send(ev) {
+        const m = JSON.stringify(ev);
+        if (ws.readyState === WebSocket.OPEN) ws.send(m);
+        else if (ws.readyState === WebSocket.CONNECTING && pending.length < 50) pending.push(m);
+      },
+      close() {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.terminate();
+        fireClose();
+      },
+      onEvent: (cb) => void eventCbs.push(cb),
+      onClose: (cb) => void closeCbs.push(cb),
+    };
+  }
+
   return {
     async createWebrtcSession(session, sdp) {
       const r = await post('session create', '/v1/live/sessions', { session, transport: { type: 'webrtc', sdp } });
@@ -78,55 +130,17 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
       return { id, sdp: answer };
     },
 
-    attach(sessionId) {
-      const ws = new WebSocket(`${wsBase}/v1/live/sessions/${encodeURIComponent(sessionId)}/attach`, {
-        headers: { authorization: `Bearer ${key}` },
-      });
-      const eventCbs: Array<(ev: any) => void> = [];
-      const closeCbs: Array<() => void> = [];
-      const pending: string[] = [];
-      const seenIds = new Set<string>();
-      let closed = false;
-      const fireClose = () => {
-        if (closed) return;
-        closed = true;
-        for (const cb of closeCbs) cb();
-      };
-      ws.on('open', () => {
-        for (const m of pending.splice(0)) ws.send(m);
-      });
-      ws.on('message', (data) => {
-        let ev: any;
-        try {
-          ev = JSON.parse(data.toString());
-        } catch {
-          return;
-        }
-        // Attach replays the last few seconds: an event we already delivered is dropped.
-        const id = ev && typeof ev.event_id === 'string' ? ev.event_id : null;
-        if (id) {
-          if (seenIds.has(id)) return;
-          seenIds.add(id);
-        }
-        for (const cb of eventCbs) cb(ev);
-      });
-      ws.on('close', fireClose);
-      // Never log the error: it can carry the request URL and headers.
-      ws.on('error', () => fireClose());
-      return {
-        send(ev) {
-          const m = JSON.stringify(ev);
-          if (ws.readyState === WebSocket.OPEN) ws.send(m);
-          else if (ws.readyState === WebSocket.CONNECTING && pending.length < 50) pending.push(m);
-        },
-        close() {
-          // An intentional close still tells listeners, so they can tell it from a drop only by their own flag.
-          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.terminate();
-          fireClose();
-        },
-        onEvent: (cb) => void eventCbs.push(cb),
-        onClose: (cb) => void closeCbs.push(cb),
-      };
+    attach,
+
+    closeSession(sessionId) {
+      try {
+        const sb = attach(sessionId);
+        sb.send({ type: 'session.close' });
+        // Give the message time to go out, then let go.
+        setTimeout(() => sb.close(), 3000).unref?.();
+      } catch {
+        /* nothing more to do: the session ends by itself at its own limit */
+      }
     },
 
     async decide(input, questions) {
@@ -160,6 +174,10 @@ export interface FakeOpenAI extends OpenAIClient {
   decideCalls: Array<{ input: Array<{ role: string; content: string }>; questions: object[] }>;
   /** Make the next createWebrtcSession throw. */
   failCreate: boolean;
+  /** Make attach throw (the session was created but could not be watched). */
+  failAttach: boolean;
+  /** Session ids closed through `closeSession`. */
+  closedSessions: string[];
   /** Close the sideband as if the connection dropped. */
   dropSideband(): void;
 }
@@ -180,6 +198,8 @@ export function fakeOpenAI(): FakeOpenAI {
     created: [],
     decideCalls: [],
     failCreate: false,
+    failAttach: false,
+    closedSessions: [],
     async createWebrtcSession(session, sdp) {
       if (f.failCreate) throw new OpenAIError('session create', 500);
       f.created.push({ session, sdp });
@@ -187,6 +207,7 @@ export function fakeOpenAI(): FakeOpenAI {
       return { id: `live_fake_${n}`, sdp: `ANSWER_${n}` };
     },
     attach() {
+      if (f.failAttach) throw new OpenAIError('attach');
       return {
         send: (ev) => void sent.push(ev),
         close: () => {
@@ -195,6 +216,9 @@ export function fakeOpenAI(): FakeOpenAI {
         onEvent: (cb) => void eventCbs.push(cb),
         onClose: (cb) => void closeCbs.push(cb),
       };
+    },
+    closeSession(id) {
+      f.closedSessions.push(id);
     },
     async decide(input, questions) {
       f.decideCalls.push({ input, questions });

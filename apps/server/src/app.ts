@@ -197,8 +197,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     upstreamErrors: { ...sarvamErrors, ...Object.fromEntries(Object.entries(elevenErrors).map(([k, v]) => [`elevenlabs/${k}`, v])) },
   }));
 
-  const agentAvailable = Boolean(deps.agent?.openai ?? config.openaiKey);
-
   app.get('/api/config', async () => ({
     stt: Boolean(config.sttProvider),
     translate: Boolean(translate),
@@ -207,7 +205,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     /** Length of one simulated network minute, so ETAs can be labelled as demo time. */
     netMinuteMs: config.netMinuteMs,
     /** Whether the live coach can start. Says nothing else about the key. */
-    agent: agentAvailable,
+    agent: agentRoutes.available(),
   }));
 
   app.post('/api/incidents', async (req, reply) => {

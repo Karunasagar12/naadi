@@ -128,6 +128,20 @@ describe('realOpenAI.attach (sideband)', () => {
   });
 });
 
+describe('realOpenAI.closeSession', () => {
+  it('attaches and sends session.close', async () => {
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise((r) => wss.on('listening', r));
+    const port = (wss.address() as AddressInfo).port;
+    const got: string[] = [];
+    wss.on('connection', (ws) => ws.on('message', (m) => got.push(m.toString())));
+    realOpenAI(KEY, { wsBase: `ws://127.0.0.1:${port}` }).closeSession('live_u0_abc');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(got.map((g) => JSON.parse(g).type)).toEqual(['session.close']);
+    await new Promise((r) => wss.close(r));
+  });
+});
+
 describe('fakeOpenAI', () => {
   it('records sends, replays emitted events and returns configured decisions', async () => {
     const f = fakeOpenAI();
