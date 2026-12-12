@@ -1,0 +1,25 @@
+   0.00 session.started 
+   1.27 VOICE I’m Naadi.
+   1.86 VOICE Get someone
+   3.68 CALL  Hello? My
+   3.71 VOICE Oh.
+   3.90 CALL  father collapsed
+   4.47 CALL  He is
+   4.59 CALL  not
+   5.21 CALL  responding and
+   5.40 CALL  he is
+   5.62 CALL  not
+   5.75 CALL  breathing
+   5.85 DECIDE clear_no 0.89
+   5.94 session.delegation.created 
+   6.48 VOICE I hear you.
+   6.81 TOOL  start_compressions {}
+   6.89 VOICE Let
+   7.26 VOICE me help.
+   8.09 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.16 BRAIN Get someone to call 108 now, or call on speaker if you’re alone. Put both hands in the centre of his chest and push hard and fast with the count.
+  13.66 VOICE Get someone to call one zero eight now, or call on speaker if you’re alone.
+  14.51 VOICE Put
+  18.67 VOICE both hands in the centre of his chest and push hard and fast with me.
+  19.66 VOICE 1,
+  20.10 session.closed {"t":1797098373403,"event_id":"event_EuLfZRRbHRt7Ulmyq3zJk","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLfFp3oMRHf8G2bfRchB8tb

@@ -32,6 +32,9 @@ const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) })
 const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
 
 const KEEPALIVE_MS = 15_000;
+/** Rehearsal trace helpers: a key-shaped string never reaches the log, and an incident id is shortened. */
+const scrub = (s: string) => s.replace(/sk-[A-Za-z0-9_-]{8,}/g, '[KEY]').replace(/ek_[A-Za-z0-9_-]{8,}/g, '[TOKEN]').replace(/Bearer\s+[A-Za-z0-9_.-]{12,}/g, 'Bearer [KEY]');
+const incidentTag = (id: string) => id.slice(0, 6);
 const MAX_HUBS = 500;
 /** Streams one incident may hold open, and leash streams one token may; past it the oldest is closed. */
 const MAX_STREAMS = 5;
@@ -178,6 +181,8 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       fixedLines: ctx.config.agentFixedLines,
       brainModel: ctx.config.agentBrainModel,
       maxMs: ctx.config.agentMaxMinutes * 60_000,
+      agentTimeoutMs: ctx.config.agentTimeoutMs,
+      ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
     });
     // Claim the slot before the first await so a second request gets 409.
     hub.session = session;

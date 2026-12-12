@@ -1,0 +1,70 @@
+   0.00 session.started 
+   2.48 CALL  Hello, my
+   2.87 CALL  father
+   3.40 VOICE I’m
+   3.58 CALL  collapsed
+   3.58 VOICE Naadi
+   3.83 CALL  .
+   3.83 VOICE .
+   4.36 CALL  He has
+   4.56 CALL  not
+   4.97 VOICE Tap
+   5.22 CALL  responding and
+   5.39 CALL  he has
+   5.39 VOICE his
+   5.56 CALL  not
+   5.56 VOICE shoulders
+   5.96 VOICE and
+   6.18 CALL  breathing
+   6.28 DECIDE clear_no 0.69
+   6.40 CALL  .
+   6.40 VOICE shout
+   6.47 DECIDE clear_no 0.49
+   6.79 VOICE his name.
+   7.56 VOICE Is he responding?
+  11.36 VOICE Tap
+  12.75 VOICE his shoulders and shout his name.
+  13.75 VOICE Is he responding?
+  22.38 VOICE Look
+  22.95 VOICE at his chest.
+  24.56 VOICE Is he breathing normally?
+  27.18 VOICE If you're not sure, say not sure.
+  28.96 VOICE Gasping is not normal breathing.
+  33.38 VOICE Look
+  33.76 VOICE at his chest.
+  35.16 VOICE Is he breathing normally?
+  37.36 VOICE If you're not sure, say not sure.
+  39.16 VOICE Gasping is not normal breathing.
+  56.67 CALL  How
+  57.47 CALL  deep
+  57.87 CALL  should I
+  58.47 CALL  push
+  59.98 VOICE Checking
+  60.02 session.delegation.created 
+  60.16 VOICE .
+  60.72 TOOL  start_compressions {}
+  61.95 TOOL  report_breathing {"answer":"not_normal"}
+  63.12 TOOL  record {"fact":"Caller said their father collapsed, was not responding and was not breathing. Caller asked how deep to push."}
+  64.38 BRAIN Keep pushing in the centre of his chest, 5 to 6 centimetres deep, letting it come back up each time. Have someone call 108 now.
+  66.17 VOICE Push in the centre of his chest
+  70.36 VOICE about five to six centimeters deep and let it come back up each time.
+  72.36 VOICE Have someone call one o eight
+  73.06 CALL  Should I
+  73.52 CALL  breathe
+  73.69 CALL  into
+  73.87 CALL  his
+  74.45 CALL  mouth
+  75.17 VOICE One
+  75.20 session.delegation.created 
+  75.57 VOICE moment.
+  76.20 VOICE Keep
+  76.25 TOOL  record {"fact":"Caller asked whether to breathe into his father's mouth."}
+  76.36 VOICE going.
+  77.40 BRAIN No, you don’t need to give breaths. Keep pushing hard and fast in the centre of his chest.
+  79.16 VOICE No, don't breathe into his mouth.
+  82.23 VOICE Keep pushing hard and fast in the centre of his chest.
+  83.80 VOICE You're doing well.
+  85.38 VOICE Push hard.
+  86.00 VOICE Push fast.
+  87.18 VOICE Follow the beat.
+  89.90 session.closed {"t":1797098953242,"event_id":"event_EuLovRbtSwFlZxRa87wBY","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLnTp3oNIkc08vgDdauXcS0

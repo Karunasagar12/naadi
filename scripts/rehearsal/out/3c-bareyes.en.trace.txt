@@ -1,0 +1,49 @@
+   0.00 session.started 
+   2.73 CALL  Hello? My
+   2.89 CALL  father
+   3.41 VOICE I’m
+   3.64 CALL  collapsed
+   3.85 VOICE Naadi.
+   4.61 CALL  . He is not
+   5.22 CALL  responding and
+   5.40 CALL  he is
+   5.40 VOICE Okay,
+   5.61 CALL  not
+   5.83 VOICE get
+   6.01 CALL  breathing
+   6.01 VOICE someone
+   6.18 DECIDE clear_no 0.8
+   6.21 CALL  .
+   6.21 VOICE to
+   6.36 DECIDE clear_no 0.79
+   7.20 VOICE call one o eight now.
+   9.59 VOICE I'll stay with you until the ambulance comes.
+  11.41 VOICE Tap his
+  13.05 VOICE shoulders and shout his name.
+  14.02 VOICE Is he responding?
+  19.71 CALL  He is
+  20.31 CALL  breathing
+  20.73 CALL  now
+  20.85 DECIDE clear_yes 0.51
+  21.23 VOICE Okay.
+  21.36 session.delegation.created 
+  22.07 TOOL  start_compressions {}
+  22.45 VOICE Look at
+  22.63 VOICE his
+  23.06 VOICE chest.
+  23.14 TOOL  record {"fact":"Caller said his father collapsed, was not responding and was not breathing, then said, “He is breathing now.”"}
+  24.00 VOICE Is he breathing normally?
+  24.08 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  25.05 VOICE If you're
+  25.23 BRAIN Keep pushing.
+  28.44 VOICE not sure, say not sure— gasping is not normal.
+  33.23 CALL  Yes
+  33.44 VOICE Look at
+  33.61 VOICE his chest
+  34.01 VOICE again.
+  36.06 VOICE Is he breathing normally?
+  40.23 VOICE If you're not sure, say not sure— gasping is not normal.
+  66.40 VOICE You're doing
+  66.87 VOICE well.
+  67.84 VOICE Keep going.
+  70.00 session.closed {"t":1797097572775,"event_id":"event_EuLSeLncPJTAzAqXdZTeX","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLRWp3oMPVsv0yAm4dkweF0

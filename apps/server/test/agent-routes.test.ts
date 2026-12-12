@@ -433,6 +433,9 @@ describe('config', () => {
     const e = loadConfig({ AGENT_MAX_SESSIONS: '5', AGENT_MAX_SESSIONS_PER_INCIDENT: '2', AGENT_SESSION_MAX_MINUTES: '10' });
     expect([e.agentMaxSessions, e.agentMaxPerIncident, e.agentMaxMinutes]).toEqual([5, 2, 10]);
     expect(loadConfig({ AGENT_MAX_SESSIONS: '0' }).agentMaxSessions).toBe(20);
+    expect(d.agentTimeoutMs).toBe(5000);
+    expect(loadConfig({ AGENT_TIMEOUT_MS: '2500' }).agentTimeoutMs).toBe(2500);
+    expect(loadConfig({ AGENT_TIMEOUT_MS: 'x' }).agentTimeoutMs).toBe(5000);
   });
 });
 void reportTokenOf;

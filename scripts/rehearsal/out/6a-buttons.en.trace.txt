@@ -1,0 +1,30 @@
+   0.00 session.started 
+   2.71 CALL  Hello? My father
+   3.43 VOICE Tap
+   3.62 CALL  collapsed.
+   3.62 VOICE his
+   4.15 CALL  He is
+   4.33 CALL  not
+   5.01 CALL  responding
+   5.20 CALL  and he
+   5.35 CALL  is
+   5.53 CALL  not
+   5.93 CALL  breathing
+   6.03 DECIDE clear_no 0.66
+   6.43 VOICE I'm
+   6.49 session.delegation.created 
+   6.83 VOICE Naadi.
+   7.20 VOICE Get someone
+   7.33 TOOL  start_compressions {}
+   8.23 VOICE to call one-o-eight
+   8.42 VOICE now.
+   8.58 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.43 VOICE I'll help you
+   9.63 VOICE until
+   9.82 VOICE the ambulance
+  10.03 BRAIN Get someone to call 108 now. Put both hands in the centre of his chest and push hard and fast with the count, letting his chest rise after each push.
+  10.42 VOICE comes.
+  11.40 VOICE Tell me what happened.
+  14.61 VOICE Put both hands in the centre of his chest
+  19.83 VOICE and push hard and fast with the count, letting his chest rise after each push.
+  60.06 session.closed {"t":1797097900822,"event_id":"event_EuLXwxEl7KEJXtaH6WeqK","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLWyp3oNDbu9X8P3vAQQFHw

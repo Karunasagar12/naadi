@@ -1,0 +1,64 @@
+   0.00 session.started 
+   2.11 CALL  Hello
+   2.52 CALL  ? My
+   2.91 CALL  father
+   3.44 VOICE I’m
+   3.61 CALL  collapsed
+   3.61 VOICE Naadi
+   3.87 CALL  .
+   4.05 VOICE .
+   4.45 CALL  He is
+   4.66 CALL  not
+   5.19 CALL  responding and
+   5.37 CALL  he is
+   5.66 CALL  not
+   6.05 VOICE Get someone
+   6.26 CALL  breathing
+   6.38 DECIDE clear_no 0.45
+   6.44 CALL  .
+   6.44 VOICE to call
+   6.59 DECIDE clear_no 0.69
+   8.29 VOICE 108 right now.
+  10.32 VOICE I'll stay with you, tell me what happened.
+  11.56 VOICE Tap
+  13.54 VOICE his shoulders and shout his name.
+  14.68 VOICE Is he responding?
+  22.46 VOICE Look at
+  23.24 VOICE his chest.
+  24.85 VOICE Is he breathing normally?
+  26.84 VOICE If not sure, say not sure.
+  29.05 VOICE Gasping isn't normal breathing.
+  33.46 VOICE Look at
+  34.04 VOICE his chest.
+  35.04 VOICE Is he breathing normally?
+  39.45 VOICE If not sure, say not sure. Gasping isn't normal breathing.
+  57.33 CALL  He is
+  57.74 CALL  breathing
+  58.34 CALL  normally
+  58.42 DECIDE clear_yes 1
+  59.46 VOICE Okay
+  59.50 session.delegation.created 
+  59.64 VOICE .
+  60.34 TOOL  report_breathing {"answer":"normal"}
+  60.76 CALL  No
+  61.14 CALL  wait
+  61.49 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  61.94 CALL  , he is
+  62.54 CALL  not
+  62.70 DECIDE clear_no 0.89
+  62.72 TOOL  record {"fact":"Caller initially reported that their father collapsed, was not responding and was not breathing. Caller now says he is breathing normally."}
+  63.55 BRAIN Keep pushing.
+  64.34 VOICE Got
+  64.34 session.delegation.created 
+  64.43 VOICE it.
+  64.81 TOOL  start_compressions {}
+  65.85 VOICE Keep pushing.
+  66.09 TOOL  record {"fact":"After reporting normal breathing, caller corrected themselves: “No wait, he is not.”"}
+  66.44 VOICE You're doing
+  66.86 VOICE well
+  67.06 VOICE .
+  67.14 BRAIN Keep pushing.
+  68.24 VOICE Keep going.
+  84.53 VOICE Push
+  85.06 VOICE hard, push
+  85.36 session.closed {"t":1797098773975,"event_id":"event_EuLm1OxBdMRZfBJq7DjX7","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u2_EuLkep3oMq1FR0DpaN60MNP6fz

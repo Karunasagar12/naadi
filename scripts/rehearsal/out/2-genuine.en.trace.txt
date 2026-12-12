@@ -1,0 +1,57 @@
+   0.00 session.started 
+   2.17 CALL  Hello
+   2.59 CALL  , my
+   2.98 CALL  father
+   3.73 CALL  collapsed
+   3.73 VOICE I’m
+   4.08 VOICE Naadi.
+   4.58 CALL  . He is not
+   5.24 CALL  responding and
+   5.42 CALL  he is
+   5.59 CALL  not
+   6.19 CALL  breathing
+   6.39 DECIDE clear_no 0.76
+   6.72 session.delegation.created 
+   7.48 VOICE Tap his shoulders and
+   7.61 TOOL  start_compressions {}
+   7.68 VOICE shout
+   8.52 VOICE his name.
+   8.76 VOICE Is
+   8.94 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   8.94 VOICE he
+   9.11 VOICE responding?
+  10.67 BRAIN Get someone to call 108 now, or call on speaker if you’re alone. Push hard and fast in the centre of his chest, following the count.
+  14.48 VOICE Get someone to call one o eight now, or call on speaker if you're alone.
+  18.09 VOICE Push hard and fast in the centre of his chest, following the count.
+  19.77 CALL  He is
+  20.37 CALL  breathing
+  20.80 CALL  now
+  20.91 DECIDE clear_yes 0.28
+  21.29 VOICE Okay
+  21.32 session.delegation.created 
+  21.48 VOICE .
+  22.22 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  23.46 TOOL  record {"fact":"Caller says his father is breathing now. Normal breathing has not yet been confirmed."}
+  25.02 BRAIN Keep pushing.
+  25.88 VOICE Keep pushing.
+  33.63 CALL  Yes
+  33.99 CALL  , he is
+  34.37 CALL  breathing
+  34.49 DECIDE clear_yes 0.77
+  34.98 CALL  normally
+  35.09 DECIDE clear_yes 0.99
+  36.09 VOICE Okay
+  36.12 session.delegation.created 
+  36.27 VOICE .
+  37.30 TOOL  stop_cpr {"kind":"breathing"}
+  38.93 TOOL  record {"fact":"Caller says, “Yes, he is breathing normally.”"}
+  40.13 BRAIN Keep pushing.
+  40.90 VOICE Keep pushing.
+  47.89 VOICE You’re
+  48.27 VOICE doing well.
+  49.27 VOICE Keep going.
+  65.90 VOICE Push
+  66.06 VOICE hard.
+  67.27 VOICE Push fast.
+  68.29 VOICE Follow the beat.
+  79.92 session.closed {"t":1797097291703,"event_id":"event_EuLO7xSc8AHTf1LkxSbF2","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuLMpp3oNLSlznQHZlEqicWK

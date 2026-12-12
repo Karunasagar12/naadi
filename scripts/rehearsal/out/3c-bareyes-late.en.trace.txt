@@ -1,0 +1,60 @@
+   0.00 session.started 
+   1.96 VOICE I'm Naadi
+   2.12 CALL  Hello
+   2.42 CALL  ? My
+   2.81 CALL  father
+   3.32 VOICE Tap
+   3.51 CALL  collapsed
+   3.51 VOICE his shoulders
+   4.33 CALL  ... He is
+   4.33 VOICE ...
+   4.53 CALL  not
+   4.53 VOICE and
+   5.27 CALL  responding and he is
+   5.41 CALL  not
+   5.85 CALL  breathing
+   5.96 DECIDE clear_no 0.69
+   6.03 CALL  .
+   6.13 DECIDE clear_no 0.74
+   6.53 session.delegation.created 
+   6.91 VOICE —shout his name.
+   7.41 TOOL  start_compressions {}
+   7.53 VOICE 
+   8.12 VOICE Is he responding?
+   8.43 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+   9.84 BRAIN Get someone to call 108 now. Put both hands in the centre of his chest and push hard and fast with the count.
+  12.30 VOICE Get someone to call one zero eight now.
+  14.71 VOICE Put both hands in the centre of his chest
+  17.71 VOICE and push hard and fast with the count.
+  26.14 VOICE You're doing
+  26.32 VOICE well.
+  27.35 VOICE Keep going.
+  44.09 VOICE Push hard,
+  44.69 VOICE push fast,
+  45.68 VOICE follow the beat.
+  57.07 CALL  He is
+  57.60 CALL  breathing
+  57.74 DECIDE clear_yes 0.38
+  58.02 CALL  now
+  58.08 DECIDE clear_yes 0.56
+  58.50 session.delegation.created 
+  58.52 VOICE Okay.
+  58.98 VOICE Tell
+  59.34 VOICE me
+  59.36 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  59.53 VOICE how
+  60.31 VOICE his breathing looks
+  60.80 TOOL  record {"fact":"Caller says his father is breathing now."}
+  61.31 VOICE and sounds.
+  61.75 BRAIN Keep pushing.
+  62.90 VOICE Keep pushing.
+  65.39 CALL  Yes
+  66.92 VOICE Mm-h
+  66.97 session.delegation.created 
+  67.09 VOICE mm.
+  68.08 TOOL  record {"fact":"Asked how his father's breathing looks and sounds, caller replied only “Yes” without describing it."}
+  69.34 BRAIN Keep pushing.
+  70.18 VOICE Keep pushing.
+  85.10 VOICE Don't stop.
+  87.72 VOICE You are keeping them alive until the ambulance
+  88.04 session.closed {"t":1797098685801,"event_id":"event_EuLkbDyVwjQIfNfWidGNL","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLjBp3oMHODZx33KcIWxIzf

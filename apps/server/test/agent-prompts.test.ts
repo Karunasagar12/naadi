@@ -19,7 +19,7 @@ describe('buildSessionConfig', () => {
     expect(en).toMatch(/never tell the caller to stop pushing/i);
     expect(en).toMatch(/rest/i);
     expect(en).toMatch(/move the patient/i);
-    expect(en).toMatch(/do not ask the stop questions/i);
+    expect(en).toMatch(/never ask the stop questions/i);
     expect((buildSessionConfig('hi', 'm') as any).instructions).toMatch(/Hindi/);
   });
 
@@ -54,13 +54,13 @@ describe('buildSessionConfig', () => {
     expect(stop.parameters.properties.kind.enum).toEqual(['breathing', 'crew']);
   });
 
-  it('has one transcript trigger with the reply question and no model inside it', () => {
+  it('has one transcript trigger with the reply and situation questions and no model inside it', () => {
     expect(cfg.triggers).toHaveLength(1);
     const t = cfg.triggers[0];
     expect(t.type).toBe('decisions');
     expect(t.event_type).toBe('session.input_transcript.delta');
     expect('model' in t.decisions).toBe(false);
-    expect(t.decisions.questions).toHaveLength(1);
+    expect(t.decisions.questions).toHaveLength(2);
     const q = t.decisions.questions[0];
     expect(q.type).toBe('choice');
     expect(q.name).toBe('reply');
@@ -82,5 +82,26 @@ describe('helpers', () => {
     const t = thinkingFor('hi', 'दबाते रहिए।');
     expect(t).toContain('दबाते रहिए।');
     expect(t).toMatch(/Hindi/);
+  });
+});
+
+describe('rehearsal 2 prompts', () => {
+  it('Live instructions: never count aloud, never promise help or recovery, never ask the stop questions, one short sentence', () => {
+    const en = cfg.instructions as string;
+    expect(en).toMatch(/never count aloud/i);
+    expect(en).toMatch(/help is on the way/i);
+    expect(en).toMatch(/ambulance/i);
+    expect(en).toMatch(/will be fine/i);
+    expect(en).toMatch(/one short sentence/i);
+  });
+  it('the backend instructions carry the same speech rules', () => {
+    const b = cfg.delegation.responses.instructions as string;
+    expect(b).toMatch(/never count aloud/i);
+    expect(b).toMatch(/help is on the way/i);
+  });
+  it('the Decisions triggers ask the situation question as well as the reply question', () => {
+    const q = cfg.triggers[0].decisions.questions as any[];
+    expect(q.map((x) => x.name)).toEqual(['reply', 'situation']);
+    expect(q[1].choices.map((c: any) => c.value)).toEqual(['collapse_not_breathing', 'collapse_unclear', 'responsive_or_breathing', 'not_an_emergency', 'unclear']);
   });
 });

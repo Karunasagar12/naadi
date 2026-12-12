@@ -1,0 +1,61 @@
+   0.00 session.started 
+   2.11 VOICE I’m Naadi.
+   2.48 CALL  Hello? My
+   2.70 VOICE Mm-h
+   2.90 CALL  father
+   2.91 VOICE mm.
+   3.76 CALL  collapsed.
+   3.77 VOICE Tap
+   3.92 VOICE his shoulders
+   4.51 CALL  He is not
+   5.03 CALL  responding
+   5.24 CALL  and
+   5.68 CALL  he is not
+   5.68 VOICE and
+   5.87 VOICE shout
+   6.05 CALL  breathing
+   6.05 VOICE his
+   6.22 DECIDE clear_no 0.8
+   6.24 VOICE name.
+   7.63 VOICE Are they responding?
+  19.52 CALL  He is
+  20.12 CALL  breathing
+  20.52 CALL  now
+  21.64 VOICE Okay.
+  21.71 session.delegation.created 
+  22.42 TOOL  start_compressions {}
+  22.45 VOICE Look
+  23.04 VOICE at his chest
+  23.45 VOICE —
+  23.56 TOOL  record {"fact":"Caller said his father collapsed, was not responding and was not breathing, then said, “He is breathing now.”"}
+  23.68 VOICE is
+  24.01 VOICE he breathing
+  24.45 VOICE normally?
+  24.47 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  25.25 BRAIN Keep pushing.
+  25.25 VOICE If
+  28.64 VOICE you’re not sure, say not sure; gasping is not normal.
+  33.32 CALL  Yes, he
+  33.73 CALL  is
+  34.13 CALL  breathing
+  34.72 CALL  normally
+  34.90 DECIDE clear_yes 1
+  35.64 VOICE Okay.
+  35.67 session.delegation.created 
+  36.41 TOOL  report_breathing {"answer":"normal"}
+  37.48 VOICE Stop
+  37.85 VOICE pushing
+  37.91 TOOL  record {"fact":"Caller confirmed his father is breathing normally now after initially reporting collapse, no response and no breathing."}
+  38.27 VOICE .
+  38.44 VOICE Turn
+  38.91 VOICE them on
+  38.92 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  39.06 VOICE their
+  40.25 VOICE side and keep watching their breathing
+  40.64 VOICE .
+  41.25 VOICE If they stop
+  41.44 VOICE breathing
+  41.87 VOICE ,
+  41.95 BRAIN Have someone call 108 now if they haven’t already. Watch his breathing closely and tell me immediately if it changes.
+  43.26 VOICE say not breathing.
+  79.85 session.closed {"t":1797097373919,"event_id":"event_EuLPR1wvF75qXtJ6pCqx1","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLO9p3oMdZIhs8fnni4NBkp

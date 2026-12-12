@@ -69,6 +69,7 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
 | `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
+| `AGENT_TIMEOUT_MS` | How long the agent has to answer a caller utterance before the keyword coach takes the turn | 5000 |
 | `RATE_SESSIONS_PER_MIN` | New sessions one address may start per minute | 10 |
 | `RATE_EVENTS_PER_MIN` | Session event uploads, demo script steps and console staff actions per minute per address | 240 |
 | `RATE_TTS_PER_MIN` | Server text-to-speech requests per minute per address | 10 |

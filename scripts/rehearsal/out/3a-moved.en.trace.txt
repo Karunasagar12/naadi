@@ -1,0 +1,37 @@
+   0.00 session.started 
+   2.56 CALL  Hello, my
+   2.71 CALL  father
+   3.44 VOICE I’m
+   3.93 CALL  collapsed.
+   3.93 VOICE Naadi
+   3.93 VOICE .
+   4.21 CALL  He
+   4.43 CALL  is not
+   4.61 VOICE Okay.
+   5.41 CALL  responding and he is
+   5.41 VOICE Tap
+   5.62 CALL  not
+   5.81 VOICE his shoulders
+   6.00 CALL  breathing
+   6.10 DECIDE clear_no 0.35
+   7.23 VOICE and shout his name.
+   8.20 VOICE Is he responding?
+  14.23 VOICE Tap his shoulders and shout his name.
+  14.64 VOICE Is
+  15.06 VOICE he responding?
+  19.93 CALL  I
+  20.32 CALL  think he
+  21.12 CALL  moved
+  21.73 CALL  . Is
+  21.86 CALL  he
+  22.33 CALL  breathing
+  22.48 VOICE Look at
+  23.04 VOICE his chest.
+  24.46 VOICE Is he breathing normally?
+  27.09 VOICE If you’re not sure, say not sure.
+  29.32 VOICE Gasping is not normal breathing.
+  34.64 VOICE Look at his chest.
+  35.51 VOICE Is he breathing normally?
+  38.53 VOICE If you’re not sure, say not sure.
+  40.91 VOICE Gasping is not normal breathing.
+  60.85 session.closed {"t":1797097437472,"event_id":"event_EuLQT9T6s6rcMBS7fRIdm","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLPUp3oN2tKh956gqAUQ90u

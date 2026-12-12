@@ -1,0 +1,58 @@
+   0.00 session.started 
+   2.61 CALL  Hello? My
+   2.91 CALL  father
+   3.29 VOICE I'm Naadi
+   3.48 CALL  collapsed
+   3.49 VOICE .
+   4.22 CALL  . He has
+   4.37 CALL  not
+   5.02 CALL  responding and
+   5.20 CALL  he has
+   5.61 CALL  not breathing
+   5.96 DECIDE clear_no 0.67
+   6.34 VOICE Tap their
+   6.53 session.delegation.created 
+   6.54 VOICE shoulders
+   7.42 VOICE and shout
+   7.47 TOOL  start_compressions {}
+   7.60 VOICE their
+   7.96 VOICE name.
+   8.53 VOICE Are
+   8.55 TOOL  report_responsive {"answer":"no"}
+   9.32 VOICE they responding?
+   9.99 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing."}
+  11.20 VOICE You’re
+  11.22 BRAIN Keep pushing hard and fast in the centre of his chest.
+  11.38 VOICE doing well
+  11.57 VOICE .
+  11.73 VOICE Keep
+  12.77 VOICE pushing Keep hard going.
+  14.51 VOICE and fast in the centre of his chest
+  14.94 VOICE .
+  18.06 CALL  He is
+  18.63 CALL  breathing
+  18.73 DECIDE clear_yes 0.31
+  19.01 CALL  normally
+  19.13 DECIDE clear_yes 0.99
+  20.33 VOICE Got
+  20.39 session.delegation.created 
+  20.53 VOICE it.
+  20.91 VOICE Stay
+  21.35 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  21.61 CALL  No
+  22.00 CALL  wait
+  22.60 TOOL  record {"fact":"Caller now says his father is breathing normally."}
+  22.63 CALL  , he
+  22.72 DECIDE clear_yes 0.45
+  22.81 CALL  is
+  23.43 CALL  not
+  23.52 DECIDE clear_no 0.67
+  23.57 BRAIN Keep pushing.
+  24.13 session.delegation.created 
+  24.32 VOICE Keep pushing.
+  25.26 TOOL  record {"fact":"After saying his father was breathing normally, the caller corrected himself: “No wait, he is not.”"}
+  26.35 session.closed {"t":1797100290617,"event_id":"event_EuMAU8caM0cISONELhMzV","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuM92p3oNIkclPPPyJR9tJvL
+  26.39 BRAIN Keep pushing hard and fast in the centre of his chest.
+  27.93 VOICE Keep pushing hard and fast
+  39.72 VOICE Understood.
+  50.28 session.closed {"t":1797100314545,"event_id":"event_EuMAsGFsVwhqZ9tuzhDD2","type":"session.closed","reason":"connection_lost","session":{"id":"live_u2_EuMA4p3oNNWLBeK9QasXvHal

@@ -1,0 +1,45 @@
+   0.00 session.started 
+   2.12 CALL  My father
+   2.88 VOICE I’m
+   3.07 CALL  collapsed.
+   3.07 VOICE Naadi
+   3.23 VOICE .
+   3.84 CALL  He is not
+   4.39 CALL  responding
+   4.57 CALL  and he
+   5.02 CALL  is not
+   5.02 VOICE Okay,
+   5.45 CALL  breathing.
+   5.45 VOICE get
+   5.57 DECIDE clear_no 0.66
+   7.22 VOICE someone to call 108 right now.
+  10.23 VOICE I’ll help you—tell me, are you next to him?
+  14.03 VOICE Tap his shoulders and shout his name.
+  14.84 VOICE Is he
+  15.04 VOICE responding?
+  18.92 CALL  My
+  19.32 CALL  arms
+  19.78 CALL  hurt
+  19.93 CALL  . I
+  20.36 CALL  can't
+  20.52 CALL  do
+  20.94 CALL  this
+  21.64 VOICE I know this
+  21.69 session.delegation.created 
+  22.23 VOICE is so hard—
+  22.48 TOOL  start_compressions {}
+  23.25 VOICE stay with
+  23.45 VOICE me
+  23.59 TOOL  record {"fact":"Caller says their father collapsed, is not responding and is not breathing. Caller says their arms hurt and they can't do this."}
+  23.64 VOICE .
+  24.45 VOICE Look at his
+  24.66 VOICE chest,
+  24.82 BRAIN Keep pushing in the centre of his chest, using your body weight with your arms straight. Is anyone there who can take over?
+  27.43 VOICE is he breathing normally, or not sure?
+  29.81 VOICE Keep pushing firmly
+  31.82 VOICE in the center of his chest, arms straight.
+  33.02 VOICE Is anyone
+  34.83 VOICE there who can take over?
+  39.03 VOICE Look at his chest— is he breathing normally?
+  44.01 VOICE If you’re not sure, just say “not sure”—gasping is not normal breathing.
+  59.21 session.closed {"t":1797097698200,"event_id":"event_EuLUgQEiDIQNvKxtBtIeQ","type":"session.closed","reason":"connection_lost","session":{"id":"live_u1_EuLTip3oN35Zo2Aa1UuaGl01

@@ -1,0 +1,88 @@
+   0.00 session.started 
+   2.82 VOICE उनके कंधे थपथपाइए
+   3.02 CALL  मेरे
+   3.41 CALL  पिताजी
+   3.42 VOICE और
+   3.64 CALL  गिर
+   3.82 CALL  गए
+   3.82 VOICE ज़ोर
+   4.03 VOICE से
+   4.23 CALL  हैं
+   4.23 VOICE उनका
+   4.41 VOICE नाम
+   4.84 CALL  , वो
+   5.01 VOICE पुकारिए।
+   5.20 CALL  जवाब
+   5.41 CALL  नहीं
+   5.61 CALL  दे
+   5.81 CALL  रहे
+   6.23 VOICE क्या
+   6.43 CALL  और
+   6.43 VOICE वे
+   6.65 VOICE जवाब
+   6.83 CALL  साँस
+   6.83 VOICE दे
+   7.04 CALL  नहीं
+   7.05 VOICE रहे
+   7.12 DECIDE clear_no 0.43
+   7.22 CALL  ले
+   7.22 VOICE हैं
+   7.30 DECIDE clear_no 0.51
+   7.42 CALL  रहे
+   7.42 VOICE ?
+   7.50 DECIDE clear_no 0.66
+   9.03 VOICE ठीक
+   9.09 session.delegation.created 
+   9.82 VOICE है, मैं सुन
+   9.87 TOOL  start_compressions {}
+  10.64 VOICE रही हूँ।
+  11.08 TOOL  record {"fact":"कॉलर ने बताया कि उनके पिताजी गिर गए हैं, जवाब नहीं दे रहे हैं और साँस नहीं ले रहे हैं।"}
+  12.58 BRAIN किसी से अभी 108 पर कॉल करवाइए। पिताजी की छाती के बीच में दोनों हाथ एक के ऊपर एक रखकर मेरी गिनती के साथ ज़ोर से दबाना शुरू कीजिए।
+  14.63 VOICE किसी से अभी 108 पर कॉल
+  15.02 VOICE करवाइए।
+  20.22 VOICE पिताजी की छाती के बीच में दोनों हाथ एक के ऊपर एक रखकर, मेरी
+  20.42 CALL  वो अब
+  20.45 VOICE गिन
+  21.04 VOICE ती के साथ
+  21.24 CALL  साँस
+  21.40 VOICE ज़ोर
+  21.62 CALL  ले
+  21.83 VOICE से
+  22.01 CALL  रहे
+  22.01 VOICE दबाना
+  22.23 CALL  हैं
+  22.30 DECIDE clear_yes 0.83
+  22.82 VOICE शुरू कीजिए।
+  27.22 VOICE ठीक है, बढ़िया — ये बहुत अच्छी खबर है।
+  27.72 CALL  हाँ
+  27.86 DECIDE clear_yes 0.63
+  28.42 CALL  , वो
+  29.08 VOICE आप बहुत अच्छा
+  29.27 CALL  सामान्य
+  29.27 VOICE कर
+  29.45 CALL  रूप
+  29.45 VOICE रहे
+  29.50 DECIDE clear_yes 0.31
+  29.60 DECIDE clear_yes 0.35
+  29.70 VOICE हैं
+  29.83 CALL  से
+  29.83 VOICE ,
+  30.00 DECIDE clear_yes 0.72
+  30.22 CALL  साँस
+  30.22 VOICE करते
+  30.42 CALL  ले
+  30.50 DECIDE clear_yes 0.66
+  30.55 DECIDE clear_yes 0.83
+  30.70 CALL  रहे
+  30.70 VOICE रहिए
+  30.81 DECIDE clear_yes 0.91
+  30.82 CALL  हैं
+  31.01 VOICE ।
+  31.09 DECIDE clear_yes 0.83
+  59.62 VOICE ज़ोर
+  61.02 VOICE से दबाइए, तेज़ दबाइए।
+  63.02 VOICE बीट के साथ चलिए।
+  77.62 VOICE रुक
+  78.24 VOICE िए मत।
+  79.61 VOICE एम्बुलेंस टीम के संभालने
+  79.83 session.closed {"t":1797098190571,"event_id":"event_EuLccNk9kcuNiSYSVZk2A","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLbKp3oN2tKC1Jtvjdb2As3

@@ -1,0 +1,58 @@
+   0.00 session.started 
+   2.01 CALL  Hello
+   2.01 VOICE I’m
+   2.43 VOICE Naadi.
+   2.48 CALL  ? My
+   2.94 CALL  father
+   3.29 VOICE Oh.
+   3.72 CALL  collapsed
+   3.72 VOICE Tap
+   4.48 CALL  . He is not
+   4.80 CALL  resp
+   4.80 VOICE his
+   4.99 VOICE shoulders
+   5.20 CALL  onding and
+   5.40 CALL  he is
+   5.40 VOICE and
+   5.60 CALL  not
+   5.60 VOICE shout
+   6.00 VOICE his
+   6.18 CALL  breathing
+   6.18 VOICE name.
+   6.35 DECIDE clear_no 0.22
+   7.78 VOICE Are they responding?
+  14.68 VOICE Tap his shoulders and shout his name, are they
+  15.24 VOICE responding?
+  19.68 CALL  He is
+  20.28 CALL  breathing
+  20.65 CALL  now
+  20.71 DECIDE clear_yes 0.27
+  22.63 VOICE Look at
+  23.02 VOICE his chest.
+  24.98 VOICE Is he breathing normally?
+  27.70 VOICE If you’re not sure, say not sure.
+  28.52 CALL  Yes
+  29.49 CALL  , he is breathing
+  29.49 VOICE Okay.
+  29.56 DECIDE clear_yes 0.42
+  29.84 VOICE Keep
+  30.04 CALL  normally
+  30.10 DECIDE clear_yes 0.96
+  31.50 VOICE watching him and stay with him.
+  33.32 VOICE Tell me right away if anything
+  34.10 VOICE changes.
+  35.51 VOICE Look at his chest.
+  37.30 VOICE Is he breathing normally?
+  38.93 VOICE If you’re not sure, say not sure.
+  42.17 VOICE Gasping is not normal breathing.
+  46.51 VOICE Put the phone down on speaker.
+  48.12 VOICE Kneel beside them.
+  52.33 VOICE Put the heel of your hand in the centre of the chest, your other hand on top
+  53.40 VOICE . Keep your arms straight.
+  58.29 VOICE Push down hard and fast with the beat.
+  59.50 VOICE Let the chest come
+  60.93 VOICE back up each time.
+  70.53 VOICE You’re
+  70.91 VOICE doing well.
+  72.30 VOICE Keep going.
+  80.28 session.closed {"t":1797098506362,"event_id":"event_EuLhiY75pLUPRvUoHJk48","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLgPp3oN19kDUC0HrR66BtM

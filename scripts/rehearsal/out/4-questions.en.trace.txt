@@ -1,0 +1,58 @@
+   0.00 session.started 
+   1.72 CALL  Hello
+   2.56 CALL  ? My
+   2.85 CALL  father
+   3.42 VOICE Tap his shoulders
+   3.62 CALL  collapsed
+   4.44 CALL  . He is
+   4.62 CALL  not
+   5.02 CALL  responding
+   5.24 CALL  and he
+   5.41 CALL  is
+   5.41 VOICE I’m
+   5.65 CALL  not
+   5.85 VOICE Naadi
+   6.05 CALL  breathing
+   6.05 VOICE .
+   6.21 DECIDE clear_no 0.73
+   8.89 VOICE Get someone to call one o eight one now.
+  11.02 VOICE I’ll help until the ambulance comes.
+  12.22 VOICE Tell me what happened.
+  14.85 VOICE Tap his shoulders and shout his
+  15.07 VOICE name.
+  16.23 VOICE Is he responding?
+  19.72 CALL  How
+  20.33 CALL  deep
+  20.76 CALL  should
+  20.92 CALL  I
+  21.32 CALL  push
+  22.46 VOICE Look
+  22.85 VOICE at his chest.
+  24.02 VOICE Is he breathing normally?
+  26.65 VOICE If you’re not sure, say not sure.
+  28.83 VOICE Gasping is not normal breathing.
+  33.45 VOICE Look
+  33.84 VOICE at his chest.
+  35.23 VOICE Is he breathing normally?
+  36.44 VOICE If you’re not
+  36.97 CALL  Should
+  37.13 CALL  I
+  37.57 CALL  breathe
+  37.77 CALL  into
+  37.93 CALL  his
+  38.33 CALL  mouth
+  39.45 VOICE One
+  39.52 session.delegation.created 
+  39.84 VOICE moment,
+  40.16 TOOL  start_compressions {}
+  40.24 VOICE stay
+  40.85 VOICE with me.
+  41.31 TOOL  record {"fact":"Caller said his father collapsed, is not responding and is not breathing. Caller asked how deep to push and whether to breathe into his mouth."}
+  42.72 BRAIN No mouth-to-mouth—keep pushing in the centre of his chest, five to six centimetres deep. Follow the count and let his chest come back up after each push.
+  44.63 VOICE No mouth-to-mouth— keep pushing
+  48.45 VOICE in the centre of his chest, five to six centimetres deep.
+  52.65 VOICE Follow the count and let his chest come back up after each push.
+  58.97 VOICE You’re doing
+  59.12 VOICE well.
+  59.84 VOICE Keep going.
+  75.30 session.closed {"t":1797097776334,"event_id":"event_EuLVwqehZkisGnM7cSwQJ","type":"session.closed","reason":"connection_lost","session":{"id":"live_u0_EuLUip3oMPVsuzRaP7uHmPGx

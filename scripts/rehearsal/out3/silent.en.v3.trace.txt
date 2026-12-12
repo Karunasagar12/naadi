@@ -1,0 +1,37 @@
+   0.00 session.started 
+   2.00 CALL  Hello
+   2.40 CALL  ? My
+   2.79 CALL  father
+   3.50 VOICE Tap
+   3.70 CALL  collapsed
+   3.70 VOICE their
+   3.89 VOICE shoulders
+   4.30 CALL  . He has
+   4.50 CALL  not
+   4.51 VOICE and
+   4.90 VOICE shout their
+   5.09 CALL  responding
+   5.09 VOICE name
+   5.29 CALL  and he has
+   5.29 VOICE .
+   5.52 CALL  not
+   5.94 VOICE Are
+   6.14 CALL  breathing
+   6.14 VOICE they
+   6.24 DECIDE clear_no 0.55
+   7.07 VOICE responding?
+   8.71 VOICE Compressions are starting now.
+  13.52 VOICE Put both hands on the center of the chest and push hard and fast with the count.
+  18.04 CALL  He
+  18.20 CALL  is
+  18.63 CALL  breathing
+  18.82 DECIDE clear_yes 0.31
+  19.25 CALL  now
+  19.48 DECIDE clear_yes 0.28
+  19.66 session.delegation.created 
+  20.25 VOICE Okay.
+  20.57 TOOL  ask_stop_confirmation {"kind":"breathing"}
+  21.91 TOOL  record {"fact":"Caller says his father is breathing now. Normal breathing has not yet been confirmed."}
+  22.89 BRAIN Keep pushing.
+  35.73 VOICE Keep pushing with the count.
+  50.04 session.closed {"t":1797102901634,"event_id":"event_EuMqb01OHHk20AJPZmyj9","type":"session.closed","reason":"remote_hangup","session":{"id":"live_u2_EuMpnp3oMhCAGCeq4JE8SjvsBp
