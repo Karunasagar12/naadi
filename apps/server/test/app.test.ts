@@ -263,6 +263,10 @@ describe('security headers', () => {
     expect(cfg).toMatchObject({ stt: false, tts: false });
     expect(JSON.stringify(cfg)).not.toMatch(/pin/i);
   });
+  it('tells the web how long a simulated minute is', async () => {
+    const cfg = (await app.inject({ url: '/api/config' })).json();
+    expect(cfg.netMinuteMs).toBe(loadConfig({}).netMinuteMs);
+  });
 });
 
 describe('speech to text messages', () => {

@@ -162,3 +162,23 @@ export function suggest(facts: CopilotFacts, net: NetworkState): Suggestion[] {
     out.push({ action: 'prealert_hospital', why: 'Ambulance is on the way; the receiving hospital can get ready.' });
   return out;
 }
+
+/** Real life: one minute is 60 s. */
+export const REAL_MINUTE_MS = 60_000;
+
+/**
+ * The simulated network runs faster than real time so a demo fits in a couple of minutes
+ * (server NET_MINUTE_MS). Returns a short note saying so, or null when minutes are real or unknown.
+ */
+export function demoTimeNote(minuteMs: number | null | undefined): string | null {
+  if (minuteMs == null || !Number.isFinite(minuteMs) || minuteMs <= 0 || minuteMs === REAL_MINUTE_MS) return null;
+  const secs = Math.round((minuteMs / 1000) * 10) / 10;
+  return `demo time, 1 min = ${secs} s`;
+}
+
+/** "8 min", or "8 min · demo time, 1 min = 10 s" when the minute is not a real one. */
+export function etaText(min: number | null | undefined, minuteMs: number | null | undefined): string {
+  const base = `${min ?? '?'} min`;
+  const note = demoTimeNote(minuteMs);
+  return note ? `${base} · ${note}` : base;
+}

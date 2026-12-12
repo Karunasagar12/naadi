@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { HANDOVER_UI, LANGS, LANG_META, cprElapsedMs, isLang, stepOf, ui, type Intent, type Lang, type StepName } from '@naadi/core';
+import { HANDOVER_UI, LANGS, LANG_META, cprElapsedMs, demoTimeNote, isLang, stepOf, ui, type Intent, type Lang, type StepName } from '@naadi/core';
 import { audioEngine } from '../lib/audio';
 import { CoachRuntime, type View } from '../lib/runtime';
 import { navigate } from '../lib/router';
@@ -8,6 +8,7 @@ import { Dial, Voice } from '../components/Dial';
 import { PulseLine } from '../components/PulseLine';
 import { Caption } from '../components/Caption';
 import { QrCode } from '../components/QrCode';
+import { useNetMinuteMs } from '../lib/useNetMinute';
 
 // The call-108 alert is said on the way to the hands step, with its own button above, so it is not a dot.
 const STEPS: StepName[] = ['check', 'hands', 'push', 'handover'];
@@ -440,6 +441,8 @@ function BreathIcon() {
 
 /** Who is coming, shown with numbers and names only so it reads the same in every language. */
 function NetChips({ net }: { net: View['net'] }) {
+  const minuteMs = useNetMinuteMs();
+  const demoNote = demoTimeNote(minuteMs);
   if (!net) return null;
   const helper = net.responders.find((r) => r.status === 'arrived') ?? net.responders.find((r) => r.status === 'accepted');
   const amb = net.ambulance;
@@ -447,14 +450,14 @@ function NetChips({ net }: { net: View['net'] }) {
   return (
     <>
       {helper && (
-        <span className="chip live net" aria-label={helper.name}>
+        <span className="chip live net" aria-label={helper.name} title={demoNote ?? undefined}>
           <span aria-hidden="true">🧑‍⚕️</span> {helper.name.split(' ')[0]}
-          {helper.status === 'arrived' ? ' ✓' : helper.etaMin != null ? ` · ${helper.etaMin}′` : ''}
+          {helper.status === 'arrived' ? ' ✓' : helper.etaMin != null ? ` · ${helper.etaMin}′${demoNote ? ' demo' : ''}` : ''}
         </span>
       )}
       {amb.status !== 'none' && (
-        <span className="chip live net" aria-label={amb.unit ?? '108'}>
-          <span aria-hidden="true">🚑</span> {amb.status === 'arrived' ? '✓' : amb.etaMin != null ? `${amb.etaMin}′` : '…'}
+        <span className="chip live net" aria-label={amb.unit ?? '108'} title={demoNote ?? undefined}>
+          <span aria-hidden="true">🚑</span> {amb.status === 'arrived' ? '✓' : amb.etaMin != null ? `${amb.etaMin}′${demoNote ? ' demo' : ''}` : '…'}
         </span>
       )}
       {hosp.status !== 'none' && (

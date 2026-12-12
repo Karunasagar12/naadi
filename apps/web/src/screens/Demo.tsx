@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEMO_LANG, DEMO_SCRIPT, LANG_META, networkOf, type CopilotAction, type NetworkState } from '@naadi/core';
+import { DEMO_LANG, DEMO_SCRIPT, LANG_META, demoTimeNote, etaText, networkOf, type CopilotAction, type NetworkState } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { clock, mmss, phaseWords } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
 import { readSse } from '../lib/net';
+import { useNetMinuteMs } from '../lib/useNetMinute';
 import { Copilot } from './Console';
 
 /**
@@ -210,6 +211,7 @@ function mergeEvents(a: ServerEvent[], b: ServerEvent[]): ServerEvent[] {
 const ROLE: Record<string, string> = { nurse: 'Nurse', doctor: 'Doctor', first_aider: 'First aider', security: 'Security' };
 
 function ResponderPane({ net, now }: { net: NetworkState; now: number }) {
+  const minuteMs = useNetMinuteMs();
   const r = net.responders.find((x) => x.status === 'arrived') ?? net.responders.find((x) => x.status === 'accepted') ?? net.responders.find((x) => x.status === 'alerted');
   const declined = net.responders.filter((x) => x.status === 'declined');
   return (
@@ -224,7 +226,7 @@ function ResponderPane({ net, now }: { net: NetworkState; now: number }) {
             {ROLE[r.role]} · {r.distanceM} m away
           </div>
           <div className={`state ${r.status}`}>
-            {r.status === 'alerted' ? 'Cardiac arrest nearby. Can you go?' : r.status === 'accepted' ? `On the way · ${r.etaMin ?? '?'} min` : 'With the patient, taking turns on CPR'}
+            {r.status === 'alerted' ? 'Cardiac arrest nearby. Can you go?' : r.status === 'accepted' ? `On the way · ${etaText(r.etaMin, minuteMs)}` : 'With the patient, taking turns on CPR'}
           </div>
           {declined.length > 0 && (
             <div className="sub dim">
@@ -252,6 +254,8 @@ function lastWordsEn(events: ServerEvent[]): string | null {
 }
 
 function AmbulancePane({ net, events, cprMs, lang }: { net: NetworkState; events: ServerEvent[]; cprMs: number; lang: Summary['lang'] }) {
+  const minuteMs = useNetMinuteMs();
+  const demoNote = demoTimeNote(minuteMs);
   const a = net.ambulance;
   const words = lastWordsEn(events);
   return (
@@ -264,6 +268,7 @@ function AmbulancePane({ net, events, cprMs, lang }: { net: NetworkState; events
           <div className="big">
             {a.unit ?? '108'} <span className={a.status === 'arrived' ? 'ok' : 'hot'}>{a.status === 'arrived' ? 'on scene' : `${a.etaMin ?? '?'} min`}</span>
           </div>
+          {demoNote && a.status !== 'arrived' && <div className="sub dim">{demoNote}</div>}
           <div className="sub">
             Bystander CPR {mmss(cprMs)}
             {lang ? ` · family speaks ${LANG_META[lang].name}` : ''}
@@ -276,6 +281,7 @@ function AmbulancePane({ net, events, cprMs, lang }: { net: NetworkState; events
 }
 
 function HospitalPane({ net, events, cprAt, cprMs, lang }: { net: NetworkState; events: ServerEvent[]; cprAt: number | null; cprMs: number; lang: Summary['lang'] }) {
+  const minuteMs = useNetMinuteMs();
   const h = net.hospital;
   const handover = [...events].reverse().find((e): e is Extract<ServerEvent, { kind: 'handover' }> => e.kind === 'handover');
   return (
@@ -298,7 +304,7 @@ function HospitalPane({ net, events, cprAt, cprMs, lang }: { net: NetworkState; 
             <ul className="hlist">
               <li>Adult collapse, not breathing</li>
               {cprAt && <li>Bystander CPR since {clock(cprAt)}, {mmss(cprMs)} so far</li>}
-              {net.ambulance.status === 'dispatched' && <li>Arriving by {net.ambulance.unit}, about {net.ambulance.etaMin} min to scene</li>}
+              {net.ambulance.status === 'dispatched' && <li>Arriving by {net.ambulance.unit}, about {etaText(net.ambulance.etaMin, minuteMs)} to scene</li>}
               {lang && lang !== 'en' && <li>Family speaks {LANG_META[lang].name}</li>}
             </ul>
           )}

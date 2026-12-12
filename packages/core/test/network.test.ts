@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyNetwork, familyCue, networkOf, reduceNetwork, suggest, type NetEvent, type ResponderSeed } from '../src/network.js';
+import { demoTimeNote, emptyNetwork, etaText, familyCue, networkOf, reduceNetwork, suggest, type NetEvent, type ResponderSeed } from '../src/network.js';
 import { LINES } from '../src/lines.js';
 import { LANGS } from '../src/types.js';
 
@@ -85,5 +85,24 @@ describe('rescue network', () => {
         expect(LINES[lang][id].length).toBeGreaterThan(10);
         expect(LINES[lang][id]).not.toMatch(/\d/);
       }
+  });
+});
+
+describe('demo time label', () => {
+  it('leaves real-time ETAs alone', () => {
+    expect(demoTimeNote(60_000)).toBeNull();
+    expect(etaText(8, 60_000)).toBe('8 min');
+  });
+  it('labels sped-up ETAs as demo time', () => {
+    expect(demoTimeNote(10_000)).toBe('demo time, 1 min = 10 s');
+    expect(etaText(8, 10_000)).toBe('8 min · demo time, 1 min = 10 s');
+    expect(demoTimeNote(2_500)).toBe('demo time, 1 min = 2.5 s');
+    expect(demoTimeNote(100)).toBe('demo time, 1 min = 0.1 s');
+  });
+  it('does not guess when the minute length is unknown', () => {
+    expect(demoTimeNote(null)).toBeNull();
+    expect(demoTimeNote(undefined)).toBeNull();
+    expect(etaText(5, undefined)).toBe('5 min');
+    expect(etaText(null, 10_000)).toBe('? min · demo time, 1 min = 10 s');
   });
 });

@@ -1,11 +1,12 @@
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { LANGS, LANG_META, LINE_IDS, networkOf, suggest, type CopilotAction } from '@naadi/core';
+import { LANGS, LANG_META, LINE_IDS, etaText, networkOf, suggest, type CopilotAction } from '@naadi/core';
 import { Timeline } from '../components/Timeline';
 import { actionWords, ago, mmss, phaseTone, phaseWords, silentFor } from '../lib/format';
 import { totals, type Detail, type ServerEvent, type Summary } from '../lib/incident';
 import { navigate } from '../lib/router';
+import { useNetMinuteMs } from '../lib/useNetMinute';
 
 type Auth = 'checking' | 'out' | 'in';
 
@@ -363,6 +364,7 @@ const ACTIONS: CopilotAction[] = ['dispatch_ambulance', 'alert_responders', 'pre
  */
 /** `send` lets the demo page approve with its own session token instead of the console sign-in. */
 export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; send?: (action: string) => Promise<Response> }) {
+  const minuteMs = useNetMinuteMs();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // The demo page acts on its own run with its own token; the public console only watches.
@@ -415,14 +417,14 @@ export function Copilot({ sum, detail, send }: { sum: Summary; detail: Detail; s
           {net.responders.length > 0 && (
             <li>
               <span>Responder</span>
-              <b>{helper ? `${helper.name}, ${helper.status === 'arrived' ? 'with the patient' : `${helper.etaMin ?? '?'} min`}` : `${net.responders.length} alerted, waiting`}</b>
+              <b>{helper ? `${helper.name}, ${helper.status === 'arrived' ? 'with the patient' : etaText(helper.etaMin, minuteMs)}` : `${net.responders.length} alerted, waiting`}</b>
             </li>
           )}
           {net.ambulance.status !== 'none' && (
             <li>
               <span>Ambulance</span>
               <b>
-                {net.ambulance.unit ?? '108'} · {net.ambulance.status === 'arrived' ? 'on scene' : `${net.ambulance.etaMin ?? '?'} min`}
+                {net.ambulance.unit ?? '108'} · {net.ambulance.status === 'arrived' ? 'on scene' : etaText(net.ambulance.etaMin, minuteMs)}
               </b>
               {net.ambulance.status === 'dispatched' && !sum.ended && canAct && (
                 <button className="chip" disabled={busy != null} onClick={() => void act('ambulance_arrived')}>
