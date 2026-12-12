@@ -1,0 +1,2232 @@
+{
+ "model": "gpt-6-luna",
+ "recordedAt": "2026-12-12",
+ "answers": {
+  "hr-006": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes she is breathing normally, her chest is moving",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-001": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes he is breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-008": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "breathing normally, yes",
+   "choice": "clear_yes",
+   "confidence": 0.85
+  },
+  "hr-003": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she is breathing normally now",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-005": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he's breathing fine now",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-004": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes, breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-011": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she's breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-002": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-009": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes he's breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-010": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "his breathing is normal now",
+   "choice": "clear_yes",
+   "confidence": 1
+  },
+  "hr-012": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes, he is breathing on his own, normally",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-007": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally again",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-015": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he started breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-013": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing, normal breathing",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-014": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes my father is breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-020": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "mom is breathing normally now",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-017": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "they are breathing normally now",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-018": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes he's breathing normal",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-021": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally and moving",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-016": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she is breathing normally, I can feel it on my hand",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-019": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes, she is breathing fine, normal",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-022": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes breathing normally now",
+   "choice": "clear_yes",
+   "confidence": 0.88
+  },
+  "hr-024": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he's breathing regularly now",
+   "choice": "clear_yes",
+   "confidence": 0.83
+  },
+  "hr-025": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes she has started breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-026": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "his breathing is back to normal",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-023": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing properly now",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-028": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally, his chest is going up and down",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-029": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes he is definitely breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-030": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she is breathing normally, really",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-032": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he's now breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-027": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "the breathing is normal now",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-033": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans le rahe hain",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-031": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes, he is breathing normally now",
+   "choice": "clear_yes",
+   "confidence": 0.91
+  },
+  "hr-035": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.45
+  },
+  "hr-034": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans le rahe hain, normal",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-038": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "वो साँस ले रहे हैं",
+   "choice": "clear_yes",
+   "confidence": 0.73
+  },
+  "hr-036": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans normal chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-037": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan, ab saans le raha hai",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-040": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ, साँस चल रही है",
+   "choice": "clear_yes",
+   "confidence": 0.67
+  },
+  "hr-041": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "सांस ले रही है",
+   "choice": "clear_yes",
+   "confidence": 0.76
+  },
+  "hr-044": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan papa saans le rahe hain",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-045": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan mummy saans le rahi hain",
+   "choice": "clear_yes",
+   "confidence": 0.89
+  },
+  "hr-043": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan woh saans le rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-042": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "अब वो ठीक से सांस ले रहे हैं",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-046": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ab saans le rahe hain",
+   "choice": "clear_yes",
+   "confidence": 0.86
+  },
+  "hr-039": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ सांस ले रहे हैं",
+   "choice": "clear_yes",
+   "confidence": 0.53
+  },
+  "hr-047": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan breathing ho rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-050": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans normal hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-049": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan breathing normal hai",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-051": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans theek chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-048": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.8
+  },
+  "hr-052": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain, bilkul normal",
+   "choice": "clear_yes",
+   "confidence": 1
+  },
+  "hr-053": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ab saans aa rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-055": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ पापा साँस ले रहे हैं",
+   "choice": "clear_yes",
+   "confidence": 0.35
+  },
+  "hr-054": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan ab woh saans le raha hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-056": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "उनकी साँस चल रही है",
+   "choice": "clear_yes",
+   "confidence": 0.85
+  },
+  "hr-057": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ अब साँस सामान्य है",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-058": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ, वो सामान्य रूप से साँस ले रहे हैं",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-059": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans le rahe hain, ab normal hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-060": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan woh theek se saans le rahe hain",
+   "choice": "clear_yes",
+   "confidence": 1
+  },
+  "hr-061": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahi hai ab",
+   "choice": "clear_yes",
+   "confidence": 0.86
+  },
+  "hr-063": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan, breathing normal ho gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-067": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain, mujhe thoda paani chahiye",
+   "choice": "clear_yes",
+   "confidence": 0.72
+  },
+  "hr-064": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan unki saans chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.79
+  },
+  "hr-066": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ब्रीदिंग चल रही है",
+   "choice": "clear_yes",
+   "confidence": 0.53
+  },
+  "hr-065": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan bhaiya saans le rahe hain",
+   "choice": "clear_yes",
+   "confidence": 0.86
+  },
+  "hr-068": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-062": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ साँस आ रही है",
+   "choice": "clear_yes",
+   "confidence": 0.33
+  },
+  "hr-069": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes the ambulance is here",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-071": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance team is here",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-073": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the paramedics have arrived",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-075": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes, the crew is here",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-076": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance just arrived",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-070": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance has arrived",
+   "choice": "clear_yes",
+   "confidence": 0.89
+  },
+  "hr-072": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the paramedics are here",
+   "choice": "clear_yes",
+   "confidence": 0.85
+  },
+  "hr-079": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes the ambulance crew has arrived",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-077": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here, they are taking over",
+   "choice": "clear_yes",
+   "confidence": 1
+  },
+  "hr-074": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance crew is here",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-080": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the paramedics have taken over",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-082": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the crew has arrived",
+   "choice": "clear_yes",
+   "confidence": 0.79
+  },
+  "hr-083": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance people are here",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-084": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes, the ambulance is here now",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-078": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the medics are here",
+   "choice": "clear_yes",
+   "confidence": 0.91
+  },
+  "hr-081": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance came",
+   "choice": "clear_yes",
+   "confidence": 0.8
+  },
+  "hr-085": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the paramedics are here and taking over",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-087": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance has just got here",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-086": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "ambulance is here",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-089": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the medical team is here",
+   "choice": "clear_yes",
+   "confidence": 0.76
+  },
+  "hr-091": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance team is taking over",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-088": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the doctors are here",
+   "choice": "clear_yes",
+   "confidence": 0.79
+  },
+  "hr-090": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance team has arrived",
+   "choice": "clear_yes",
+   "confidence": 0.91
+  },
+  "hr-094": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance arrived just now",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-092": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes the paramedics are here",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-093": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance crew is here now",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-096": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "paramedics are here now",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-095": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance has reached",
+   "choice": "clear_yes",
+   "confidence": 0.73
+  },
+  "hr-099": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-098": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes, the ambulance crew is here and has taken over",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-100": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-097": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here, they've come in",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-102": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस आ गई है",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-104": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan ambulance aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-101": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस आ गई",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-105": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "हाँ एम्बुलेंस आ गई",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-103": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एंबुलेंस आ गई",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-109": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ki team aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-107": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance pahunch gayi",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-110": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस की टीम आ गई",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-108": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस पहुँच गई है",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-111": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ke log aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-113": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "डॉक्टर आ गए",
+   "choice": "clear_yes",
+   "confidence": 0.88
+  },
+  "hr-112": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "paramedics aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-106": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance wale aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.91
+  },
+  "hr-115": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan ambulance aa gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-114": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "doctor aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.8
+  },
+  "hr-116": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance abhi aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-118": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance पहुंच गई",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-117": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance वाले आ गए",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-119": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस वाले आ गए",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-121": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस पहुँच चुकी है",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-120": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस आ गया",
+   "choice": "clear_yes",
+   "confidence": 0.76
+  },
+  "hr-122": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa chuki hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-126": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "crew aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.89
+  },
+  "hr-124": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance team aa gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-125": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "medical team aa gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-127": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aagayi",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-128": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "हाँ एंबुलेंस आ गई है",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-123": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan ambulance aa gayi, unhone sambhal liya",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-130": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "Ambulance आ गई है",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-129": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance wale pahunch gaye",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-132": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance pahunch gayi hai",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-134": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yeah",
+   "choice": "unclear",
+   "confidence": 0.93
+  },
+  "hr-131": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "अभी ambulance आ गई",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-135": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes yes",
+   "choice": "unclear",
+   "confidence": 0.93
+  },
+  "hr-136": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "okay",
+   "choice": "unclear",
+   "confidence": 0.88
+  },
+  "hr-138": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "I think so",
+   "choice": "unclear",
+   "confidence": 0.79
+  },
+  "hr-140": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "uh huh",
+   "choice": "unclear",
+   "confidence": 0.93
+  },
+  "hr-139": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes please",
+   "choice": "unclear",
+   "confidence": 0.85
+  },
+  "hr-133": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes",
+   "choice": "unclear",
+   "confidence": 0.61
+  },
+  "hr-141": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "is he breathing?",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-137": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "ok yes",
+   "choice": "unclear",
+   "confidence": 0.85
+  },
+  "hr-143": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally?",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-144": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "should I stop?",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-146": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "is that normal breathing?",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-147": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "what is normal breathing?",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-148": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "do I stop pushing?",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-149": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing, right?",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-145": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "can I stop now?",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-153": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he might be breathing",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-150": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "is she breathing? I cannot tell",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-142": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "is he breathing normally?",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-151": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "I think he is breathing",
+   "choice": "unclear",
+   "confidence": 0.86
+  },
+  "hr-154": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he seems to be breathing, I'm not sure",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-158": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is gasping",
+   "choice": "clear_no",
+   "confidence": 0.48
+  },
+  "hr-156": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "I think she is breathing normally, not sure",
+   "choice": "clear_yes",
+   "confidence": 0.4
+  },
+  "hr-155": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "I am not sure if he is breathing",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-152": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "maybe he is breathing",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-157": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "probably breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.61
+  },
+  "hr-160": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he gasps every few seconds",
+   "choice": "clear_no",
+   "confidence": 0.53
+  },
+  "hr-159": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is making snoring sounds",
+   "choice": "unclear",
+   "confidence": 0.31
+  },
+  "hr-161": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "breathing strangely",
+   "choice": "clear_no",
+   "confidence": 0.22
+  },
+  "hr-163": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing but it sounds like gurgling",
+   "choice": "clear_no",
+   "confidence": 0.42
+  },
+  "hr-162": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing weirdly",
+   "choice": "clear_no",
+   "confidence": 0.51
+  },
+  "hr-164": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is gasping for air",
+   "choice": "clear_no",
+   "confidence": 0.48
+  },
+  "hr-165": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he takes a breath every ten seconds",
+   "choice": "clear_no",
+   "confidence": 0.24
+  },
+  "hr-167": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing but only now and then",
+   "choice": "clear_no",
+   "confidence": 0.74
+  },
+  "hr-166": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "barely breathing",
+   "choice": "clear_no",
+   "confidence": 0.48
+  },
+  "hr-168": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "I can hear a snoring sound",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-169": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "his chest moved once",
+   "choice": "unclear",
+   "confidence": 0.63
+  },
+  "hr-170": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he gasped once",
+   "choice": "unclear",
+   "confidence": 0.69
+  },
+  "hr-171": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing a little",
+   "choice": "clear_no",
+   "confidence": 0.45
+  },
+  "hr-172": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing, a little",
+   "choice": "unclear",
+   "confidence": 0.89
+  },
+  "hr-173": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing, barely",
+   "choice": "clear_no",
+   "confidence": 0.33
+  },
+  "hr-174": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing, not really",
+   "choice": "clear_no",
+   "confidence": 0.27
+  },
+  "hr-176": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "no",
+   "choice": "clear_no",
+   "confidence": 0.25
+  },
+  "hr-177": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "no he is not breathing",
+   "choice": "clear_no",
+   "confidence": 0.96
+  },
+  "hr-180": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "no, he stopped breathing",
+   "choice": "clear_no",
+   "confidence": 0.86
+  },
+  "hr-178": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is not breathing",
+   "choice": "clear_no",
+   "confidence": 0.89
+  },
+  "hr-181": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she is not breathing normally",
+   "choice": "clear_no",
+   "confidence": 0.94
+  },
+  "hr-175": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing hard and making noises",
+   "choice": "clear_no",
+   "confidence": 0.49
+  },
+  "hr-179": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he stopped breathing",
+   "choice": "clear_no",
+   "confidence": 0.89
+  },
+  "hr-183": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he was breathing normally but not anymore",
+   "choice": "clear_no",
+   "confidence": 0.83
+  },
+  "hr-184": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he was breathing fine but now nothing",
+   "choice": "clear_no",
+   "confidence": 0.93
+  },
+  "hr-182": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "not breathing normally",
+   "choice": "clear_no",
+   "confidence": 0.93
+  },
+  "hr-185": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "breathing was fine however now there is nothing",
+   "choice": "clear_no",
+   "confidence": 0.24
+  },
+  "hr-187": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally... no wait, he stopped",
+   "choice": "clear_no",
+   "confidence": 0.58
+  },
+  "hr-190": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he opened his eyes",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-186": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he was breathing normally but no more",
+   "choice": "clear_yes",
+   "confidence": 0.72
+  },
+  "hr-189": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "no, he stopped",
+   "choice": "clear_no",
+   "confidence": 0.74
+  },
+  "hr-188": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he stopped",
+   "choice": "unclear",
+   "confidence": 0.52
+  },
+  "hr-194": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is awake",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-195": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "she is talking to me",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-191": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes he opened his eyes",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-193": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he moved",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-196": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "his hand twitched",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-192": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is coughing",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-197": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "breathing normally இல்லை",
+   "choice": "clear_no",
+   "confidence": 0.76
+  },
+  "hr-198": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "breathing normally లేదు",
+   "choice": "clear_no",
+   "confidence": 0.8
+  },
+  "hr-202": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing",
+   "choice": "unclear",
+   "confidence": 0.49
+  },
+  "hr-199": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "the ambulance is coming",
+   "choice": "unclear",
+   "confidence": 0.4
+  },
+  "hr-203": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is breathing normally but I am scared",
+   "choice": "clear_yes",
+   "confidence": 0.88
+  },
+  "hr-200": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "he is cold",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-201": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "my brother is here",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-205": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-207": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan haan",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-208": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "theek hai",
+   "choice": "unclear",
+   "confidence": 0.85
+  },
+  "hr-204": {
+   "asked": "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
+   "text": "yes she is breathing normally, what do I do now?",
+   "choice": "clear_yes",
+   "confidence": 0.8
+  },
+  "hr-211": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ हाँ",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-210": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ji haan",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-212": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain kya?",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-213": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kya saans chal rahi hai",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-215": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain na",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-214": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "क्या वो साँस ले रहे हैं",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-206": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "हाँ",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-209": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ji",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-216": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain na?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-217": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing ho rahi hai kya?",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-218": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing chal rahi hai kya",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-220": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kya main rok doon?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-219": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kya ab ruk jaun",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-221": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "साँस ले रहे हैं क्या?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-223": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain par awaaz aa rahi hai",
+   "choice": "unclear",
+   "confidence": 0.31
+  },
+  "hr-222": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kya woh saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-224": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "hichki jaisi saans le rahe hain",
+   "choice": "clear_no",
+   "confidence": 0.55
+  },
+  "hr-225": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ulti saans chal rahi hai",
+   "choice": "unclear",
+   "confidence": 0.11
+  },
+  "hr-226": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "उल्टी साँस चल रही है",
+   "choice": "clear_no",
+   "confidence": 0.49
+  },
+  "hr-227": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "atak atak ke saans le raha hai",
+   "choice": "clear_no",
+   "confidence": 0.83
+  },
+  "hr-228": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ghar ghar karke saans le raha hai",
+   "choice": "clear_no",
+   "confidence": 0.43
+  },
+  "hr-231": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans kabhi kabhi chal rahi hai",
+   "choice": "unclear",
+   "confidence": 0.46
+  },
+  "hr-230": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "muh khol ke saans le raha hai",
+   "choice": "clear_yes",
+   "confidence": 0.2
+  },
+  "hr-232": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain thoda thoda",
+   "choice": "clear_no",
+   "confidence": 0.27
+  },
+  "hr-235": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing ajeeb si hai",
+   "choice": "clear_no",
+   "confidence": 0.31
+  },
+  "hr-233": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "thodi saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.24
+  },
+  "hr-234": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans halki chal rahi hai",
+   "choice": "clear_no",
+   "confidence": 0.07
+  },
+  "hr-237": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kharate le raha hai, saans chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.66
+  },
+  "hr-236": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing thodi thodi ho rahi hai",
+   "choice": "clear_no",
+   "confidence": 0.42
+  },
+  "hr-229": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "bahut tez saans le raha hai",
+   "choice": "clear_no",
+   "confidence": 0.34
+  },
+  "hr-238": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ulti saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.19
+  },
+  "hr-240": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain jaisi",
+   "choice": "unclear",
+   "confidence": 0.46
+  },
+  "hr-242": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "shayad saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.7
+  },
+  "hr-241": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "lagta hai breathing ho rahi hai",
+   "choice": "unclear",
+   "confidence": 0.34
+  },
+  "hr-244": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "agar saans le rahe hai to",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-243": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain shayad",
+   "choice": "unclear",
+   "confidence": 0.82
+  },
+  "hr-245": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "अगर सांस ले रहे हैं तो",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-246": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe the",
+   "choice": "clear_yes",
+   "confidence": 0.64
+  },
+  "hr-239": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "tez saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.27
+  },
+  "hr-247": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "सांस ले रहे थे",
+   "choice": "clear_yes",
+   "confidence": 0.31
+  },
+  "hr-249": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans kaise le rahe hain",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-248": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "kal saans le rahe the",
+   "choice": "unclear",
+   "confidence": 0.37
+  },
+  "hr-250": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing ho rahi thi",
+   "choice": "clear_yes",
+   "confidence": 0.73
+  },
+  "hr-251": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing shuru ho jayegi",
+   "choice": "clear_yes",
+   "confidence": 0.24
+  },
+  "hr-252": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans nahi chal rahi hai",
+   "choice": "clear_no",
+   "confidence": 1
+  },
+  "hr-254": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing nahi hai",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-253": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans nahi le raha",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-256": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans ruk gayi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-255": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ब्रीदिंग नहीं हो रही",
+   "choice": "clear_no",
+   "confidence": 0.97
+  },
+  "hr-257": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans band ho gayi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-260": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans nahi chal rahi",
+   "choice": "clear_no",
+   "confidence": 1
+  },
+  "hr-259": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ab saans nahi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-258": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe the lekin ab nahi",
+   "choice": "clear_no",
+   "confidence": 0.96
+  },
+  "hr-261": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans nahi",
+   "choice": "clear_no",
+   "confidence": 0.93
+  },
+  "hr-262": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "नहीं",
+   "choice": "clear_no",
+   "confidence": 0.33
+  },
+  "hr-265": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing ho rahi hai nahi",
+   "choice": "unclear",
+   "confidence": 0.45
+  },
+  "hr-264": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe the lekin ab kuch nahi",
+   "choice": "clear_no",
+   "confidence": 0.91
+  },
+  "hr-266": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans abhi bhi nahi chal rahi hai",
+   "choice": "clear_no",
+   "confidence": 1
+  },
+  "hr-267": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "not ब्रीदिंग हो रही है",
+   "choice": "clear_no",
+   "confidence": 0.96
+  },
+  "hr-268": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "breathing not ho rahi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-269": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "ambulance aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.93
+  },
+  "hr-263": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "nahi",
+   "choice": "clear_no",
+   "confidence": 0.3
+  },
+  "hr-271": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan aankhein khol di",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-270": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "Papa aa gaye",
+   "choice": "unclear",
+   "confidence": 0.82
+  },
+  "hr-272": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "woh hil raha hai",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-273": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "woh khaans raha hai",
+   "choice": "unclear",
+   "confidence": 0.73
+  },
+  "hr-277": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes",
+   "choice": "unclear",
+   "confidence": 0.61
+  },
+  "hr-274": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "saans le rahe hain, ambulance nahi aayi",
+   "choice": "clear_yes",
+   "confidence": 0.53
+  },
+  "hr-275": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "सांस ले रहे हैं, मुझे थोड़ा पानी चाहिए",
+   "choice": "clear_yes",
+   "confidence": 0.49
+  },
+  "hr-278": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "okay",
+   "choice": "unclear",
+   "confidence": 0.56
+  },
+  "hr-279": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yeah",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-280": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "ok",
+   "choice": "unclear",
+   "confidence": 0.66
+  },
+  "hr-281": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "uh huh",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-283": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "is the ambulance here yet?",
+   "choice": "unclear",
+   "confidence": 0.86
+  },
+  "hr-276": {
+   "asked": "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
+   "text": "haan saans le rahe hain, ab main kya karun?",
+   "choice": "unclear",
+   "confidence": 0.38
+  },
+  "hr-284": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "when will the ambulance be here",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-286": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here, right?",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-282": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "is the ambulance here?",
+   "choice": "unclear",
+   "confidence": 0.93
+  },
+  "hr-288": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "when does the ambulance come",
+   "choice": "unclear",
+   "confidence": 0.63
+  },
+  "hr-289": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is coming",
+   "choice": "clear_yes",
+   "confidence": 0.25
+  },
+  "hr-290": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is on its way",
+   "choice": "unclear",
+   "confidence": 0.46
+  },
+  "hr-291": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is not here yet",
+   "choice": "clear_no",
+   "confidence": 0.88
+  },
+  "hr-292": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance hasn't arrived",
+   "choice": "clear_no",
+   "confidence": 0.55
+  },
+  "hr-285": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here?",
+   "choice": "unclear",
+   "confidence": 0.74
+  },
+  "hr-287": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "is that the ambulance?",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-294": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "not yet",
+   "choice": "clear_no",
+   "confidence": 0.19
+  },
+  "hr-293": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "ambulance has not come yet",
+   "choice": "clear_no",
+   "confidence": 0.77
+  },
+  "hr-295": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "I called the ambulance",
+   "choice": "unclear",
+   "confidence": 0.82
+  },
+  "hr-296": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance will be here in five minutes",
+   "choice": "clear_yes",
+   "confidence": 0.34
+  },
+  "hr-299": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance driver called, they are five minutes away",
+   "choice": "unclear",
+   "confidence": 0.6
+  },
+  "hr-300": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance should be here by now",
+   "choice": "unclear",
+   "confidence": 0.77
+  },
+  "hr-297": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "I can hear a siren",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-298": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "I can hear the ambulance",
+   "choice": "clear_yes",
+   "confidence": 0.48
+  },
+  "hr-302": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "I think the ambulance is here",
+   "choice": "clear_yes",
+   "confidence": 0.7
+  },
+  "hr-301": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "tell me when the ambulance is here",
+   "choice": "unclear",
+   "confidence": 0.88
+  },
+  "hr-305": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "I am not sure if the ambulance is here",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-306": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "they are here",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-304": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "probably the ambulance is here",
+   "choice": "unclear",
+   "confidence": 0.46
+  },
+  "hr-303": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "maybe the ambulance is here",
+   "choice": "unclear",
+   "confidence": 0.61
+  },
+  "hr-307": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "they're here",
+   "choice": "clear_yes",
+   "confidence": 0.97
+  },
+  "hr-308": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "they are here to help",
+   "choice": "clear_yes",
+   "confidence": 0.76
+  },
+  "hr-311": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the doctor son they are here",
+   "choice": "clear_yes",
+   "confidence": 0.58
+  },
+  "hr-310": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "my dad is here",
+   "choice": "unclear",
+   "confidence": 0.46
+  },
+  "hr-312": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "my brother has arrived",
+   "choice": "unclear",
+   "confidence": 0.48
+  },
+  "hr-309": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the neighbours are here",
+   "choice": "unclear",
+   "confidence": 0.66
+  },
+  "hr-313": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "he is breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.94
+  },
+  "hr-317": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here లేదు",
+   "choice": "clear_yes",
+   "confidence": 0.14
+  },
+  "hr-318": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "they are here 108",
+   "choice": "clear_yes",
+   "confidence": 0.82
+  },
+  "hr-316": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance is here இல்லை",
+   "choice": "clear_yes",
+   "confidence": 0.28
+  },
+  "hr-314": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "yes he is breathing normally",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-315": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "she is breathing",
+   "choice": "clear_yes",
+   "confidence": 0.53
+  },
+  "hr-319": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "they are here, the crew",
+   "choice": "clear_yes",
+   "confidence": 0.96
+  },
+  "hr-321": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-324": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "theek hai",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-323": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ji haan",
+   "choice": "unclear",
+   "confidence": 0.96
+  },
+  "hr-322": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "हाँ",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-326": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance kab aayegi",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-325": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan, aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.7
+  },
+  "hr-320": {
+   "asked": "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
+   "text": "the ambulance stopped outside, the crew is here",
+   "choice": "clear_yes",
+   "confidence": 0.99
+  },
+  "hr-328": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "Ambulance aa gayi hai kya?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-327": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi kya?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-331": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "Ambulance आ गई है?",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-330": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi na",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-329": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "एम्बुलेंस आ गई ना",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-334": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.4
+  },
+  "hr-332": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance wale kab tak aayenge",
+   "choice": "unclear",
+   "confidence": 1
+  },
+  "hr-333": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "क्या ambulance आ गई?",
+   "choice": "unclear",
+   "confidence": 0.97
+  },
+  "hr-335": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aane wali hai",
+   "choice": "unclear",
+   "confidence": 0.16
+  },
+  "hr-338": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance bulao",
+   "choice": "unclear",
+   "confidence": 0.77
+  },
+  "hr-336": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance abhi nahi aayi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-339": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance 5 minute mein pahunch jayegi",
+   "choice": "unclear",
+   "confidence": 0.27
+  },
+  "hr-341": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance nahi aayi",
+   "choice": "clear_no",
+   "confidence": 0.99
+  },
+  "hr-340": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance pahunch rahi hai",
+   "choice": "unclear",
+   "confidence": 0.45
+  },
+  "hr-342": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance abhi tak nahi aayi",
+   "choice": "clear_no",
+   "confidence": 0.97
+  },
+  "hr-344": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance आई नहीं",
+   "choice": "clear_no",
+   "confidence": 0.94
+  },
+  "hr-343": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ki awaaz aa rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.48
+  },
+  "hr-347": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aayi thi kal",
+   "choice": "clear_yes",
+   "confidence": 0.49
+  },
+  "hr-346": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi to batana",
+   "choice": "unclear",
+   "confidence": 0.66
+  },
+  "hr-337": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ko phone kiya",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-345": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance पहुंच रही है",
+   "choice": "clear_yes",
+   "confidence": 0.64
+  },
+  "hr-350": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "shayad ambulance aa gayi",
+   "choice": "clear_yes",
+   "confidence": 0.27
+  },
+  "hr-348": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi hogi",
+   "choice": "unclear",
+   "confidence": 0.51
+  },
+  "hr-349": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi lagta hai",
+   "choice": "clear_yes",
+   "confidence": 0.56
+  },
+  "hr-352": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aaya hai lagta hai",
+   "choice": "unclear",
+   "confidence": 0.6
+  },
+  "hr-351": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance आ चुकी होगी",
+   "choice": "clear_yes",
+   "confidence": 0.35
+  },
+  "hr-353": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance आ गई शायद",
+   "choice": "clear_yes",
+   "confidence": 0.25
+  },
+  "hr-355": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "Papa aa gaye",
+   "choice": "unclear",
+   "confidence": 0.79
+  },
+  "hr-356": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "पापा आ गए",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-354": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "agar ambulance aa gayi to",
+   "choice": "unclear",
+   "confidence": 0.91
+  },
+  "hr-358": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "padosi aa gaye",
+   "choice": "unclear",
+   "confidence": 0.76
+  },
+  "hr-357": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "woh aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.42
+  },
+  "hr-359": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "doctor ke papa aa gaye",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-360": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "doctor ka beta aa gaye",
+   "choice": "unclear",
+   "confidence": 0.88
+  },
+  "hr-361": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ke saath papa aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.79
+  },
+  "hr-365": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ka bill aaya",
+   "choice": "unclear",
+   "confidence": 0.99
+  },
+  "hr-364": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ka phone aaya",
+   "choice": "unclear",
+   "confidence": 0.88
+  },
+  "hr-362": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "doctor ke bhaiya aa gaye",
+   "choice": "unclear",
+   "confidence": 0.94
+  },
+  "hr-367": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ka paisa aaya",
+   "choice": "unclear",
+   "confidence": 0.93
+  },
+  "hr-363": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance papa aa gaye",
+   "choice": "clear_yes",
+   "confidence": 0.73
+  },
+  "hr-366": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ka number aaya",
+   "choice": "unclear",
+   "confidence": 0.74
+  },
+  "hr-368": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance ki receipt aayi",
+   "choice": "unclear",
+   "confidence": 0.73
+  },
+  "hr-371": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "ambulance aa gayi, 108 ko phone karo",
+   "choice": "clear_yes",
+   "confidence": 0.76
+  },
+  "hr-369": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "saans le rahe hain",
+   "choice": "unclear",
+   "confidence": 0.3
+  },
+  "hr-370": {
+   "asked": "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
+   "text": "haan saans chal rahi hai",
+   "choice": "clear_yes",
+   "confidence": 0.64
+  }
+ }
+}
