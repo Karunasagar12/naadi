@@ -56,6 +56,9 @@ export interface View {
 /** How many times speech can push a question's no-answer wait back by 6 s. */
 const MAX_NOISE_EXTENSIONS = 2;
 
+/** Speech that begins, or is final, within this long of Naadi's own voice ending is treated as its echo. */
+const ECHO_WINDOW_MS = 1500;
+
 const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   YES: 'yes',
   NO: 'no',
@@ -97,6 +100,11 @@ export class CoachRuntime {
   /** NO_VOICE is spoken once per session, however often listening drops. */
   private toldNoVoice = false;
   private noVoicePending = false;
+  private noVoiceQueued = false;
+  /** When Naadi last stopped speaking, and whether the current utterance began under its voice: both mean an echo, not a rescuer. */
+  private spokeEndAt = 0;
+  private echoSuspect = false;
+  private offSpeaking: (() => void) | null = null;
 
   constructor(
     readonly mode: Mode,
@@ -131,6 +139,9 @@ export class CoachRuntime {
       if (this.sync.online) this.stt?.reconnect();
     });
     if (lang) audio.preload(lang, LINE_IDS);
+    this.offSpeaking = audio.onSpeaking((speaking) => {
+      if (!speaking) this.spokeEndAt = Date.now();
+    });
   }
 
   // ---------- subscription for React ----------
@@ -206,11 +217,17 @@ export class CoachRuntime {
    * is not known before that), then speaks NO_VOICE once.
    */
   private sayNoVoice() {
-    if (!this.noVoicePending || this.toldNoVoice || this.disposed) return;
+    if (!this.noVoicePending || this.toldNoVoice || this.noVoiceQueued || this.disposed) return;
     if (this.s.phase === 'IDLE' || this.s.phase === 'LISTEN') return;
-    this.toldNoVoice = true;
-    this.noVoicePending = false;
-    void this.speak(this.s.lang, 'NO_VOICE');
+    this.noVoiceQueued = true;
+    // Only counts as told once the line has started playing. A phase change can drop it from the queue first; then it is queued again.
+    void this.speak(this.s.lang, 'NO_VOICE', () => {
+      this.toldNoVoice = true;
+      this.noVoicePending = false;
+    }).then(() => {
+      this.noVoiceQueued = false;
+      this.sayNoVoice();
+    });
   }
 
   dispose() {
@@ -220,6 +237,7 @@ export class CoachRuntime {
     for (const t of this.scriptTimers) clearTimeout(t);
     this.audio.stopBeat();
     this.audio.cancelSpeech();
+    this.offSpeaking?.();
     this.stt?.stop();
     this.net?.stop();
     void this.wakeLock?.release().catch(() => undefined);
@@ -291,11 +309,14 @@ export class CoachRuntime {
     }
     if (h.intent) this.dispatch({ type: 'INTENT', intent: h.intent, source: 'voice', now });
     else this.replyNoMatch(now);
+    this.echoSuspect = false; // that utterance is done
   }
 
   /** Nothing matched: one short "say it again, or tap a button", rate-limited. Speech only; no event reaches the machine. */
   private replyNoMatch(now: number) {
     if (this.scripted) return; // the demo's rescuer is a script, not a person who needs prompting
+    // A final just after (or begun during) Naadi's own voice is its echo, not the rescuer.
+    if (this.echoSuspect || now - this.spokeEndAt < ECHO_WINDOW_MS) return;
     const d = decideNoMatch({ phase: this.s.phase, episode: this.episode, stretch: this.stretch, now, speaking: this.audio.speaking, questionSpoken: this.timers.has('answer') }, this.noMatch);
     this.noMatch = d.memory;
     if (d.reply) void this.speak(this.s.lang, 'NO_MATCH');
@@ -343,6 +364,7 @@ export class CoachRuntime {
    * MAX_NOISE_EXTENSIONS per question so a noisy room can't hold the question open forever.
    */
   private onTalking(talking: boolean) {
+    if (talking) this.echoSuspect = this.audio.speaking || Date.now() - this.spokeEndAt < ECHO_WINDOW_MS;
     if (talking && this.timers.has('answer') && this.noiseExtensions < MAX_NOISE_EXTENSIONS) {
       this.noiseExtensions++;
       this.clearTimer('answer');
@@ -418,8 +440,9 @@ export class CoachRuntime {
     }
   }
 
-  private speak(lang: Lang, line: LineId) {
+  private speak(lang: Lang, line: LineId, onStart?: () => void) {
     return this.audio.say(lang, line, (durationMs) => {
+      onStart?.();
       this.patch({ caption: { lang, line, startedAt: performance.now(), durationMs }, voiceOk: this.audio.voiceOk });
     });
   }

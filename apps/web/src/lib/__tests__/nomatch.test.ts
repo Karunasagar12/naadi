@@ -80,6 +80,37 @@ describe('no-match reply and listening-off voice', () => {
       rt.dispose();
     });
 
+    it('ignores unmatched finals right after Naadi stopped speaking (echo of its own voice)', async () => {
+      const rt = await live();
+      audio.setSpeaking(true);
+      audio.setSpeaking(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      unmatched('are they breathing');
+      await settle();
+      expect(count('NO_MATCH')).toBe(0);
+      await vi.advanceTimersByTimeAsync(1000); // the echo window is over
+      unmatched('what do I do');
+      await settle();
+      expect(count('NO_MATCH')).toBe(1);
+      rt.dispose();
+    });
+
+    it('ignores a final whose speech started while Naadi was speaking', async () => {
+      const rt = await live();
+      audio.setSpeaking(true);
+      FakeWebSocket.last.serverSend({ type: 'speech_start' });
+      audio.setSpeaking(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      unmatched('echo of the question');
+      await settle();
+      expect(count('NO_MATCH')).toBe(0);
+      FakeWebSocket.last.serverSend({ type: 'speech_start' }); // a fresh, real utterance
+      unmatched('what do I do');
+      await settle();
+      expect(count('NO_MATCH')).toBe(1);
+      rt.dispose();
+    });
+
     it('is not spoken over Naadi itself', async () => {
       const rt = await live();
       audio.speaking = true;
@@ -250,6 +281,33 @@ describe('no-match reply and listening-off voice', () => {
       expect(audio.beating).toBe(true);
       expect(audio.stopBeat).not.toHaveBeenCalled();
       expect(count('NO_VOICE')).toBe(1);
+      expect(audio.said.filter((x) => x.line === 'NO_VOICE')).toHaveLength(1);
+      rt.dispose();
+    });
+
+    it('a NO_VOICE dropped by a phase change before it played is queued again, and spoken exactly once', async () => {
+      installBrowser({ mic: 'denied' });
+      const Runtime = await load();
+      audio.holdStart = true; // lines wait in the queue until they can start
+      const rt = new Runtime('practice', 'en', audio.asEngine());
+      await rt.start();
+      await settle();
+      expect(rt.snapshot().stt).toBe('denied');
+      rt.tap('NO'); // phase change: cancelSpeech drops the queued NO_VOICE
+      await settle();
+      rt.tap('NOT_BREATHING');
+      rt.ready();
+      await settle();
+      expect(rt.snapshot().state.phase).toBe('CPR');
+      audio.startQueued();
+      await settle();
+      expect(count('NO_VOICE')).toBe(1);
+      rt.tap('BREATHING'); // more phase changes afterwards: no repeat
+      await settle();
+      audio.startQueued();
+      await settle();
+      expect(count('NO_VOICE')).toBe(1);
+      expect(audio.beating).toBe(true);
       rt.dispose();
     });
 
