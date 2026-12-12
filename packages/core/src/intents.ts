@@ -653,10 +653,13 @@ const COND_OR_QUESTION = new Set([
   'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
   'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
 ]);
-function conditionalOrQuestion(words: string[]): boolean {
-  // Tamil "-naa/-aal" and Telugu "-ithe/-te" conditionals.
-  return words.some((w) => COND_OR_QUESTION.has(w) || /(naa|ndhaal|aal|ithe)$/.test(w) || /(ால்|ன்னா|தால்|ఇతే|ఐతే|టే)$/.test(w));
+/** Tamil "-naa/-aal" and Telugu "-ithe/-te" conditional endings. Not for Hindi: "haal", "saal", "kamaal", "khayal", "sawaal" end the same way. */
+const TA_TE_CONDITIONAL = /(naa|ndhaal|aal|ithe)$|(ால்|ன்னா|தால்|ఇతే|ఐతే|టే)$/;
+function conditionalOrQuestion(words: string[], taTeEndings: boolean): boolean {
+  return words.some((w) => COND_OR_QUESTION.has(w) || (taTeEndings && TA_TE_CONDITIONAL.test(w)));
 }
+/** Time words that make breathing something other than now ("kal", "pehle"). */
+const NOT_TODAY = new Set(['kal', 'kaal', 'pehle', 'yesterday', 'earlier', 'tomorrow', 'कल', 'पहले', 'నిన్న']);
 /** Closed list for "ambulance ... has come": crew nouns, adverbs and emphasis only, never a possessive. */
 const ARRIVAL_GAP = new Set([
   'ab', 'abhi', 'bhi', 'hi', 'aakhir', 'akhir', 'finally', 'wale', 'wali', 'waale', 'waali', 'vale', 'vali', 'ippo', 'ippodhu', 'vandhu', 'ippudu',
@@ -681,7 +684,7 @@ function phraseEnd(words: string[], phrase: string, from: number, limit: number)
 /** "ambulance + has come" in this language, however the pieces are spelt, or null. */
 function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
   const words = norm.split(' ');
-  if (words.some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(words)) return null;
+  if (words.some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
   const lw = LOANWORDS[lang];
   const at = loanwordAt(words, lw.ambulance, AMBULANCE_LATIN);
   if (at < 0) return null;
@@ -708,7 +711,7 @@ function loanBreathing(norm: string, lang: LoanLang): { intent: 'NOT_BREATHING' 
   const has = (list: string[]) => list.some((n) => containsPhrase(norm, n));
   if (has(lw.negation) || has(lw.weak) || EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return { intent: 'NOT_BREATHING', phrase };
   if (has(lw.doubt) || EN_DOUBT.test(norm)) return { intent: 'UNSURE', phrase };
-  if (words.some((w) => TAG_QUESTION.has(w)) || conditionalOrQuestion(words)) return null;
+  if (words.some((w) => TAG_QUESTION.has(w) || NOT_TODAY.has(w)) || conditionalOrQuestion(words, lang !== 'hi')) return null;
   let from = at + 1;
   while (from < words.length && GAP_PARTICLES.has(words[from]!)) from++;
   for (const v of lw.breathes) {
@@ -754,7 +757,7 @@ export function matchIntent(text: string, lang: Lang | null): Match | null {
     if (asked && NOT_A_QUESTION.includes(intent)) return false;
     if (cancelled(norm, intent, cancelLangs)) return false;
     // News, calls, plans and the past are not the crew standing there ("ambulance ka phone aaya", "... aayi thi kal").
-    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' ')))) return false;
+    if ((intent === 'AMBULANCE' || intent === 'ARRIVED') && (set === ROMANISED || LOAN_LANGS.some((l) => set === PHRASES[l])) && (norm.split(' ').some((w) => NOT_AN_ARRIVAL.has(w)) || conditionalOrQuestion(norm.split(' '), set !== PHRASES.hi))) return false;
     if (set === EN || LATIN.test(phrase)) {
       if (intent === 'YES') return !EN_NEGATION.test(norm);
       if (negatedBefore(norm, normalize(phrase))) return false;

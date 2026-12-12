@@ -406,3 +406,17 @@ describe('coordinator additions to the second review', () => {
     expect(heard(text, lang)).not.toBe('AMBULANCE');
   });
 });
+
+describe('Hindi words that end like Tamil/Telugu conditionals', () => {
+  it.each(['ambulance aa gayi, bura haal hai', 'ambulance aa gayi, kamaal ho gaya', 'ambulance aa gayi, khayal rakhna', 'ambulance aa gayi, sawaal mat karo', 'ambulance aa gayi is saal'])('hi: "%s" is still AMBULANCE', (t) => {
+    expect(heard(t, 'hi')).toBe('AMBULANCE');
+  });
+  it('the Tamil and Telugu conditional endings still refuse', () => {
+    expect(heard('ambulance vandhuchu irundhaal', 'ta')).not.toBe('AMBULANCE');
+    expect(heard('ambulance vachindi aithe', 'te')).not.toBe('AMBULANCE');
+    expect(heard('breathing irukku irundhaal', 'ta')).not.toBe('BREATHING');
+  });
+  it('agar, jab, to and kal refuse BREATHING as well as arrival', () => {
+    for (const t of ['agar breathing ho rahi hai', 'jab breathing ho rahi hai', 'breathing ho rahi hai to', 'breathing ho rahi hai kal']) expect(heard(t, 'hi')).not.toBe('BREATHING');
+  });
+});
