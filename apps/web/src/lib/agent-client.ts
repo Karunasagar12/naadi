@@ -223,8 +223,12 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   };
   let floorTimer: ReturnType<typeof setTimeout> | undefined;
   let floorFailed = false;
+  /** The floor was handed to this page. It can arrive before the answer is applied, so it is state, not a timer's business. */
+  let floorGranted = false;
+  /** The id the server returned with the prepared session: `ready` carries it, so a stale page cannot take the floor. */
+  let handoverId: string | undefined;
   const failFloor = () => {
-    if (floorFailed || closed) return;
+    if (floorFailed || floorGranted || closed) return;
     floorFailed = true;
     release(); // closes the stream, the media path and the microphone; the voice stays muted: the call goes on
     d.onFloorFailed?.();
@@ -232,13 +236,14 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const ready = () => {
     if (readySent || closed) return;
     readySent = true;
-    if (!d.fromCall) return post('ready', {});
+    const body = handoverId ? { handoverId } : {};
+    if (!d.fromCall) return post('ready', body);
     // From a call link, a refused ready (the server did not take the screen) means this page must stay silent.
-    void attempt('ready', {}).then((r) => {
+    void attempt('ready', body).then((r) => {
       if (r.kind === 'ok') return;
       if (r.kind === 'final') return failFloor();
       setTimeout(() => {
-        if (!closed) void attempt('ready', {}).then((r2) => r2.kind === 'final' && failFloor());
+        if (!closed) void attempt('ready', body).then((r2) => r2.kind === 'final' && failFloor());
       }, r.afterMs);
     });
   };
@@ -310,7 +315,9 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
-    const { sdp } = (await res.json()) as { sdp: string };
+    const answer = (await res.json()) as { sdp: string; handoverId?: unknown };
+    const sdp = answer.sdp;
+    if (typeof answer.handoverId === 'string') handoverId = answer.handoverId;
     // Subscribe before the answer is applied: the stream's first events (the floor, and the mute while the screen
     // waits) must not be missed, and the media path cannot make sound before it has the answer.
     stream = openStream();
@@ -319,7 +326,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     release();
     throw err instanceof AgentConnectError ? err : new AgentConnectError('connect_failed');
   }
-  if (d.fromCall) floorTimer = setTimeout(failFloor, FLOOR_WAIT_MS);
+  if (d.fromCall && !floorGranted) floorTimer = setTimeout(failFloor, FLOOR_WAIT_MS);
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),
@@ -347,6 +354,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
     if (ev.event === 'floor' && ev.data?.holder === 'web') {
+      floorGranted = true;
       clearTimeout(floorTimer);
       muter.hold?.(false); // the only thing that lifts a call link's silence
     }

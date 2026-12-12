@@ -16,6 +16,7 @@ class FakeChannel {
 class FakePC {
   static last: FakePC;
   static neverIce = false;
+  static holdRemote: Promise<void> | null = null;
   ontrack: ((e: { track: unknown; streams?: unknown[] }) => void) | null = null;
   iceGatheringState = 'new';
   connectionState = 'new';
@@ -54,6 +55,7 @@ class FakePC {
   }
   async setRemoteDescription(d: { type: string; sdp: string }) {
     log('setRemote');
+    if (FakePC.holdRemote) await FakePC.holdRemote;
     this.remote = d;
   }
   addEventListener(n: string, cb: () => void) {
@@ -112,9 +114,96 @@ function setup(over: { status?: number } = {}) {
 beforeEach(() => {
   calls.length = 0;
   FakePC.neverIce = false;
+  FakePC.holdRemote = null;
   vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
+
+describe('connectAgent: the early floor event and the prepared-session id', () => {
+  it('a floor event that arrives while setRemoteDescription is still pending is not undone by a timer created afterwards', async () => {
+    const s = setup();
+    const failed = vi.fn();
+    Object.assign(s.deps, { fromCall: true, onFloorFailed: failed });
+    let release!: () => void;
+    FakePC.holdRemote = new Promise<void>((r) => (release = r));
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(s.streams).toHaveLength(1); // subscribed before the answer is applied
+    s.streams[0]!.emit('floor', { holder: 'web' }); // the early event
+    expect(s.audioEl.muted).toBe(false);
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    await p;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(failed).not.toHaveBeenCalled();
+    expect(FakePC.last.closed).toBe(false);
+    expect(s.streams[0]!.closed).toBe(false);
+    expect(s.audioEl.muted).toBe(false);
+  });
+
+  it('without an early floor event the give-up timer still closes a page that is never handed the floor', async () => {
+    const s = setup();
+    const failed = vi.fn();
+    Object.assign(s.deps, { fromCall: true, onFloorFailed: failed });
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('the floor granted twice, or before and after, never arms the timer', async () => {
+    const s = setup();
+    const failed = vi.fn();
+    Object.assign(s.deps, { fromCall: true, onFloorFailed: failed });
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('ready carries the id the server returned with the prepared session', async () => {
+    const s = setup();
+    s.fetchMock.mockImplementation(async (url: string) => ({ ok: true, status: url.endsWith('/session') ? 201 : 204, json: async () => ({ sdp: 'ANSWER', handoverId: 'h-42' }) }) as unknown as Response);
+    Object.assign(s.deps, { fromCall: true });
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    conn.clipEnded('START');
+    await vi.advanceTimersByTimeAsync(5);
+    const ready = s.fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/ready'));
+    expect(ready).toHaveLength(1);
+    expect(JSON.parse((ready[0]![1] as RequestInit).body as string)).toEqual({ handoverId: 'h-42' });
+  });
+
+  it('a plain session has no id and sends an empty ready', async () => {
+    const s = setup();
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    conn.clipEnded('START');
+    await vi.advanceTimersByTimeAsync(5);
+    const ready = s.fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/ready'));
+    expect(JSON.parse((ready[0]![1] as RequestInit).body as string)).toEqual({});
+  });
+
+  it('a 409 on ready (stale id) from a call link closes the page, silent', async () => {
+    const s = setup();
+    const failed = vi.fn();
+    s.fetchMock.mockImplementation(async (url: string) => (url.endsWith('/ready') ? ({ ok: false, status: 409, json: async () => ({}) } as Response) : ({ ok: true, status: 201, json: async () => ({ sdp: 'A', handoverId: 'x' }) } as Response)));
+    Object.assign(s.deps, { fromCall: true, onFloorFailed: failed });
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    const conn = await p;
+    conn.clipEnded('START');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(s.audioEl.muted).toBe(true);
+  });
+});
 
 describe('connectAgent: a page opened from a call link stays silent until the floor is the screen\'s', () => {
   const callDeps = (over: Partial<Record<string, unknown>> = {}) => {
