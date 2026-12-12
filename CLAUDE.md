@@ -4,6 +4,22 @@ Guidance for every agent working in this repository. Read it fully before starti
 
 Naadi is a hands-free, multilingual CPR coach plus a simulated rescue network (108 console, responder, ambulance, hospital). It is a finalist in the Scaler x Wispr Flow "India Runs on Voice" hackathon (Healthcare track). Finale: Sun 13 Dec 2026, Bengaluru. The idea and design are fixed: polish and harden, never change what Naadi is.
 
+## Direction on this branch: the agent coach (owner's decision, 12 Dec 2026)
+
+This branch, `agent-coach`, builds a new way into Naadi that the owner approved on 12 Dec 2026: an AI agent that coaches CPR by voice, reached by a phone call and an SMS link. Read `docs/superpowers/specs/2026-12-12-naadi-agent-coach-design.md` before any work here. Plans are in `docs/superpowers/plans/`.
+
+On this branch the following replace the older rules further down, where they conflict:
+
+- **Scope.** The agent coach, its family screens, the phone line and the presenter's "leash" page are in scope. The 108 console, `/demo` and the simulated network are not developed further, and issue #7 is not built.
+- **Safety invariant.** Once compressions start, only a confirmed "breathing" or "ambulance crew is here" (or a button press) stops them. The agent may decide everything else, including starting compressions early. Every tool call goes through the gate in `packages/core/src/agent.ts`; the stop is enforced there, in code, never by a prompt. Never weaken or delete the randomised invariant tests (`machine.test.ts`, `agent-invariant.test.ts`).
+- **The pace is a clock.** No model times or generates the count. The tick sound and the pulsing circle are gone from the new screens; a spoken count replaces them.
+- **Spoken lines.** The hand-written lines in `lines.ts` stay the preferred wording for fixed moments. For now the reasoning model may word medical answers itself within the rule sheet in the design doc; every such answer is logged.
+- **Models.** Coding workers run on Sonnet 5.5; Opus 5.5 only for a second opinion; Codex second opinions run on `gpt-6.1-terra`.
+- **Branches.** Work branches start from `origin/agent-coach` and open pull requests into `agent-coach`, not `main`. `main` stays the working backup app and the only thing Railway deploys. `agent-coach` merges to `main` only when the owner says so.
+- **Keys.** New key names (OpenAI, Twilio, Vobiz) follow the same rule: names in `.env.example` and the README, values never in the repo, logs, chat, PRs or issues.
+
+Everything else below still applies: claim only what runs, never "clinically reviewed", never press Live mode's Call 108, no Railway CLI, no force pushes, commit identity, TDD, and the three checks before saying done.
+
 ## Context you must read first
 
 The owner's handover notes live outside the repo on this server (they are not committed on purpose):
