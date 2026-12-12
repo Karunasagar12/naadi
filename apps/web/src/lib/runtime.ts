@@ -57,7 +57,7 @@ export interface View {
 const MAX_NOISE_EXTENSIONS = 2;
 
 /** Speech that begins, or is final, within this long of Naadi's own voice ending is treated as its echo. */
-const ECHO_WINDOW_MS = 1500;
+const ECHO_WINDOW_MS = 700;
 
 const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   YES: 'yes',
@@ -304,6 +304,7 @@ export class CoachRuntime {
         this.s = { ...this.s, lang: h.lang, langLocked: true };
       } else {
         this.dispatch({ type: 'LANG', lang: h.lang, now });
+        this.echoSuspect = false; // that utterance is done
         return;
       }
     }

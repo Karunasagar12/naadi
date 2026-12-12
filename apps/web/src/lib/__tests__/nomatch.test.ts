@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_MATCH_CPR_GAP_MS } from '@naadi/core';
+import { NO_MATCH_CPR_GAP_MS, TIMINGS } from '@naadi/core';
 import { FakeAudio, FakeWebSocket, defaultServer, installBrowser, uninstallBrowser } from './fakes';
 
 async function load() {
@@ -84,11 +84,11 @@ describe('no-match reply and listening-off voice', () => {
       const rt = await live();
       audio.setSpeaking(true);
       audio.setSpeaking(false);
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(500);
       unmatched('are they breathing');
       await settle();
       expect(count('NO_MATCH')).toBe(0);
-      await vi.advanceTimersByTimeAsync(1000); // the echo window is over
+      await vi.advanceTimersByTimeAsync(500); // the echo window is over
       unmatched('what do I do');
       await settle();
       expect(count('NO_MATCH')).toBe(1);
@@ -108,6 +108,42 @@ describe('no-match reply and listening-off voice', () => {
       unmatched('what do I do');
       await settle();
       expect(count('NO_MATCH')).toBe(1);
+      rt.dispose();
+    });
+
+    it('stays quiet in the scripted demo, whatever is "heard"', async () => {
+      installBrowser();
+      const Runtime = await load();
+      const rt = new Runtime('practice', 'en', audio.asEngine(), true);
+      await rt.start();
+      await settle();
+      (rt as unknown as { onHeard(h: unknown): void }).onHeard({ text: 'blah', lang: 'en', intent: null, confidence: 1 });
+      await settle();
+      expect(count('NO_MATCH')).toBe(0);
+      rt.dispose();
+    });
+
+    it('a stop-confirmation that times out back to CPR keeps the CPR reply count', async () => {
+      const rt = await live();
+      rt.tap('NO');
+      rt.tap('NOT_BREATHING');
+      rt.ready();
+      await settle();
+      for (let i = 0; i < 2; i++) {
+        unmatched('noise');
+        await settle();
+        await vi.advanceTimersByTimeAsync(NO_MATCH_CPR_GAP_MS);
+      }
+      expect(count('NO_MATCH')).toBe(2);
+      rt.tap('BREATHING');
+      await settle();
+      expect(rt.snapshot().state.phase).toBe('CONFIRM_BREATHING');
+      await vi.advanceTimersByTimeAsync(TIMINGS.confirmMs + 100);
+      expect(rt.snapshot().state.phase).toBe('CPR');
+      await vi.advanceTimersByTimeAsync(NO_MATCH_CPR_GAP_MS);
+      unmatched('noise');
+      await settle();
+      expect(count('NO_MATCH')).toBe(2);
       rt.dispose();
     });
 
