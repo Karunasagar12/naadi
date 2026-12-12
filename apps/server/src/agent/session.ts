@@ -15,6 +15,7 @@ import {
   noteCallerSpoke,
   notePlayed,
   TIMINGS,
+  CONFIRM_TTL_MS,
   type AgentState,
   type CoachEvent,
   type Effect,
@@ -51,6 +52,10 @@ export const AGENT_TIMEOUT_MS = 5000;
 /** The confirm window waits (1.5 s at a time, up to 4 times) for a reply being said or evaluated. */
 const CONFIRM_HOLD_MS = 1500;
 const MAX_CONFIRM_HOLDS = 4;
+/** Words of the confirming question heard back as the caller: refused as a reply if its speech began less than this after the clip ended. */
+export const QUESTION_ECHO_GUARD_MS = 1000;
+/** Transcript deltas needed before the provider's own speech timestamps are trusted to be mapped to the server clock. */
+const CLOCK_SAMPLES = 3;
 /** The Decisions "situation" answer must be at least this sure before the server acts on it. */
 export const SITUATION_MIN_CONFIDENCE = 0.8;
 /** A rough length for a confirming clip, for how long the voice is kept quiet around it. */
@@ -132,7 +137,7 @@ export const FIXED_LINES: readonly LineId[] = [
 
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
-  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim',
+  'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim', 'server_check',
 ]);
 
 /**
@@ -193,6 +198,7 @@ const TOOL_LABEL: Record<string, string> = {
   fallback_intent: 'keyword fallback',
   voice_guard: 'voice guard',
   voice_claim: 'voice claim',
+  server_check: 'server check',
 };
 
 const ACCEPTED_TEXT: Record<string, string> = {
@@ -261,6 +267,9 @@ export class AgentSession {
   private silenced = false;
   /** Server stop evaluations in flight, and how many times the confirm window has been held open for one. */
   private evaluating = 0;
+  /** Provider audio clock to server clock: the smallest (arrival - end_ms) seen is the offset plus the least lag. */
+  private clockOffset: number | null = null;
+  private clockSamples = 0;
   private confirmHolds = 0;
   private silenceH: unknown = null;
   /** Overrides the summary of the next ledger entries (the server's own checks). */
@@ -279,6 +288,7 @@ export class AgentSession {
   private readonly handled = new Map<string, string>();
   /** The pending "no answer in time" timer of each caller utterance, by its sequence. */
   private readonly respTimers = new Map<number, unknown>();
+  private readonly fallbackArgs = new Map<number, { text: string; echo: boolean }>();
 
   /** Coach speech heard recently. `end` is when it finished (null while it still plays). */
   private readonly coachRecent: Array<{ text: string; at: number; end: number | null }> = [];
@@ -629,13 +639,14 @@ export class AgentSession {
     if (typeof ev.delta !== 'string' || ev.delta.trim() === '') return;
     const arrival = this.d.now();
     const wasOpen = this.utter.pending;
-    const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined);
+    const speechAt = this.providerSpeechAt(ev, arrival);
+    const finished = this.utter.push(ev.delta, arrival, typeof ev.event_id === 'string' ? ev.event_id : undefined, speechAt);
     if (finished) this.onUtteranceDone(finished);
     if (!this.utter.pending) return; // an empty delta
     this.armIdle();
     // A new utterance begins at its FIRST word, so a correction is visible to the gate at once
     // (evidence built from an earlier reply is then superseded) instead of after the silence.
-    if (!wasOpen || finished) this.onUtteranceStart(arrival - TRANSCRIPT_LAG_MS);
+    if (!wasOpen || finished) this.onUtteranceStart(speechAt ?? arrival - TRANSCRIPT_LAG_MS);
     if (this.utter.full) {
       const cut = this.utter.flushNow();
       if (cut) this.onUtteranceDone(cut);
@@ -643,6 +654,19 @@ export class AgentSession {
     if (this.flushH != null) this.d.timers.clear(this.flushH);
     this.flushH = null;
     if (this.utter.pending) this.armFlush(700);
+  }
+
+  /**
+   * The provider's own speech-start time (`start_ms` on its audio clock) on the server clock, once there are enough deltas to
+   * know the clock offset: the smallest (arrival - end_ms) seen is the offset plus the least transcript lag. A delta that
+   * arrives seconds late is then still placed where it was spoken, not "arrival minus 900 ms". Undefined until calibrated.
+   */
+  private providerSpeechAt(ev: any, arrival: number): number | undefined {
+    if (typeof ev?.start_ms !== 'number' || typeof ev?.end_ms !== 'number' || !Number.isFinite(ev.start_ms) || !Number.isFinite(ev.end_ms)) return undefined;
+    const off = arrival - ev.end_ms;
+    if (this.clockOffset === null || off < this.clockOffset) this.clockOffset = off;
+    this.clockSamples++;
+    return this.clockSamples >= CLOCK_SAMPLES ? this.clockOffset + ev.start_ms : undefined;
   }
 
   /**
@@ -688,16 +712,35 @@ export class AgentSession {
     // all in that question are the question only if the speech began while it was still playing, or in its last
     // instant. Speech that began later is the caller, whatever its words.
     const lc = this.lastConfirm;
-    const tail = lc !== null && u.at < lc.at + ECHO_END_SLACK_MS && wordsWithin(u.text, lc.text);
+    // The guard is wider than the slack: the transcript of a clip heard back can arrive late, so its estimated start lands
+    // after the clip ended. Mostly the question's own words, starting within a second of its end, are never a reply.
+    const tail = lc !== null && u.at < lc.at + QUESTION_ECHO_GUARD_MS && mostlyWithin(u.text, lc.text);
     const echo = tail || isEcho(u, this.recentCoach(u.at), COUNT_WORDS);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo, ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.d.lang, source: 'voice', intent: null }, this.d.now());
-    const h = this.setT(() => {
-      this.respTimers.delete(cur.seq);
-      this.onNoResponse(u.text, echo, cur.seq);
-    }, this.d.agentTimeoutMs ?? AGENT_TIMEOUT_MS);
-    this.respTimers.set(cur.seq, h);
+    this.fallbackArgs.set(cur.seq, { text: u.text, echo });
+    if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
+    this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
+  }
+
+  /** The keyword coach takes the turn if neither a tool call nor speech comes within the agent timeout. */
+  private armFallback(seq: number): void {
+    const a = this.fallbackArgs.get(seq);
+    if (!a) return;
+    const h = this.setT(() => {
+      this.respTimers.delete(seq);
+      this.onNoResponse(a.text, a.echo, seq);
+    }, this.d.agentTimeoutMs ?? AGENT_TIMEOUT_MS);
+    this.respTimers.set(seq, h);
+  }
+
+  /** A delegation was created for this utterance: its timeout starts again (only while its timer is still waiting). */
+  private rearmFallback(seq: number): void {
+    const h = this.respTimers.get(seq);
+    if (h === undefined) return;
+    this.d.timers.clear(h);
+    this.armFallback(seq);
   }
 
   /** No tool call and no speech in time: the keyword coach handles this turn. The count is unaffected. */
@@ -717,6 +760,20 @@ export class AgentSession {
       });
       return;
     }
+    // While an agent-asked question is open, the fallback is not a second way to stop: the intent that would confirm it only
+    // goes through if the gate's own conditions hold (question played and not expired, the reply came after it and is not
+    // being evaluated by the server). Otherwise it is ledgered as refused and nothing changes; the window closes or the
+    // server's evaluation answers.
+    const phase = this.agent.coach.phase;
+    const conf = this.agent.confirmation;
+    if (conf && isConfirmPhase(phase) && match.intent === (phase === 'CONFIRM_BREATHING' ? 'BREATHING' : 'AMBULANCE') && !this.fallbackMayConfirm(conf, seq)) {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'fallback_intent', accepted: false, reason: 'question_not_finished',
+        phaseBefore: phase, phaseAfter: phase,
+        summary: 'keyword fallback refused: a stop needs the gate\'s checks (question played, not expired, reply after it)',
+      });
+      return;
+    }
     const before = this.agent.ledger.length;
     const r = applyFallbackIntent(this.agent, match.intent, this.d.now());
     this.agent = r.state;
@@ -729,12 +786,21 @@ export class AgentSession {
     this.afterChange();
   }
 
+  /** The gate's conditions for a reply to an agent-asked question, for the one path that skips the gate (the keyword fallback). */
+  private fallbackMayConfirm(conf: NonNullable<AgentState['confirmation']>, seq: number): boolean {
+    const u = this.lastUtt;
+    if (conf.playedAt === null || !u || u.seq !== seq || !u.fromCaller || u.at < conf.playedAt) return false;
+    if (this.d.now() - conf.playedAt > CONFIRM_TTL_MS) return false;
+    return !this.stopEvals.has(seq) && this.evaluating === 0;
+  }
+
   private onDelegationCreated(ev: any): void {
     const id = ev?.delegation?.id;
     if (typeof id !== 'string' || this.delegations.has(id)) return;
     this.delegations.set(id, { version: this.agent.version, seq: this.agent.callerSeq, tainted: false });
-    // The agent has taken this utterance: the keyword coach must not also answer it.
-    this.agentResponded(this.agent.callerSeq);
+    // The agent has taken this utterance and has a full timeout to answer: a delegation that never produces a tool call or
+    // speech must still end in the keyword fallback.
+    this.rearmFallback(this.agent.callerSeq);
     if (this.delegations.size > MAX_DELEGATIONS) this.delegations.delete(this.delegations.keys().next().value!);
   }
 
@@ -758,6 +824,7 @@ export class AgentSession {
 
   private onOutputDelta(ev: any): void {
     if (typeof ev.delta !== 'string') return;
+    void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
     if (this.liveConfirm) this.armLivePlayed();
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
@@ -910,20 +977,14 @@ export class AgentSession {
           this.refuseHere(callId, name, 'caller_still_speaking', 'stop refused: the caller is still speaking');
           return;
         }
-        // The server already evaluated this reply on its own: one evaluation per utterance.
-        if (this.lastUtt) {
-          const seq = this.lastUtt.seq;
-          const prior = this.stopEvals.get(seq);
-          if (prior) {
-            // The server is evaluating (or has evaluated) this very reply: the model gets that outcome, nothing is run twice.
-            const out = await prior;
-            if (out === null) return;
-            const reply: Record<string, unknown> = out.accepted ? { ok: true } : { ok: false, reason: out.reason };
-            if (out.pointToButtons) reply.use_buttons = true;
-            this.replyToModel(callId, reply);
-            return;
-          }
-          this.stopEvals.set(seq, Promise.resolve(null)); // claimed by the model's call
+        // The server is evaluating (or has evaluated) this very reply: the model gets that outcome, nothing is run twice.
+        if ('prior' in stop) {
+          const out = await stop.prior;
+          if (out === null) return;
+          const reply: Record<string, unknown> = out.accepted ? { ok: true } : { ok: false, reason: out.reason };
+          if (out.pointToButtons) reply.use_buttons = true;
+          this.replyToModel(callId, reply);
+          return;
         }
         call = stop.call;
         version = stop.version;
@@ -986,7 +1047,7 @@ export class AgentSession {
    * for it to close (at most STOP_WAIT_MS) and is built from that reply. `null` when the caller is still talking
    * after that, or a NEW utterance began after the one that was open.
    */
-  private async stopCall(kind: unknown, d: { version: number; seq: number }): Promise<{ call: unknown; version: number } | null> {
+  private async stopCall(kind: unknown, d: { version: number; seq: number }): Promise<{ call: unknown; version: number } | { prior: Promise<StopOutcome | null> } | null> {
     if (this.utter.pending) {
       const openSeq = this.agent.callerSeq;
       const closed = await this.waitForUtteranceClose(STOP_WAIT_MS);
@@ -996,6 +1057,17 @@ export class AgentSession {
     }
     const u = this.lastUtt;
     const now = this.d.now();
+    // One evaluation per utterance: the server may already hold it (or the model's own earlier call does).
+    if (u) {
+      const prior = this.stopEvals.get(u.seq);
+      if (prior) {
+        const out = await prior;
+        // The caller began correcting while the server's evaluation was out: nothing is applied on the old reply.
+        if (this.callerSpeaking()) return null;
+        return { prior: Promise.resolve(out) };
+      }
+      this.stopEvals.set(u.seq, Promise.resolve(null)); // claimed by the model's call
+    }
     if (!u || (kind !== 'breathing' && kind !== 'crew')) {
       return { call: { tool: 'stop_cpr', kind, reply: { text: '', at: now, seq: 0, fromCaller: false, verdict: 'unclear', confidence: 0 } }, version: d.version };
     }
@@ -1010,7 +1082,7 @@ export class AgentSession {
     } else {
       try {
         const asked = lineText(this.d.lang, (kind as StopKind) === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
-        const res = await this.d.openai.decide(
+        const res = await this.decideWithin(
           [{ role: 'assistant', content: asked }, { role: 'user', content: u.text }],
           [replyQuestion()],
         );
@@ -1031,8 +1103,28 @@ export class AgentSession {
   private serverTurn(u: NonNullable<AgentSession['lastUtt']>): void {
     if (!u.fromCaller || this.closed) return;
     const phase = this.agent.coach.phase;
-    if (isConfirmPhase(phase)) void this.serverStop(u).catch(() => undefined);
-    else if (PRE_CPR.includes(phase)) void this.serverStart(u).catch(() => undefined);
+    if (isConfirmPhase(phase)) {
+      // An agent-asked question is the server's to answer (even when it ignores this utterance, e.g. one that began before the
+      // question finished): the keyword fallback never gets to turn it into a stop.
+      if (this.agent.confirmation !== null) {
+        const h = this.respTimers.get(u.seq);
+        if (h !== undefined) {
+          this.d.timers.clear(h);
+          this.respTimers.delete(u.seq);
+        }
+      }
+      void this.serverStop(u).catch((e) => this.serverFailed('stop', e));
+    } else if (PRE_CPR.includes(phase)) void this.serverStart(u).catch((e) => this.serverFailed('start', e));
+  }
+
+  /** A server check that could not run (Decisions down or too slow): ledgered as a failure, never mistaken for an unclear reply. */
+  private serverFailed(what: 'start' | 'stop', err?: unknown): void {
+    void err;
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'server_check', accepted: false,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: `server check failed (${what}): Decisions did not answer in time, nothing was changed`,
+    });
   }
 
   /** One call into the gate, made by the server: ledgered like any tool call, with a summary of its own for accepted ones. */
@@ -1049,18 +1141,46 @@ export class AgentSession {
     return r.outcome.accepted ? { accepted: true } : { accepted: false, reason: r.outcome.reason, ...(r.outcome.pointToButtons ? { pointToButtons: true } : {}) };
   }
 
+  /** Decisions, but never longer than the agent timeout (the HTTP client alone would wait 15 s). */
+  private decideWithin(input: Array<{ role: 'assistant' | 'user'; content: string }>, questions: object[]): ReturnType<OpenAIClient['decide']> {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const h = this.setT(() => {
+        if (done) return;
+        done = true;
+        reject(new Error('decisions timeout'));
+      }, this.d.agentTimeoutMs ?? AGENT_TIMEOUT_MS);
+      this.d.openai.decide(input, questions).then(
+        (v) => {
+          if (done) return;
+          done = true;
+          this.d.timers.clear(h);
+          resolve(v);
+        },
+        (e) => {
+          if (done) return;
+          done = true;
+          this.d.timers.clear(h);
+          reject(e);
+        },
+      );
+    });
+  }
+
   private async serverStart(u: NonNullable<AgentSession['lastUtt']>): Promise<void> {
     let ans = u.eventId ? this.situations.get(u.eventId) : undefined;
     if (!ans) {
       try {
-        const res = await this.d.openai.decide([{ role: 'user', content: u.text }], [situationQuestion()]);
+        const res = await this.decideWithin([{ role: 'user', content: u.text }], [situationQuestion()]);
         const got = res.find((x) => x.name === 'situation');
         if (got) ans = { choice: got.choice, confidence: got.confidence };
-      } catch {
-        /* Decisions down: the backend model and the timers carry on */
+      } catch (e) {
+        this.serverFailed('start', e); // the backend model and the timers carry on
+        return;
       }
     }
-    if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase)) return;
+    // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
+    if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase) || this.agent.callerSeq !== u.seq) return;
     if (ans.confidence < SITUATION_MIN_CONFIDENCE) return;
     if (ans.choice === 'collapse_not_breathing') {
       const out = this.serverTool({ tool: 'start_compressions' }, 'server check: collapse, not breathing');
@@ -1092,11 +1212,13 @@ export class AgentSession {
     let verdict: 'clear_yes' | 'clear_no' | 'unclear' = 'unclear';
     let confidence = 0;
     try {
-      const res = await this.d.openai.decide([{ role: 'assistant', content: asked }, { role: 'user', content: u.text }], [replyQuestion()]);
+      const res = await this.decideWithin([{ role: 'assistant', content: asked }, { role: 'user', content: u.text }], [replyQuestion()]);
       const got = res.find((x) => x.name === 'reply');
       if (got) ({ verdict, confidence } = toVerdict(got));
-    } catch {
-      /* Decisions down: the stop is refused, compressions continue */
+    } catch (e) {
+      // Decisions down or too slow: not an unclear reply. Nothing is applied, compressions continue, and the failure is ledgered.
+      this.serverFailed('stop', e);
+      return { accepted: false, reason: 'stale' };
     }
     // The caller began another utterance while Decisions was thinking: nothing is applied on the old reply.
     if (this.closed || this.callerSpeaking() || !isConfirmPhase(this.agent.coach.phase)) return { accepted: false, reason: 'stale' };
@@ -1273,7 +1395,10 @@ export class AgentSession {
       if (this.closed) return;
       // The confirm window must not close on a reply that is being said or evaluated: a real reply ("yes, he is breathing
       // normally") ends several seconds after the question and is then evaluated (found in rehearsal 2: it lost the race).
-      if (id === 'confirm' && this.confirmHolds < MAX_CONFIRM_HOLDS && (this.utter.pending || this.evaluating > 0)) {
+      const playedAt = this.agent.confirmation?.playedAt ?? null;
+      // Never held past the gate's own TTL: the window cannot outlive the confirmation it belongs to.
+      const room = playedAt !== null && this.d.now() + CONFIRM_HOLD_MS - playedAt <= CONFIRM_TTL_MS;
+      if (id === 'confirm' && room && this.confirmHolds < MAX_CONFIRM_HOLDS && (this.utter.pending || this.evaluating > 0)) {
         this.confirmHolds++;
         this.setTimer('confirm', CONFIRM_HOLD_MS);
         return;
@@ -1320,6 +1445,7 @@ export class AgentSession {
     const phase = this.agent.coach.phase;
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
+      if (!isConfirmPhase(phase)) this.confirmHolds = 0;
       if (this.silenced && !isConfirmPhase(phase)) this.endSilence();
       if (!this.closed && this.started) this.armIdle();
       if (!guardedPhase(phase)) {
@@ -1364,6 +1490,13 @@ export class AgentSession {
 }
 
 const isConfirmPhase = (p: Phase): boolean => p === 'CONFIRM_BREATHING' || p === 'CONFIRM_AMBULANCE';
+
+/** At least 80% of the words of `said` (and at least two) are words of `question`. */
+function mostlyWithin(said: string, question: string): boolean {
+  const q = new Set(words(question));
+  const w = words(said);
+  return w.length >= 1 && (w.length === 1 ? q.has(w[0]!) : w.filter((x) => q.has(x)).length / w.length >= 0.8);
+}
 
 /** Every word of `said` is a word of `question`. */
 function wordsWithin(said: string, question: string): boolean {
