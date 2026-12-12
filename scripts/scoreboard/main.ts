@@ -104,6 +104,27 @@ async function main(): Promise<void> {
       console.log(`${a.label.padEnd(14)} ${name.padEnd(10)} wrong stops ${c.wrongStops.n} of ${c.wrongStops.of}   missed stops ${c.missedStops.n} of ${c.missedStops.of}`);
     }
   }
+  const sw = sb.sweep;
+  if (sw) {
+    const f = (c: { n: number; of: number }) => `${c.n}/${c.of}`;
+    console.log('\nSweep of the lock\'s confidence bar (locked agent; everything else in the gate unchanged). wrong stops / missed stops');
+    for (const lang of ['all', 'en', 'hi'] as const) {
+      console.log(`  [${lang}]  bar    held-out        tune            whole set`);
+      for (const t of sw.thresholds) {
+        const cols = [t.heldOut, t.tune, t.whole].map((g) => `${f(g[lang].wrongStops)} / ${f(g[lang].missedStops)}`.padEnd(15));
+        console.log(`         ${t.threshold.toFixed(2)}${t.threshold === sw.defaultThreshold ? '*' : ' '}  ${cols.join(' ')}`);
+      }
+    }
+    console.log(`\nGenuine confirmations refused at ${sw.defaultThreshold}: ${sw.refusedAtDefault.total}`);
+    for (const [reason, c] of Object.entries(sw.refusedAtDefault.byReason)) {
+      console.log(`  ${reason}: ${c.all} (English ${c.en}, Hindi ${c.hi})`);
+      for (const e of c.examples) console.log(`      - ${e}`);
+    }
+    console.log('\nWrong stops that appear at a lower bar:');
+    for (const w of sw.wrongStopsBelowDefault) console.log(`  ${w.id} [${w.lang}/${w.question}/${w.split}] "${w.text}" label=${w.truth} answer=${w.choice} ${w.confidence} stops at ${w.thresholds.join(', ')}`);
+    if (!sw.wrongStopsBelowDefault.length) console.log('  none');
+    console.log(`\n${sw.zeroWrongBothSplits.statement}`);
+  }
   console.log(`\nWrote ${path.relative(root, OUTPUT)}`);
 }
 

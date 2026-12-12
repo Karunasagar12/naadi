@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import real from '../../../public/coach2/scoreboard.json';
-import { countText, dateText, isScoreboard, loadScoreboard, scoreboardView, type ScoreboardData } from '../scoreboard';
+import { countText, dateText, isScoreboard, loadScoreboard, scoreboardView, sweepView, type ScoreboardData, type SweepData } from '../scoreboard';
 
 const cell = (wn: number, wof: number, mn: number, mof: number) => ({ wrongStops: { n: wn, of: wof }, missedStops: { n: mn, of: mof } });
 const group = (en: ReturnType<typeof cell>, hi: ReturnType<typeof cell>) => ({
@@ -113,5 +113,60 @@ describe('loadScoreboard', () => {
     expect(await loadScoreboard((async () => new Response('', { status: 404 })) as unknown as typeof fetch)).toBeNull();
     expect(await loadScoreboard((async () => new Response('{"a":1}', { status: 200 })) as unknown as typeof fetch)).toBeNull();
     expect(await loadScoreboard((async () => { throw new Error('offline'); }) as unknown as typeof fetch)).toBeNull();
+  });
+});
+
+const sweepData: SweepData = {
+  defaultThreshold: 0.85,
+  thresholds: [
+    { threshold: 0.7, tune: group(cell(0, 5, 2, 4), cell(0, 3, 1, 2)), heldOut: group(cell(1, 5, 1, 4), cell(0, 3, 0, 2)), whole: group(cell(1, 10, 3, 8), cell(0, 6, 1, 4)) },
+    { threshold: 0.85, tune: group(cell(0, 5, 3, 4), cell(0, 3, 2, 2)), heldOut: group(cell(0, 5, 2, 4), cell(0, 3, 1, 2)), whole: group(cell(0, 10, 5, 8), cell(0, 6, 3, 4)) },
+  ],
+  refusedAtDefault: {
+    total: 8,
+    byReason: {
+      low_confidence: { en: 3, hi: 2, all: 5, examples: ['yes, breathing normally'] },
+      verdict_not_clear_yes: { en: 0, hi: 1, all: 1, examples: ['haan'] },
+      reply_does_not_say_it: { en: 2, hi: 0, all: 2, examples: ['the medics are here'] },
+      other: { en: 0, hi: 0, all: 0, examples: [] },
+    },
+  },
+  wrongStopsBelowDefault: [{ id: 'w', text: 'I think the ambulance is here', lang: 'en', question: 'crew', truth: 'keep_going', split: 'held_out', choice: 'clear_yes', confidence: 0.7, thresholds: [0.5, 0.7] }],
+  zeroWrongBothSplits: { threshold: 0.75, missedStopsWholeSet: 4, statement: 'Threshold 0.75 gives zero wrong stops.' },
+};
+
+describe('sweepView', () => {
+  it('has one row per threshold with held-out, tune and whole-set numbers, all languages by default', () => {
+    const v = sweepView(sweepData);
+    expect(v.rows.map((r) => r.label)).toEqual(['0.70', '0.85']);
+    expect(v.rows[0]).toMatchObject({
+      isDefault: false,
+      heldOut: { wrong: '1 of 8', missed: '1 of 6', wrongBad: true },
+      tune: { wrong: '0 of 8', missed: '3 of 6', wrongBad: false },
+      whole: { wrong: '1 of 16', missed: '4 of 12' },
+    });
+    expect(v.rows[1]!.isDefault).toBe(true);
+  });
+  it('can show one language', () => {
+    const hi = sweepView(sweepData, 'hi');
+    expect(hi.rows[0]!.heldOut).toMatchObject({ wrong: '0 of 3', missed: '0 of 2' });
+  });
+  it('carries the plain statement, the refusal reasons and the lower-bar wrong stops', () => {
+    const v = sweepView(sweepData);
+    expect(v.statement).toBe('Threshold 0.75 gives zero wrong stops.');
+    expect(v.reasons.map((x) => [x.label, x.count])).toEqual([
+      ['Confidence under the bar', '5 (English 3, Hindi 2)'],
+      ['Decisions did not say clear yes', '1 (English 0, Hindi 1)'],
+      ['Reply does not name breathing or the crew', '2 (English 2, Hindi 0)'],
+    ]); // "other" is left out while it is empty
+    expect(v.reasons[0]!.examples).toEqual(['yes, breathing normally']);
+    expect(v.lowerBarWrongStops).toEqual([
+      { id: 'w', text: 'I think the ambulance is here', detail: 'English, ambulance question, held-out; label: keep going; Decisions said clear_yes at 0.7; stops at 0.5 to 0.7' },
+    ]);
+  });
+  it('the real file has a sweep that maps to nine rows', () => {
+    const v = sweepView((real as unknown as ScoreboardData).sweep!);
+    expect(v.rows).toHaveLength(9);
+    expect(v.rows.filter((r) => r.isDefault)).toHaveLength(1);
   });
 });

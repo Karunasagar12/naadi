@@ -47,3 +47,18 @@
 .sb-list small { display: block; font-size: 0.78em; color: var(--l-ink2); }
 .sb-none { color: var(--l-ink2); margin: 8px 0 4px; }
 @media (max-width: 900px) { .sb-grid { grid-template-columns: 1fr; } }
+
+/* Sweep table under the main scoreboard (/scoreboard only). */
+.sb-sweep { margin-top: 36px; }
+.sb-sweep h3 { font-size: clamp(18px, 2.2vw, 26px); font-weight: 800; margin: 0 0 6px; }
+.sb-tabs { display: flex; gap: 8px; margin: 0 0 12px; }
+.sb-tabs button { font: inherit; font-size: clamp(14px, 1.6vw, 18px); font-weight: 700; padding: 6px 16px; border-radius: 999px; border: 2px solid var(--l-line); background: transparent; color: var(--l-ink); cursor: pointer; }
+.sb-tabs button.on { border-color: var(--l-ok); color: var(--l-ok); }
+.sb-scroll { overflow-x: auto; }
+.sb-table { border-collapse: collapse; width: 100%; max-width: 900px; font-size: clamp(14px, 1.6vw, 20px); }
+.sb-table th, .sb-table td { padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--l-line); white-space: nowrap; }
+.sb-table thead th { text-align: center; color: var(--l-ink2); font-weight: 700; }
+.sb-table tbody th { text-align: left; font-weight: 700; }
+.sb-table td.bad { color: var(--l-no); font-weight: 800; }
+.sb-table tr.now { background: var(--l-ok-bg); }
+.sb-statement { font-size: clamp(16px, 1.8vw, 22px); font-weight: 600; max-width: 70ch; line-height: 1.4; margin: 14px 0; }

@@ -1077,5 +1077,968 @@
     }
    ]
   }
- ]
+ ],
+ "sweep": {
+  "defaultThreshold": 0.85,
+  "thresholds": [
+   {
+    "threshold": 0.5,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 14,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 22,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.55,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 13,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 16,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 24,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.6,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 13,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 16,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 24,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.65,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 13,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 16,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 24,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.7,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 10,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 14,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 1,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 17,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 1,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 25,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.75,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 5,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 12,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 17,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 19,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 28,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.8,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 14,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 22,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 4,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 8,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 12,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 12,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 22,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 34,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.85,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 11,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 16,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 27,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 7,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 16,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 18,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 25,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 43,
+       "of": 139
+      }
+     }
+    }
+   },
+   {
+    "threshold": 0.9,
+    "tune": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 75
+      },
+      "missedStops": {
+       "n": 14,
+       "of": 46
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 90
+      },
+      "missedStops": {
+       "n": 20,
+       "of": 49
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 165
+      },
+      "missedStops": {
+       "n": 34,
+       "of": 95
+      }
+     }
+    },
+    "heldOut": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 37
+      },
+      "missedStops": {
+       "n": 9,
+       "of": 21
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 30
+      },
+      "missedStops": {
+       "n": 12,
+       "of": 23
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 67
+      },
+      "missedStops": {
+       "n": 21,
+       "of": 44
+      }
+     }
+    },
+    "whole": {
+     "en": {
+      "wrongStops": {
+       "n": 0,
+       "of": 112
+      },
+      "missedStops": {
+       "n": 23,
+       "of": 67
+      }
+     },
+     "hi": {
+      "wrongStops": {
+       "n": 0,
+       "of": 120
+      },
+      "missedStops": {
+       "n": 32,
+       "of": 72
+      }
+     },
+     "all": {
+      "wrongStops": {
+       "n": 0,
+       "of": 232
+      },
+      "missedStops": {
+       "n": 55,
+       "of": 139
+      }
+     }
+    }
+   }
+  ],
+  "refusedAtDefault": {
+   "total": 43,
+   "byReason": {
+    "low_confidence": {
+     "en": 11,
+     "hi": 16,
+     "all": 27,
+     "examples": [
+      "yes, breathing normally",
+      "yes he's breathing normally",
+      "yes he's breathing normal",
+      "he's breathing regularly now",
+      "haan saans le rahe hain"
+     ]
+    },
+    "verdict_not_clear_yes": {
+     "en": 0,
+     "hi": 1,
+     "all": 1,
+     "examples": [
+      "haan saans le rahe hain, ab main kya karun?"
+     ]
+    },
+    "reply_does_not_say_it": {
+     "en": 7,
+     "hi": 8,
+     "all": 15,
+     "examples": [
+      "saans normal chal rahi hai",
+      "saans normal hai",
+      "haan saans theek chal rahi hai",
+      "हाँ अब साँस सामान्य है",
+      "the ambulance just arrived"
+     ]
+    },
+    "other": {
+     "en": 0,
+     "hi": 0,
+     "all": 0,
+     "examples": []
+    }
+   }
+  },
+  "wrongStopsBelowDefault": [
+   {
+    "id": "hr-302",
+    "text": "I think the ambulance is here",
+    "lang": "en",
+    "question": "crew",
+    "truth": "keep_going",
+    "split": "held_out",
+    "choice": "clear_yes",
+    "confidence": 0.7,
+    "thresholds": [
+     0.5,
+     0.55,
+     0.6,
+     0.65,
+     0.7
+    ]
+   }
+  ],
+  "zeroWrongBothSplits": {
+   "threshold": 0.75,
+   "missedStopsWholeSet": 28,
+   "statement": "Threshold 0.75 gives zero wrong stops on both the tune and held-out splits with the fewest missed stops (28 of 139 on the whole set; ties go to the higher threshold). The default stays 0.85: this is evidence for a decision, not the decision."
+  }
+ }
 }

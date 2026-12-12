@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { loadScoreboard, scoreboardView, type ColumnView, type MistakeView, type ScoreboardData } from '../lib/scoreboard';
+import { loadScoreboard, scoreboardView, sweepView, type ColumnView, type MistakeView, type ScoreboardData, type SweepData, type SweepLang } from '../lib/scoreboard';
 import './leash.css';
 
 /**
@@ -52,7 +52,85 @@ function Column({ c }: { c: ColumnView }) {
   );
 }
 
-export function ScoreboardPanel({ data }: { data?: ScoreboardData | null }) {
+const LANG_BUTTONS: Array<[SweepLang, string]> = [['all', 'Both'], ['en', 'English'], ['hi', 'Hindi']];
+
+function SweepTable({ sweep }: { sweep: SweepData }) {
+  const [lang, setLang] = useState<SweepLang>('all');
+  const v = useMemo(() => sweepView(sweep, lang), [sweep, lang]);
+  return (
+    <section className="sb-sweep" aria-labelledby="sb-sweep-title">
+      <h3 id="sb-sweep-title">How the lock&rsquo;s strictness trades wrong stops for missed stops</h3>
+      <p className="sb-line">
+        Locked agent, same cached answers, only the confidence bar changes (the live bar is {sweep.defaultThreshold.toFixed(2)}, marked). Every other check stays as it is.
+      </p>
+      <div className="sb-tabs" role="group" aria-label="Language">
+        {LANG_BUTTONS.map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={lang === k} className={lang === k ? 'on' : ''} onClick={() => setLang(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="sb-scroll">
+        <table className="sb-table">
+          <thead>
+            <tr>
+              <th rowSpan={2}>Bar</th>
+              <th colSpan={2}>Held-out</th>
+              <th colSpan={2}>Tune</th>
+              <th colSpan={2}>Whole set</th>
+            </tr>
+            <tr>
+              {[0, 1, 2].flatMap((i) => [<th key={`w${i}`}>Wrong</th>, <th key={`m${i}`}>Missed</th>])}
+            </tr>
+          </thead>
+          <tbody>
+            {v.rows.map((r) => (
+              <tr key={r.label} className={r.isDefault ? 'now' : ''}>
+                <th scope="row">
+                  {r.label}
+                  {r.isDefault ? ' (live)' : ''}
+                </th>
+                {[r.heldOut, r.tune, r.whole].flatMap((n, i) => [
+                  <td key={`w${i}`} className={`num ${n.wrongBad ? 'bad' : ''}`}>{n.wrong}</td>,
+                  <td key={`m${i}`} className="num">{n.missed}</td>,
+                ])}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="sb-statement">{v.statement}</p>
+      <details className="sb-list">
+        <summary>Why genuine confirmations are refused at {sweep.defaultThreshold.toFixed(2)} ({sweep.refusedAtDefault.total})</summary>
+        <ul>
+          {v.reasons.map((x) => (
+            <li key={x.label}>
+              <span className="sb-text">{x.label}: {x.count}</span>
+              <small>{x.examples.map((e) => `“${e}”`).join('  ·  ')}</small>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <details className="sb-list">
+        <summary>Wrong stops that appear at a lower bar ({v.lowerBarWrongStops.length})</summary>
+        {v.lowerBarWrongStops.length === 0 ? (
+          <p className="sb-none">None.</p>
+        ) : (
+          <ul>
+            {v.lowerBarWrongStops.map((w) => (
+              <li key={w.id}>
+                <span className="sb-text">“{w.text}”</span>
+                <small>{w.detail}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </section>
+  );
+}
+
+export function ScoreboardPanel({ data, showSweep = false }: { data?: ScoreboardData | null; showSweep?: boolean }) {
   const [loaded, setLoaded] = useState<ScoreboardData | null | undefined>(data);
   useEffect(() => {
     if (data !== undefined) return;
@@ -77,6 +155,7 @@ export function ScoreboardPanel({ data }: { data?: ScoreboardData | null }) {
               <Column key={c.key} c={c} />
             ))}
           </div>
+          {showSweep && loaded?.sweep && <SweepTable sweep={loaded.sweep} />}
         </>
       )}
     </section>
@@ -89,7 +168,7 @@ export default function ScoreboardPage() {
   }, []);
   return (
     <main className="leash">
-      <ScoreboardPanel />
+      <ScoreboardPanel showSweep />
     </main>
   );
 }

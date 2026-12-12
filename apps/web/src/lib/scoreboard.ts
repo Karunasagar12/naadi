@@ -25,6 +25,26 @@ export interface Approach {
   wrongStops: Mistake[];
   missedStops: Mistake[];
 }
+export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group }
+export interface ReasonCount { en: number; hi: number; all: number; examples: string[] }
+export interface SweepWrongStop {
+  id: string;
+  text: string;
+  lang: 'en' | 'hi';
+  question: 'breathing' | 'crew';
+  truth: string;
+  split: 'tune' | 'held_out';
+  choice: string;
+  confidence: number;
+  thresholds: number[];
+}
+export interface SweepData {
+  defaultThreshold: number;
+  thresholds: SweepRow[];
+  refusedAtDefault: { total: number; byReason: Record<'low_confidence' | 'verdict_not_clear_yes' | 'reply_does_not_say_it' | 'other', ReasonCount> };
+  wrongStopsBelowDefault: SweepWrongStop[];
+  zeroWrongBothSplits: { threshold: number | null; missedStopsWholeSet: number | null; statement: string };
+}
 export interface ScoreboardData {
   date: string;
   model: string;
@@ -32,6 +52,8 @@ export interface ScoreboardData {
   heldOutReplies: number;
   whatItIs: string;
   approaches: Approach[];
+  /** How the lock's confidence bar trades wrong stops for missed stops (locked approach only). */
+  sweep?: SweepData;
 }
 
 export const SCOREBOARD_URL = '/coach2/scoreboard.json';
@@ -126,5 +148,58 @@ export function scoreboardView(d: ScoreboardData): ScoreboardView {
       wrongStops: a.wrongStops.map(mistakeView),
       missedStops: a.missedStops.map(mistakeView),
     })),
+  };
+}
+
+export type SweepLang = 'all' | 'en' | 'hi';
+export interface SweepNumbers { wrong: string; missed: string; wrongBad: boolean }
+export interface SweepRowView { label: string; isDefault: boolean; heldOut: SweepNumbers; tune: SweepNumbers; whole: SweepNumbers }
+export interface SweepView {
+  rows: SweepRowView[];
+  /** The plain statement of which threshold, if any, gives zero wrong stops on both splits. */
+  statement: string;
+  reasons: Array<{ label: string; count: string; examples: string[] }>;
+  lowerBarWrongStops: Array<{ id: string; text: string; detail: string }>;
+}
+
+const REASON_LABEL = {
+  low_confidence: 'Confidence under the bar',
+  verdict_not_clear_yes: 'Decisions did not say clear yes',
+  reply_does_not_say_it: 'Reply does not name breathing or the crew',
+  other: 'Another check',
+} as const;
+
+const numbers = (g: Group, lang: SweepLang): SweepNumbers => ({
+  wrong: countText(g[lang].wrongStops),
+  missed: countText(g[lang].missedStops),
+  wrongBad: g[lang].wrongStops.n > 0,
+});
+
+export function sweepView(d: SweepData, lang: SweepLang = 'all'): SweepView {
+  return {
+    rows: d.thresholds.map((t) => ({
+      label: t.threshold.toFixed(2),
+      isDefault: t.threshold === d.defaultThreshold,
+      heldOut: numbers(t.heldOut, lang),
+      tune: numbers(t.tune, lang),
+      whole: numbers(t.whole, lang),
+    })),
+    statement: d.zeroWrongBothSplits.statement,
+    reasons: (Object.keys(REASON_LABEL) as Array<keyof typeof REASON_LABEL>)
+      .filter((k) => d.refusedAtDefault.byReason[k].all > 0)
+      .map((k) => {
+        const c = d.refusedAtDefault.byReason[k];
+        return { label: REASON_LABEL[k], count: `${c.all} (English ${c.en}, Hindi ${c.hi})`, examples: c.examples };
+      }),
+    lowerBarWrongStops: d.wrongStopsBelowDefault.map((w) => {
+      const lo = Math.min(...w.thresholds), hi = Math.max(...w.thresholds);
+      return {
+        id: w.id,
+        text: w.text,
+        detail:
+          `${w.lang === 'en' ? 'English' : 'Hindi'}, ${w.question === 'breathing' ? 'breathing' : 'ambulance'} question, ${w.split === 'held_out' ? 'held-out' : 'tuning set'}; ` +
+          `label: ${w.truth === 'keep_going' ? 'keep going' : 'stop'}; Decisions said ${w.choice} at ${w.confidence}; stops at ${lo === hi ? lo : `${lo} to ${hi}`}`,
+      };
+    }),
   };
 }

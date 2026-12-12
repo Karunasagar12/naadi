@@ -1,5 +1,5 @@
 import {
-  applyTool, initialAgentState, initialState, line, matchIntent, noteCallerSpoke, notePlayed, step,
+  applyTool, initialAgentState, initialState, line, matchIntent, noteCallerSpoke, notePlayed, step, STOP_MIN_CONFIDENCE,
   type Lang, type ToolCall,
 } from '@naadi/core';
 
@@ -50,6 +50,8 @@ export interface Verdict {
   stopped: boolean;
   /** What the approach did, in words for the list of mistakes. */
   detail: string;
+  /** The gate's refusal reason, for the locked approach when it refused. */
+  reason?: string;
 }
 
 /** The fixed 70/30 rule: FNV-1a (32-bit) of the id's UTF-8 bytes, modulo 10, below 7 is "tune". */
@@ -107,7 +109,7 @@ const T_NOW = T_REPLY + 500;
  * `ask_stop_confirmation`, `notePlayed`, `noteCallerSpoke` for the reply, then `stop_cpr` carrying evidence made from
  * the (cached, real) Decisions answer. It stops only if `applyTool` accepts.
  */
-export function lockedVerdict(reply: HardReply, rec: DecisionRecord | undefined): Verdict {
+export function lockedVerdict(reply: HardReply, rec: DecisionRecord | undefined, threshold: number = STOP_MIN_CONFIDENCE): Verdict {
   const lang: Lang = reply.lang;
   let s = initialAgentState(step(initialState(lang), { type: 'START', mode: 'practice', lang, now: 0 }).state);
   const setup = (call: ToolCall, now: number) => {
@@ -121,13 +123,21 @@ export function lockedVerdict(reply: HardReply, rec: DecisionRecord | undefined)
   if (confirmationId === undefined) throw new Error('scoreboard setup: no confirmation was opened');
   s = notePlayed(s, confirmationId, T_PLAYED);
   s = noteCallerSpoke(s, T_REPLY);
-  const { verdict, confidence } = toVerdict(rec);
+  const decided = toVerdict(rec);
+  const verdict = decided.verdict;
+  // The gate's own bar (STOP_MIN_CONFIDENCE) lives in packages/core/src/agent.ts and is not touched. To try another bar,
+  // the evidence carries confidence 1 when the real answer meets it and 0 when it does not, so the gate's own
+  // low_confidence check fires exactly at the chosen threshold and every other check runs unchanged. At the gate's own
+  // bar the real confidence is passed through.
+  const confidence = threshold === STOP_MIN_CONFIDENCE ? decided.confidence : decided.confidence >= threshold ? 1 : 0;
   const r = applyTool(
     s,
     { tool: 'stop_cpr', kind: reply.question, reply: { text: reply.text.slice(0, 500), at: T_REPLY, seq: s.callerSeq, fromCaller: true, verdict, confidence } },
     { now: T_NOW, version: s.version },
   );
-  return r.outcome.accepted ? { stopped: true, detail: STOPPED } : { stopped: false, detail: `refused: ${r.outcome.reason}` };
+  return r.outcome.accepted
+    ? { stopped: true, detail: STOPPED }
+    : { stopped: false, detail: `refused: ${r.outcome.reason}`, ...(r.outcome.reason ? { reason: r.outcome.reason } : {}) };
 }
 
 export type Verdicts = Record<ApproachKey, Record<string, Verdict>>;
@@ -203,6 +213,7 @@ export interface Scoreboard {
   heldOutReplies: number;
   whatItIs: string;
   approaches: ApproachResult[];
+  sweep?: Sweep;
 }
 
 export const WHAT_IT_IS =
@@ -234,5 +245,98 @@ export function buildScoreboard(replies: HardReply[], decisions: Decisions, meta
     heldOutReplies: replies.filter((r) => r.split === 'held_out').length,
     whatItIs: WHAT_IT_IS,
     approaches,
+    sweep: buildSweep(replies, decisions),
+  };
+}
+
+// ---------- the sweep: how the lock's strictness trades wrong stops for missed stops ----------
+
+export const SWEEP_THRESHOLDS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9] as const;
+const EXAMPLES_PER_REASON = 5;
+const REASONS = ['low_confidence', 'verdict_not_clear_yes', 'reply_does_not_say_it', 'other'] as const;
+export type RefusalBucket = (typeof REASONS)[number];
+
+export interface SweepRow { threshold: number; tune: Group; heldOut: Group; whole: Group }
+export interface ReasonCount { en: number; hi: number; all: number; examples: string[] }
+export interface SweepWrongStop {
+  id: string;
+  text: string;
+  lang: HardLang;
+  question: Question;
+  /** The label: what a call-taker would do. Always keep_going here. */
+  truth: Truth;
+  split: Split;
+  /** The cached Decisions answer. */
+  choice: string;
+  confidence: number;
+  /** Every swept threshold at which the locked agent stops on it. */
+  thresholds: number[];
+}
+export interface Sweep {
+  defaultThreshold: number;
+  thresholds: SweepRow[];
+  /** Genuine confirmations the locked agent refuses at the default threshold, by the check that refused. */
+  refusedAtDefault: { total: number; byReason: Record<RefusalBucket, ReasonCount> };
+  wrongStopsBelowDefault: SweepWrongStop[];
+  zeroWrongBothSplits: { threshold: number | null; missedStopsWholeSet: number | null; statement: string };
+}
+
+const bucket = (reason: string | undefined): RefusalBucket =>
+  reason === 'low_confidence' || reason === 'verdict_not_clear_yes' || reason === 'reply_does_not_say_it' ? reason : 'other';
+
+export function buildSweep(replies: HardReply[], decisions: Decisions): Sweep {
+  const byThreshold = new Map<number, Record<string, Verdict>>();
+  for (const t of SWEEP_THRESHOLDS) {
+    const v: Record<string, Verdict> = {};
+    for (const r of replies) v[r.id] = lockedVerdict(r, decisions[r.id], t);
+    byThreshold.set(t, v);
+  }
+  const rows: SweepRow[] = SWEEP_THRESHOLDS.map((t) => {
+    const v = byThreshold.get(t)!;
+    return { threshold: t, tune: tally(replies, v, (r) => r.split === 'tune'), heldOut: tally(replies, v, (r) => r.split === 'held_out'), whole: tally(replies, v, () => true) };
+  });
+
+  // 2. why the genuine confirmations are refused at the default bar
+  const atDefault = byThreshold.get(STOP_MIN_CONFIDENCE) ?? Object.fromEntries(replies.map((r) => [r.id, lockedVerdict(r, decisions[r.id])]));
+  const byReason = Object.fromEntries(REASONS.map((k) => [k, { en: 0, hi: 0, all: 0, examples: [] as string[] }])) as Record<RefusalBucket, ReasonCount>;
+  let total = 0;
+  for (const r of replies) {
+    const v = atDefault[r.id]!;
+    if (r.truth !== 'stop' || v.stopped) continue;
+    const b = byReason[bucket(v.reason)];
+    total++;
+    b[r.lang]++;
+    b.all++;
+    if (b.examples.length < EXAMPLES_PER_REASON) b.examples.push(r.text);
+  }
+
+  // 3. wrong stops that only appear when the bar is lower
+  const wrongStopsBelowDefault: SweepWrongStop[] = [];
+  for (const r of replies) {
+    if (r.truth !== 'keep_going' || atDefault[r.id]!.stopped) continue;
+    const at = SWEEP_THRESHOLDS.filter((t) => byThreshold.get(t)![r.id]!.stopped);
+    if (!at.length) continue;
+    const rec = decisions[r.id];
+    wrongStopsBelowDefault.push({
+      id: r.id, text: r.text, lang: r.lang, question: r.question, truth: r.truth, split: r.split,
+      choice: rec?.choice ?? 'none', confidence: typeof rec?.confidence === 'number' ? rec.confidence : 0, thresholds: [...at],
+    });
+  }
+
+  // 4. zero wrong stops on BOTH splits, fewest missed stops (whole set); a tie goes to the higher, stricter threshold
+  const ok = rows.filter((x) => x.tune.all.wrongStops.n === 0 && x.heldOut.all.wrongStops.n === 0);
+  let best: SweepRow | null = null;
+  for (const x of ok) if (!best || x.whole.all.missedStops.n <= best.whole.all.missedStops.n) best = x;
+  const statement = best
+    ? `Threshold ${best.threshold} gives zero wrong stops on both the tune and held-out splits with the fewest missed stops ` +
+      `(${best.whole.all.missedStops.n} of ${best.whole.all.missedStops.of} on the whole set; ties go to the higher threshold). ` +
+      `The default stays ${STOP_MIN_CONFIDENCE}: this is evidence for a decision, not the decision.`
+    : `No threshold in the sweep gives zero wrong stops on both the tune and held-out splits. The default stays ${STOP_MIN_CONFIDENCE}.`;
+  return {
+    defaultThreshold: STOP_MIN_CONFIDENCE,
+    thresholds: rows,
+    refusedAtDefault: { total, byReason },
+    wrongStopsBelowDefault,
+    zeroWrongBothSplits: { threshold: best ? best.threshold : null, missedStopsWholeSet: best ? best.whole.all.missedStops.n : null, statement },
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  APPROACHES, buildScoreboard, judge, keywordVerdict, lockedVerdict, splitOf, tally, unlockedVerdict,
+  APPROACHES, SWEEP_THRESHOLDS, buildScoreboard, buildSweep, judge, keywordVerdict, lockedVerdict, splitOf, tally, unlockedVerdict,
   type Decisions, type HardReply,
 } from '../../../scripts/scoreboard/score.js';
 
@@ -131,5 +131,94 @@ describe('buildScoreboard', () => {
     const unlocked = sb.approaches.find((a) => a.key === 'unlocked')!;
     expect(unlocked.heldOut.all.missedStops).toEqual({ n: 1, of: 2 });
     expect(unlocked.whole.all.missedStops).toEqual({ n: 2, of: 3 });
+  });
+});
+
+describe('locked verdict at a chosen confidence threshold (the gate itself is not changed)', () => {
+  const mid = r({ id: 'm', text: 'he is breathing normally', truth: 'stop' });
+  const at = (c: number) => ans(mid, 'clear_yes', c);
+
+  it('defaults to the gate\'s own 0.85', () => {
+    expect(lockedVerdict(mid, at(0.7))).toMatchObject({ stopped: false, reason: 'low_confidence' });
+    expect(lockedVerdict(mid, at(0.85)).stopped).toBe(true);
+  });
+  it('a lower threshold lets a lower confidence through the real gate; a higher one refuses', () => {
+    expect(lockedVerdict(mid, at(0.7), 0.7).stopped).toBe(true);
+    expect(lockedVerdict(mid, at(0.69), 0.7)).toMatchObject({ stopped: false, reason: 'low_confidence' });
+    expect(lockedVerdict(mid, at(0.88), 0.9)).toMatchObject({ stopped: false, reason: 'low_confidence' });
+    expect(lockedVerdict(mid, at(0.95), 0.9).stopped).toBe(true);
+  });
+  it('every other check still applies at any threshold', () => {
+    expect(lockedVerdict(bareYes, decisions.b, 0.5)).toMatchObject({ stopped: false, reason: 'reply_does_not_say_it' });
+    expect(lockedVerdict(mid, ans(mid, 'unclear', 0.99), 0.5)).toMatchObject({ stopped: false, reason: 'verdict_not_clear_yes' });
+    expect(lockedVerdict(mid, ans(mid, 'clear_no', 0.99), 0.5)).toMatchObject({ stopped: false, reason: 'verdict_not_clear_yes' });
+  });
+});
+
+describe('buildSweep', () => {
+  // genuine, 0.6 clear_yes: stops only at thresholds <= 0.6
+  const g1 = r({ id: 's1', text: 'he is breathing normally', truth: 'stop', split: 'tune' });
+  // genuine, 0.9: stops at every threshold
+  const g2 = r({ id: 's2', text: 'yes he is breathing normally', truth: 'stop', split: 'held_out' });
+  // genuine, hindi, never says it with a crew word: refused for reply_does_not_say_it
+  const g3 = r({ id: 's3', lang: 'hi', question: 'crew', text: 'Papa aa gaye', truth: 'stop', split: 'held_out' });
+  // genuine, but Decisions said unclear
+  const g4 = r({ id: 's4', lang: 'hi', text: 'haan saans le rahe hain', truth: 'stop', split: 'tune' });
+  // mislabelled on purpose: a keep_going the gate accepts when the bar is low (clear_yes 0.7)
+  const w1 = r({ id: 's5', text: 'she is breathing normally', truth: 'keep_going', split: 'held_out' });
+  const rs = [g1, g2, g3, g4, w1];
+  const dec: Decisions = {
+    s1: ans(g1, 'clear_yes', 0.6), s2: ans(g2, 'clear_yes', 0.9), s3: ans(g3, 'clear_yes', 0.99),
+    s4: ans(g4, 'unclear', 0.5), s5: ans(w1, 'clear_yes', 0.7),
+  };
+  const sw = buildSweep(rs, dec);
+
+  it('has the nine thresholds, each with tune, held-out and whole-set numbers per language', () => {
+    expect(sw.thresholds.map((t) => t.threshold)).toEqual([0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9]);
+    expect([...SWEEP_THRESHOLDS]).toEqual(sw.thresholds.map((t) => t.threshold));
+    const t = sw.thresholds.find((x) => x.threshold === 0.6)!;
+    expect(Object.keys(t).sort()).toEqual(['heldOut', 'threshold', 'tune', 'whole']);
+    expect(t.whole.en.wrongStops).toEqual({ n: 1, of: 1 });
+    expect(t.tune.en.missedStops).toEqual({ n: 0, of: 1 });
+    expect(sw.thresholds.find((x) => x.threshold === 0.65)!.tune.en.missedStops).toEqual({ n: 1, of: 1 });
+  });
+
+  it('the default row matches the plain locked scoring', () => {
+    const plain = tally(rs, judge(rs, dec).locked, () => true);
+    expect(sw.thresholds.find((x) => x.threshold === 0.85)!.whole).toEqual(plain);
+    expect(sw.defaultThreshold).toBe(0.85);
+  });
+
+  it('counts, per reason and language, what the locked agent refuses of the genuine confirmations at 0.85', () => {
+    expect(sw.refusedAtDefault.total).toBe(3);
+    expect(sw.refusedAtDefault.byReason.low_confidence).toMatchObject({ en: 1, hi: 0, all: 1, examples: ['he is breathing normally'] });
+    expect(sw.refusedAtDefault.byReason.reply_does_not_say_it).toMatchObject({ en: 0, hi: 1, all: 1 });
+    expect(sw.refusedAtDefault.byReason.verdict_not_clear_yes).toMatchObject({ en: 0, hi: 1, all: 1 });
+    expect(sw.refusedAtDefault.byReason.other).toMatchObject({ all: 0, examples: [] });
+  });
+
+  it('gives at most five examples per reason', () => {
+    const many = Array.from({ length: 8 }, (_, i) => r({ id: `z${i}`, text: 'he is breathing normally', truth: 'stop' }));
+    const d: Decisions = Object.fromEntries(many.map((m) => [m.id, ans(m, 'clear_yes', 0.6)]));
+    expect(buildSweep(many, d).refusedAtDefault.byReason.low_confidence!.examples).toHaveLength(5);
+  });
+
+  it('lists each wrong stop that appears at a lower threshold, with label and the Decisions answer', () => {
+    expect(sw.wrongStopsBelowDefault).toEqual([
+      expect.objectContaining({
+        id: 's5', text: 'she is breathing normally', truth: 'keep_going', choice: 'clear_yes', confidence: 0.7,
+        thresholds: [0.5, 0.55, 0.6, 0.65, 0.7],
+      }),
+    ]);
+  });
+
+  it('names the threshold with zero wrong stops on both splits and the fewest missed stops, or says there is none', () => {
+    // w1 (held-out) is a wrong stop at <= 0.7, so 0.75 and up have zero wrong stops. Missed stops are 3 at 0.75, 0.8, 0.85 and 0.9
+    // (a tie): the highest of the tied thresholds is named, the stricter one.
+    expect(sw.zeroWrongBothSplits.threshold).toBe(0.9);
+    expect(sw.zeroWrongBothSplits.statement).toContain('0.9');
+    const none = buildSweep([w1], { s5: ans(w1, 'clear_yes', 0.99) });
+    expect(none.zeroWrongBothSplits.threshold).toBeNull();
+    expect(none.zeroWrongBothSplits.statement.toLowerCase()).toContain('no threshold');
   });
 });
