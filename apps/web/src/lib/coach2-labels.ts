@@ -16,11 +16,13 @@ export interface C2Labels {
   recovery: string;
   rest: string;
   handover: string;
-  handoverNote: string;
   stopBreathing: string;
   stopAmbulance: string;
   toastPreview: string;
-  clipSoon: string;
+  countAloud: string;
+  summaryUnavailable: string;
+  cprTime: string;
+  reportLink: string;
   previewTag: string;
   next: string;
 }
@@ -37,13 +39,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'Turn them gently onto their side. Keep watching their breathing.',
     rest: 'Keep pushing. The count resumes in a moment.',
     handover: 'Show this to the ambulance team.',
-    handoverNote: 'The summary for the crew will appear here.',
     stopBreathing: "They're breathing",
     stopAmbulance: 'Ambulance crew is here',
     toastPreview: 'Preview: this would stop the count.',
-    clipSoon: 'Video goes here',
     previewTag: 'Preview',
     next: 'Next',
+    countAloud: 'Count aloud',
+    summaryUnavailable: 'The full summary is on the report link.',
+    cprTime: 'CPR time',
+    reportLink: 'Full report',
   },
   hi: {
     start: 'शुरू करें',
@@ -56,13 +60,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'उन्हें धीरे से करवट दिलाएँ। साँस पर नज़र रखें।',
     rest: 'दबाते रहें। गिनती थोड़ी देर में फिर शुरू होगी।',
     handover: 'यह एम्बुलेंस टीम को दिखाएँ।',
-    handoverNote: 'टीम के लिए सारांश यहाँ दिखेगा।',
     stopBreathing: 'वे साँस ले रहे हैं',
     stopAmbulance: 'एम्बुलेंस टीम आ गई है',
     toastPreview: 'प्रीव्यू: इससे गिनती रुक जाएगी।',
-    clipSoon: 'वीडियो यहाँ आएगा',
     previewTag: 'प्रीव्यू',
     next: 'आगे',
+    countAloud: 'गिनती बोलें',
+    summaryUnavailable: 'पूरा सारांश रिपोर्ट लिंक पर है।',
+    cprTime: 'सीपीआर का समय',
+    reportLink: 'पूरी रिपोर्ट',
   },
   ta: {
     start: 'தொடங்கு',
@@ -75,13 +81,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'மெதுவாக ஒரு பக்கமாகத் திருப்புங்கள். சுவாசத்தைக் கவனியுங்கள்.',
     rest: 'தொடர்ந்து அழுத்துங்கள். எண்ணுதல் சற்று நேரத்தில் தொடரும்.',
     handover: 'இதை ஆம்புலன்ஸ் குழுவிடம் காட்டுங்கள்.',
-    handoverNote: 'குழுவிற்கான சுருக்கம் இங்கே தெரியும்.',
     stopBreathing: 'சுவாசிக்கிறார்கள்',
     stopAmbulance: 'ஆம்புலன்ஸ் குழு வந்துவிட்டது',
     toastPreview: 'முன்னோட்டம்: இது எண்ணுவதை நிறுத்தும்.',
-    clipSoon: 'வீடியோ இங்கே வரும்',
     previewTag: 'முன்னோட்டம்',
     next: 'அடுத்து',
+    countAloud: 'சத்தமாக எண்ணவும்',
+    summaryUnavailable: 'முழு சுருக்கம் அறிக்கை இணைப்பில் உள்ளது.',
+    cprTime: 'சிபிஆர் நேரம்',
+    reportLink: 'முழு அறிக்கை',
   },
   te: {
     start: 'ప్రారంభించండి',
@@ -94,13 +102,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'నెమ్మదిగా పక్కకు తిప్పండి. శ్వాసను గమనిస్తూ ఉండండి.',
     rest: 'నొక్కుతూ ఉండండి. లెక్కింపు కాసేపట్లో మళ్లీ మొదలవుతుంది.',
     handover: 'దీన్ని అంబులెన్స్ బృందానికి చూపించండి.',
-    handoverNote: 'బృందానికి సారాంశం ఇక్కడ కనిపిస్తుంది.',
     stopBreathing: 'శ్వాస తీసుకుంటున్నారు',
     stopAmbulance: 'అంబులెన్స్ బృందం వచ్చింది',
     toastPreview: 'ప్రివ్యూ: ఇది లెక్కింపును ఆపుతుంది.',
-    clipSoon: 'వీడియో ఇక్కడ వస్తుంది',
     previewTag: 'ప్రివ్యూ',
     next: 'తదుపరి',
+    countAloud: 'బిగ్గరగా లెక్కించండి',
+    summaryUnavailable: 'పూర్తి సారాంశం రిపోర్ట్ లింక్‌లో ఉంది.',
+    cprTime: 'సీపీఆర్ సమయం',
+    reportLink: 'పూర్తి రిపోర్ట్',
   },
   kn: {
     start: 'ಪ್ರಾರಂಭಿಸಿ',
@@ -113,13 +123,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'ನಿಧಾನವಾಗಿ ಒಂದು ಪಕ್ಕಕ್ಕೆ ತಿರುಗಿಸಿ. ಉಸಿರನ್ನು ಗಮನಿಸುತ್ತಿರಿ.',
     rest: 'ಒತ್ತುತ್ತಲೇ ಇರಿ. ಎಣಿಕೆ ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಮತ್ತೆ ಶುರುವಾಗುತ್ತದೆ.',
     handover: 'ಇದನ್ನು ಆಂಬ್ಯುಲೆನ್ಸ್ ತಂಡಕ್ಕೆ ತೋರಿಸಿ.',
-    handoverNote: 'ತಂಡಕ್ಕಾಗಿ ಸಾರಾಂಶ ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತದೆ.',
     stopBreathing: 'ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ',
     stopAmbulance: 'ಆಂಬ್ಯುಲೆನ್ಸ್ ತಂಡ ಬಂದಿದೆ',
     toastPreview: 'ಪ್ರಿವ್ಯೂ: ಇದು ಎಣಿಕೆಯನ್ನು ನಿಲ್ಲಿಸುತ್ತದೆ.',
-    clipSoon: 'ವಿಡಿಯೋ ಇಲ್ಲಿ ಬರುತ್ತದೆ',
     previewTag: 'ಪ್ರಿವ್ಯೂ',
     next: 'ಮುಂದೆ',
+    countAloud: 'ಜೋರಾಗಿ ಎಣಿಸಿ',
+    summaryUnavailable: 'ಪೂರ್ಣ ಸಾರಾಂಶ ವರದಿಯ ಲಿಂಕ್‌ನಲ್ಲಿದೆ.',
+    cprTime: 'ಸಿಪಿಆರ್ ಸಮಯ',
+    reportLink: 'ಪೂರ್ಣ ವರದಿ',
   },
   ml: {
     start: 'തുടങ്ങുക',
@@ -132,13 +144,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'പതുക്കെ ഒരു വശത്തേക്ക് തിരിക്കുക. ശ്വാസം ശ്രദ്ധിച്ചുകൊണ്ടിരിക്കുക.',
     rest: 'അമർത്തിക്കൊണ്ടിരിക്കുക. എണ്ണൽ അല്പസമയത്തിനകം വീണ്ടും തുടങ്ങും.',
     handover: 'ഇത് ആംബുലൻസ് സംഘത്തെ കാണിക്കുക.',
-    handoverNote: 'സംഘത്തിനുള്ള സംഗ്രഹം ഇവിടെ കാണിക്കും.',
     stopBreathing: 'ശ്വസിക്കുന്നുണ്ട്',
     stopAmbulance: 'ആംബുലൻസ് സംഘം എത്തി',
     toastPreview: 'പ്രിവ്യൂ: ഇത് എണ്ണൽ നിർത്തും.',
-    clipSoon: 'വീഡിയോ ഇവിടെ വരും',
     previewTag: 'പ്രിവ്യൂ',
     next: 'അടുത്തത്',
+    countAloud: 'ഉറക്കെ എണ്ണുക',
+    summaryUnavailable: 'പൂർണ്ണ സംഗ്രഹം റിപ്പോർട്ട് ലിങ്കിലുണ്ട്.',
+    cprTime: 'സിപിആർ സമയം',
+    reportLink: 'പൂർണ്ണ റിപ്പോർട്ട്',
   },
   bn: {
     start: 'শুরু করুন',
@@ -151,13 +165,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'আস্তে করে কাত করে শোয়ান। শ্বাস লক্ষ্য করতে থাকুন।',
     rest: 'চাপ দিতে থাকুন। গোনা একটু পরে আবার শুরু হবে।',
     handover: 'এটি অ্যাম্বুলেন্স দলকে দেখান।',
-    handoverNote: 'দলের জন্য সারাংশ এখানে দেখা যাবে।',
     stopBreathing: 'শ্বাস নিচ্ছেন',
     stopAmbulance: 'অ্যাম্বুলেন্স দল এসেছে',
     toastPreview: 'প্রিভিউ: এতে গোনা থেমে যাবে।',
-    clipSoon: 'ভিডিও এখানে আসবে',
     previewTag: 'প্রিভিউ',
     next: 'পরের',
+    countAloud: 'জোরে গুনুন',
+    summaryUnavailable: 'পুরো সারাংশ রিপোর্ট লিঙ্কে আছে।',
+    cprTime: 'সিপিআর সময়',
+    reportLink: 'পূর্ণ রিপোর্ট',
   },
   mr: {
     start: 'सुरू करा',
@@ -170,13 +186,15 @@ export const C2: Record<Lang, C2Labels> = {
     recovery: 'हळूच एका कुशीवर वळवा. श्वासावर लक्ष ठेवा.',
     rest: 'दाबत राहा. मोजणी थोड्या वेळात पुन्हा सुरू होईल.',
     handover: 'हे रुग्णवाहिका पथकाला दाखवा.',
-    handoverNote: 'पथकासाठी सारांश येथे दिसेल.',
     stopBreathing: 'ते श्वास घेत आहेत',
     stopAmbulance: 'रुग्णवाहिका पथक आले आहे',
     toastPreview: 'प्रीव्ह्यू: यामुळे मोजणी थांबेल.',
-    clipSoon: 'व्हिडिओ इथे येईल',
     previewTag: 'प्रीव्ह्यू',
     next: 'पुढे',
+    countAloud: 'मोठ्याने मोजा',
+    summaryUnavailable: 'संपूर्ण सारांश रिपोर्ट लिंकवर आहे.',
+    cprTime: 'सीपीआर वेळ',
+    reportLink: 'संपूर्ण रिपोर्ट',
   },
 };
 
