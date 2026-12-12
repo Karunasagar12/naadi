@@ -6,7 +6,7 @@
   "workspaces": ["packages/core", "apps/server", "apps/web"],
   "scripts": {
     "build": "npm run build -w apps/web && npm run build -w apps/server",
-    "test": "npm run test -w packages/core && npm run test -w apps/server",
+    "test": "npm run test -w packages/core && npm run test -w apps/server && npm run test -w apps/web",
     "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
     "dev:server": "npm run dev -w apps/server",
     "dev:web": "npm run dev -w apps/web",
