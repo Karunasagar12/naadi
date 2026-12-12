@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "includeCoAuthoredBy": false,
+  "attribution": { "commit": "", "pr": "" },
+  "enabledPlugins": {
+    "superpowers@anthropic-plugin-directory": true,
+    "pr-review-toolkit@anthropic-plugin-directory": true,
+    "security-guidance@anthropic-plugin-directory": true,
+    "frontend-design@anthropic-plugin-directory": true,
+    "playwright@anthropic-plugin-directory": true,
+    "mattpocock-skills@claude-plugins-official": true,
+    "mobbin@anthropic-plugin-directory": true,
+    "dart-flutter@dart-flutter": false,
+    "agent-sdk-dev@anthropic-plugin-directory": false,
+    "ralph-loop@anthropic-plugin-directory": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(npm ci*)", "Bash(npm install*)", "Bash(npm test*)", "Bash(npm run *)",
+      "Bash(npx vitest*)", "Bash(npx tsc*)", "Bash(npx playwright*)",
+      "Bash(node *)", "Bash(docker compose*)", "Bash(docker build*)",
+      "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
+      "Bash(git fetch*)", "Bash(git pull*)", "Bash(git add*)", "Bash(git commit*)",
+      "Bash(git switch*)", "Bash(git checkout*)", "Bash(git branch*)", "Bash(git revert*)",
+      "Bash(git push origin*)", "Bash(git push -u origin*)",
+      "Bash(gh pr *)", "Bash(gh issue *)", "Bash(gh run *)", "Bash(gh label *)",
+      "Bash(curl -s*)", "Bash(orca *)", "Bash(orca-ide *)"
+    ],
+    "deny": [
+      "Read(./.env)", "Read(./.env.*)", "Read(**/.env)",
+      "Bash(cat .env*)", "Bash(cat */.env*)",
+      "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push origin --force*)",
+      "Bash(git push origin +*)", "Bash(git reset --hard origin*)",
+      "Bash(git filter-branch*)", "Bash(git filter-repo*)",
+      "Bash(railway *)", "Bash(npx railway*)",
+      "Bash(gh repo delete*)", "Bash(gh repo edit*)",
+      "Bash(rm -rf /*)", "Bash(rm -rf ~*)"
+    ]
+  }
+}
