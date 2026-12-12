@@ -264,6 +264,94 @@ describe('end_call', () => {
   });
 });
 
+describe('a call that drops while compressions are running', () => {
+  const dropped = () => sms.sent.filter((m) => m.body.startsWith('The call dropped. Tap to keep going: '));
+
+  async function cpr() {
+    await caller('he collapsed and he is not breathing', 'd1');
+    await tool('start_compressions', 'd1');
+    expect(s.agentState.coach.beatOn).toBe(true);
+  }
+
+  it('sends the one allowed resend at once, with the link, and keeps the count running for a web join', async () => {
+    await cpr();
+    await tool('send_link', 'd1');
+    expect(sms.sent).toHaveLength(1);
+    s.callDropped();
+    await flush();
+    expect(sms.sent).toHaveLength(2);
+    expect(dropped()).toHaveLength(1);
+    expect(dropped()[0]!.body).toBe(`The call dropped. Tap to keep going: https://naadi.example/coach2?i=${incidentId}&t=${store.get(incidentId)!.token}&lang=en`);
+    expect(dropped()[0]!.to).toBe(PHONE);
+    expect(s.agentState.coach.beatOn).toBe(true);
+    expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
+  });
+
+  it('if the first text was never sent, it is sent now', async () => {
+    await cpr();
+    s.callDropped();
+    await flush();
+    expect(sms.sent).toHaveLength(1);
+    expect(dropped()).toHaveLength(1);
+  });
+
+  it('in Hindi when the call was in Hindi', async () => {
+    await caller('namaste', 'd0');
+    await tool('set_language', 'd0', { lang: 'hi' });
+    await caller('he collapsed and he is not breathing', 'd1');
+    await tool('start_compressions', 'd1');
+    s.callDropped();
+    await flush();
+    expect(sms.sent.at(-1)!.body).toMatch(/^कॉल कट गई। जारी रखने के लिए टैप करें: https:\/\/naadi\.example\/coach2\?i=/);
+    expect(sms.sent.at(-1)!.body).toContain('lang=hi');
+  });
+
+  it('nothing more than one send and one resend: with both used there is no third', async () => {
+    await cpr();
+    await tool('send_link', 'd1');
+    await tool('send_link', 'd1');
+    expect(sms.sent).toHaveLength(2);
+    s.callDropped();
+    await flush();
+    expect(sms.sent).toHaveLength(2);
+    expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
+  });
+
+  it('a failed text is ledgered and nothing throws', async () => {
+    await cpr();
+    sms.fail = true;
+    s.callDropped();
+    await flush();
+    expect(s.ledgerLog.some((e) => /text message failed/.test(e.summary))).toBe(true);
+    expect(s.agentState.coach.beatOn).toBe(true);
+  });
+
+  it('with no compressions running nothing is sent', async () => {
+    await caller('wrong number', 'd1');
+    s.callDropped();
+    await flush();
+    expect(sms.sent).toHaveLength(0);
+    expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(false);
+  });
+
+  it('after the screen has the floor it is not the call that dropped', async () => {
+    await cpr();
+    await tool('send_link', 'd1');
+    await s.prepareWeb('OFFER');
+    await s.takeFloorForWeb();
+    s.callDropped();
+    await flush();
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it('the number is nowhere but the text message', async () => {
+    await cpr();
+    s.callDropped();
+    await flush();
+    expect(JSON.stringify([s.ledgerLog, events, store.get(incidentId), logged])).not.toContain('9876501234');
+  });
+});
+
 describe('the caller\'s phone number goes nowhere but the text message', () => {
   it('is absent from the ledger, the stream, the incident record, what the model is told and every log line', async () => {
     await caller('my father collapsed', 'd1');

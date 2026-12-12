@@ -589,6 +589,36 @@ export class AgentSession {
     });
   }
 
+  /**
+   * The call ended (the caller hung up, Live was lost, the cap) while compressions are running and the screen has not
+   * taken the floor: text the link again at once, and leave the incident, its count and its timers running for a web
+   * join. Nothing here carries the number: the operator holds it.
+   */
+  callDropped(): void {
+    this.guarded(() => {
+      const op = this.operator;
+      if (this.closed || this.floorOf !== 'call' || !op || !this.agent.coach.beatOn) return;
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'call', accepted: true,
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: 'call_dropped: compressions are running and no screen has joined',
+      });
+      void op.sendDropped(this.lang).then((r) =>
+        this.guarded(() => {
+          if (this.closed) return;
+          const summary = r === 'sent' ? 'text message sent: the call dropped, tap the link to keep going'
+            : r === 'limit' ? 'text message not sent: both texts for this call were used'
+            : 'text message failed: the call dropped';
+          this.pushLedger({
+            at: this.d.now(), version: this.agent.version, tool: 'send_link', accepted: r === 'sent',
+            ...(r === 'sent' ? {} : { reason: (r === 'limit' ? 'link_limit' : 'send_failed') as AnyRefusal }),
+            phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
+          });
+        }),
+      );
+    });
+  }
+
   /** The call is over: end the Live voice only. The machine, its timers and the count carry on (buttons only). */
   releaseLive(reason: string): void {
     // Only the call's own Live session: after the screen took the floor this is no longer the call's to end.

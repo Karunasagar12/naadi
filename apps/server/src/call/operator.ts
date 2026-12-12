@@ -33,12 +33,21 @@ export class Operator implements OperatorHooks {
 
   /** One send and one resend per call. A failed send counts, so a broken route cannot be hammered. */
   async sendLink(lang: Lang): Promise<'sent' | 'failed' | 'limit'> {
+    return this.send(lang, operatorLines(lang).sms);
+  }
+
+  /** The call dropped with compressions running: the resend that is left (or the first, if none was sent), at once. */
+  async sendDropped(lang: Lang): Promise<'sent' | 'failed' | 'limit'> {
+    return this.send(lang, operatorLines(lang).dropped);
+  }
+
+  private async send(lang: Lang, lead: string): Promise<'sent' | 'failed' | 'limit'> {
     if (this.sends >= 2) return 'limit';
     const to = this.d.phone();
     if (!to) return 'failed';
     this.sends++;
     try {
-      const r = await this.d.sms.send(to, `${operatorLines(lang).sms} ${this.link(lang)}`);
+      const r = await this.d.sms.send(to, `${lead} ${this.link(lang)}`);
       return r.ok ? 'sent' : 'failed';
     } catch {
       return 'failed';

@@ -364,6 +364,8 @@ export class CallBridge implements AgentTransport {
     if (this.quietH != null) this.d.timers.clear(this.quietH);
     this.quietH = null;
     this.closing = null;
+    // A call that ends with compressions running and no screen: the link is texted again at once (a no-op otherwise).
+    if (reason !== 'handover' && reason !== 'operator_ended') this.d.agent.callDropped();
     // The Live voice ends; the machine and the count carry on in the incident (buttons only).
     this.d.agent.releaseLive(reason);
     // The call's own Live socket is closed here as well: after a handover the session no longer owns it.

@@ -7,6 +7,8 @@ import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
 import { CallBridge, type LiveFormat } from '../src/call/bridge.js';
 import { ulawEncode, ulawDecode, bufferToPcm, pcmToBuffer, upsample8to24 } from '../src/call/g711.js';
 import { fakeVobiz, type FakeVobiz } from '../src/call/vobiz.js';
+import { Operator } from '../src/call/operator.js';
+import { fakeSms, type FakeSms } from '../src/call/twilio.js';
 import { Store } from '../src/store.js';
 import { flush, makeClock } from './clock-util.js';
 
@@ -27,8 +29,10 @@ let vobizClosed: number;
 let ended: string[];
 let bridge: CallBridge;
 let incidentId: string;
+let sms: FakeSms;
 
 function rig(o: { maxMs?: number; reconnectMs?: number } = {}) {
+  sms = fakeSms();
   clock = makeClock();
   fake = fakeOpenAI();
   vobiz = fakeVobiz();
@@ -42,6 +46,7 @@ function rig(o: { maxMs?: number; reconnectMs?: number } = {}) {
     vobiz,
     openai: fake,
     agent,
+    operator: new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: 'tk', linkTimeoutMs: 40_000 }),
     callId: 'C1',
     liveConfig: (format: LiveFormat) => ({ model: 'gpt-live-1.1', audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } } }),
     opening: 'Emergency line. Tell me what happened.',
@@ -300,6 +305,50 @@ describe('sayFixed: heard to the end, and it was that line', () => {
     silence(700);
     await flush();
     expect(done).toBe(true);
+  });
+});
+
+describe('the call dropping with compressions running and no screen', () => {
+  async function pushing() {
+    await up();
+    live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
+    clock.advance(800);
+    live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
+    live().emit({ type: 'response.event', delegation_id: 'd1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c1', name: 'start_compressions', arguments: '{}' } } });
+    await flush();
+    expect(agent.agentState.coach.beatOn).toBe(true);
+  }
+  it('the caller hanging up: the link is texted at once with a call-dropped line, the count runs on', async () => {
+    await pushing();
+    bridge.onVobizClosed();
+    await flush();
+    expect(sms.sent).toHaveLength(1);
+    expect(sms.sent[0]!.body).toMatch(/^The call dropped\. Tap to keep going: https:\/\/naadi\.example\/coach2\?i=/);
+    expect(agent.agentState.coach.beatOn).toBe(true);
+    expect(agent.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
+  });
+  it('Live lost and not coming back: the same', async () => {
+    await pushing();
+    fake.failLive = 5;
+    live().drop();
+    await flush();
+    expect(ended).toEqual(['agent_lost_on_call']);
+    expect(sms.sent.filter((m) => m.body.startsWith('The call dropped.'))).toHaveLength(1);
+  });
+  it('the call cap: the same', async () => {
+    await pushing();
+    clock.advance(25 * 60_000);
+    expect(sms.sent.filter((m) => m.body.startsWith('The call dropped.'))).toHaveLength(1);
+  });
+  it('a handover is not a drop', async () => {
+    await pushing();
+    await agent.prepareWeb('OFFER');
+    await agent.takeFloorForWeb();
+    const p = bridge.closeWithLine('bye', 1000);
+    clock.advance(1100);
+    await p;
+    await flush();
+    expect(sms.sent).toHaveLength(0);
   });
 });
 

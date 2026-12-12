@@ -25,6 +25,8 @@ export interface OperatorHooks {
   /** How long after a sent link, with no web join, the operator is reminded once. */
   readonly linkTimeoutMs: number;
   sendLink(lang: Lang): Promise<'sent' | 'failed' | 'limit'>;
+  /** The call dropped while compressions were running: text the link again at once. */
+  sendDropped(lang: Lang): Promise<'sent' | 'failed' | 'limit'>;
   closingLine(reason: 'not_emergency' | 'other_emergency', lang: Lang): string;
   reminder(): string;
 }
