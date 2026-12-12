@@ -22,6 +22,29 @@ export interface Config {
   secureCookies: boolean;
   /** How long one simulated minute of the rescue network lasts, in ms. */
   netMinuteMs: number;
+  /** Requests allowed per minute from one address, per route group. */
+  rate: RateConfig;
+}
+
+export interface RateConfig {
+  sessions: number;
+  events: number;
+  tts: number;
+  report: number;
+  voice: number;
+  /** Each socket opens a paid speech-to-text stream. */
+  stt: number;
+}
+
+/** Today's values. Many people behind one venue address can raise them with the RATE_*_PER_MIN variables. */
+export const DEFAULT_RATE: RateConfig = { sessions: 10, events: 240, tts: 10, report: 120, voice: 240, stt: 30 };
+
+/** A whole number of at least 1, else the default: an empty, zero, negative or garbled value never turns a limit off or shuts a route. */
+function perMin(raw: string | undefined, fallback: number): number {
+  const s = raw?.trim();
+  if (!s || !/^\d+$/.test(s)) return fallback;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n >= 1 ? n : fallback;
 }
 
 export const DEMO_PIN = '108108';
@@ -48,5 +71,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     retentionMs: Number(env.RETENTION_HOURS ?? 24) * 3600_000,
     secureCookies: publicUrl?.startsWith('https://') ?? false,
     netMinuteMs: Math.max(100, Number(env.NET_MINUTE_MS ?? 10_000)),
+    rate: {
+      sessions: perMin(env.RATE_SESSIONS_PER_MIN, DEFAULT_RATE.sessions),
+      events: perMin(env.RATE_EVENTS_PER_MIN, DEFAULT_RATE.events),
+      tts: perMin(env.RATE_TTS_PER_MIN, DEFAULT_RATE.tts),
+      report: perMin(env.RATE_REPORT_PER_MIN, DEFAULT_RATE.report),
+      voice: perMin(env.RATE_VOICE_PER_MIN, DEFAULT_RATE.voice),
+      stt: perMin(env.RATE_STT_PER_MIN, DEFAULT_RATE.stt),
+    },
   };
 }
