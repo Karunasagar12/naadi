@@ -511,6 +511,8 @@ function negatedBefore(norm: string, phraseNorm: string): boolean {
 export function englishBreathing(norm: string): 'BREATHING' | 'NOT_BREATHING' | 'UNSURE' | null {
   if (!/\bbreath/.test(norm)) return null;
   if (EN_NEGATION.test(norm) || EN_ABNORMAL.test(norm)) return 'NOT_BREATHING';
+  // "was breathing fine but now nothing / gone / not anymore": after a "but" these negate the breathing.
+  if (/\b(but|however|though|yet)\b.*\b(nothing|anymore|any more|gone|none)(\s+(now|left|here|there|at all))?$/.test(norm)) return 'NOT_BREATHING';
   if (EN_QUESTION.test(norm)) return null;
   if (EN_DOUBT.test(norm)) return 'UNSURE';
   if (/\bbreath(ing|es|e)?\b.*\b(normal|normally|properly|fine|okay|ok|again|back|regular|regularly|well|good|on (his|her|their) own)\b/.test(norm)) return 'BREATHING';
@@ -780,7 +782,7 @@ function isOtherTopic(w: string): boolean {
   return CALL_WORDS.has(w) || WORRY_WORDS.has(w) || CREW.some((c) => (LATIN.test(c) ? w === normalize(c) : w.includes(normalize(c))));
 }
 /** Particles that may stand around a bare negation: "aana ippo illa", "lekin ab nahi". */
-const NEG_PARTICLES = new Set([...ARRIVAL_GAP, 'now', 'still', 'bilkul', 'ippo', 'ippudu', 'ippodhu', 'ab', 'abhi', 'phir', 'again']);
+const NEG_PARTICLES = new Set([...ARRIVAL_GAP, 'now', 'still', 'bilkul', 'ippo', 'ippudu', 'ippodhu', 'ab', 'abhi', 'phir', 'again', 'kuch', 'kuchh', 'कुछ', 'onnum', 'ஒண்ணும்', 'ஒன்றும்', 'emi', 'ఏమీ', 'ఏమి']);
 
 /**
  * A negation belongs to the breath word when no crew, call or worry word sits between them. The

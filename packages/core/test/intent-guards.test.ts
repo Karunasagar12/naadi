@@ -710,3 +710,40 @@ describe('R16. a negation next to the breath word restarts CPR even when a crew,
     }
   });
 });
+
+/** Round 5: "was breathing, but now nothing" must never read as breathing. */
+describe('R17. after a "but" word, "nothing / anymore / gone" negates the breathing clause', () => {
+  const gone: Array<[Lang, string]> = [
+    ['en', 'he was breathing fine but now nothing'],
+    ['en', 'she was breathing normally but not anymore'],
+    ['en', 'he was breathing fine but now it is gone'],
+    ['en', 'breathing was fine however now there is nothing'],
+    ['en', 'he was breathing normally but no more'],
+    ['hi', 'saans le rahe the lekin ab kuch nahi'],
+    ['hi', 'saans theek chal rahi thi par ab nahi'],
+    ['hi', 'breathing ho rahi thi lekin ab kuch nahi'],
+    ['ta', 'moochu vidraanga aana ippo onnum illa'],
+    ['ta', 'breathing irukku aana ippo onnum illa'],
+    ['te', 'breathing undi kani ippudu emi ledu'],
+    ['te', 'oopiri teesukuntunnaru kani ippudu emi ledu'],
+  ];
+  it.each(gone)('%s: "%s" is NOT_BREATHING', (lang, text) => {
+    expect(heard(text, lang)).toBe('NOT_BREATHING');
+  });
+  it.each(gone)('%s: "%s" starts CPR from ASK_BREATHING and never reaches RECOVERY from CONFIRM_BREATHING', (lang, text) => {
+    let s = step(started(lang), { type: 'INTENT', intent: 'NO', source: 'voice', now: 3000 }).state;
+    expect(s.phase).toBe('ASK_BREATHING');
+    expect(say(s, text, lang, 6000).phase).toBe('POSITION');
+    s = cpr(lang);
+    s = step(s, { type: 'INTENT', intent: 'BREATHING', source: 'voice', now: 60000 }).state;
+    expect(s.phase).toBe('CONFIRM_BREATHING');
+    for (let i = 0; i < 2; i++) s = say(s, text, lang, 62000 + i * 2000);
+    expect(s.phase).not.toBe('RECOVERY');
+    expect(s.beatOn).toBe(true);
+  });
+  it('plain breathing and "but" about something else are unchanged', () => {
+    expect(heard('he is breathing fine', 'en')).toBe('BREATHING');
+    expect(heard('he is breathing but I am scared', 'en')).toBe('BREATHING');
+    expect(heard('he is breathing normally but nothing else hurts', 'en')).not.toBe('NOT_BREATHING');
+  });
+});
