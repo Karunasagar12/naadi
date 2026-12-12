@@ -92,7 +92,8 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
      * What Vobiz signs (docs/superpowers/specs/2026-12-12-vobiz-notes.md): V1 covers the base URL and every form field
      * but carries no nonce or time, so alone it can be replayed for ever; V3 covers the URL and a fresh nonce but not
      * the form, so alone it could be replayed with other fields. Both are sent on every voice callback. Both must be
-     * right, the nonce must be new, and a signed `timestamp` field (covered by V1) must be at most five minutes old.
+     * right, the nonce must be new, and the signed `timestamp` field (covered by V1) must be present and at most five
+     * minutes old.
      */
     verifyWebhook(headers, form, url) {
       if (!o.authToken) return false;
@@ -101,10 +102,9 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
       if (!sameSig(first(headers['x-vobiz-signature']), signV1(o.authToken, url, form))) return false;
       if (!sameSig(first(headers['x-vobiz-signature-v3']), signV3(o.authToken, url, nonce))) return false;
       const t = now();
-      if (form.timestamp !== undefined) {
-        const at = stampMs(form.timestamp);
-        if (!Number.isFinite(at) || Math.abs(t - at) > 5 * 60_000) return false;
-      }
+      // Vobiz's callbacks carry a `timestamp` (covered by V1). Without it nothing bounds a replay: refused.
+      const at = form.timestamp === undefined ? NaN : stampMs(form.timestamp);
+      if (!Number.isFinite(at) || Math.abs(t - at) > 5 * 60_000) return false;
       for (const [k, at] of nonces) if (t - at > NONCE_MS) nonces.delete(k);
       if (nonces.has(nonce) || nonces.size >= maxNonces) return false;
       nonces.set(nonce, t);
@@ -161,8 +161,8 @@ export interface FakeVobiz extends VobizClient {
 
 export const FAKE_VOBIZ_TOKEN = 'fake-vobiz-token';
 
-export function fakeVobiz(): FakeVobiz {
-  const real = realVobiz({ authId: 'MA_FAKE', authToken: FAKE_VOBIZ_TOKEN });
+export function fakeVobiz(now?: () => number): FakeVobiz {
+  const real = realVobiz({ authId: 'MA_FAKE', authToken: FAKE_VOBIZ_TOKEN, ...(now ? { now } : {}) });
   let n = 0;
   const f: FakeVobiz = {
     ...real,

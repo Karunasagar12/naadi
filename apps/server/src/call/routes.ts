@@ -27,7 +27,7 @@ export interface CallDeps {
   vobiz?: VobizClient | null;
   /** A fake in tests. Without it, the TWILIO_* names turn the real client on; without them the operator's texts fail and it coaches by voice. */
   sms?: SmsClient | null;
-  /** Tests: how many CallUUIDs are remembered (default 50,000). */
+  /** Tests: how many CallUUIDs are remembered (default 100,000). */
   maxSeenCalls?: number;
 }
 
@@ -45,8 +45,9 @@ export interface CallRouteCtx {
 /** A stream key unused after this long is dead, and its number is free again. */
 export const STREAM_KEY_MS = 60_000;
 export const MAX_CALLS_PER_NUMBER_PER_HOUR = 5;
-/** A CallUUID is accepted at /answer once, for this long. */
-export const CALL_ID_MEMORY_MS = 24 * 3600_000;
+/** A CallUUID is accepted at /answer once, for this long (and at most MAX_SEEN_CALLS are kept). */
+export const CALL_ID_MEMORY_MS = 7 * 24 * 3600_000;
+export const MAX_SEEN_CALLS = 100_000;
 /** Vobiz may retry an Answer: within this long, before the stream connects, it gets the same XML again. */
 export const ANSWER_RETRY_MS = 30_000;
 /** A number we can text: digits, an optional leading +. Anything else (withheld, "anonymous") shares one bucket. */
@@ -115,7 +116,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   const recentAll: number[] = [];
   /** CallUUIDs already answered, with when each may be forgotten. */
   const seenCalls = new Map<string, number>();
-  const maxSeen = ctx.deps.maxSeenCalls ?? 50_000;
+  const maxSeen = ctx.deps.maxSeenCalls ?? MAX_SEEN_CALLS;
   agent.setExternalLoad(() => byIncident.size);
   const numberKey = (n: string) => createHmac('sha256', config.cookieSecret).update(n).digest('hex');
 
@@ -151,7 +152,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     // A retry of the same Answer (Vobiz does that when it does not hear back) gets the same XML: same incident, same key.
     const dup = byCallId.get(callId);
     if (dup && !dup.used && !dup.ended && t - dup.answeredAt <= ANSWER_RETRY_MS) return reply.type('text/xml; charset=utf-8').send(dup.xml);
-    // Each CallUUID is accepted once for 24 hours: a replayed request cannot buy a second stream key.
+    // Each CallUUID is accepted once for seven days: a replayed request cannot buy a second stream key.
     for (const [k, until] of seenCalls) if (until <= t) seenCalls.delete(k);
     if (seenCalls.has(callId)) return reply.code(403).send({ error: 'replayed' });
     if (seenCalls.size >= maxSeen) return refuse(); // full of unexpired ones: nothing is forgotten early

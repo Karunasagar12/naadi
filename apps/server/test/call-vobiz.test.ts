@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeVobiz, realVobiz, signV1, signV3 } from '../src/call/vobiz.js';
 
 const TOKEN = 'tok-NEVER-LEAK-1234';
@@ -50,9 +50,12 @@ describe('vobiz stream codec', () => {
 });
 
 describe('vobiz webhook verification', () => {
-  const form = { CallUUID: 'c-1', From: '+919876543210', To: '+918064272304', Event: 'StartApp' };
-  let t = 1_000_000_000_000;
+  let t = 1_700_000_000_000;
+  const form = { CallUUID: 'c-1', From: '+919876543210', To: '+918064272304', Event: 'StartApp', timestamp: String(t) };
   const v = realVobiz({ authId: 'MA_TEST', authToken: TOKEN, now: () => t });
+  beforeEach(() => {
+    t = 1_700_000_000_000;
+  });
   const both = (f: Record<string, string>, nonce: string, url = URL_) => ({
     'x-vobiz-signature': signV1(TOKEN, url, f),
     'x-vobiz-signature-v3': signV3(TOKEN, url, nonce),
@@ -60,7 +63,7 @@ describe('vobiz webhook verification', () => {
   });
 
   it('signs as the docs say: base url (query removed) plus sorted k=v joined with &, HMAC-SHA1; V3 is base url, a dot and the nonce, HMAC-SHA256', () => {
-    const msg = `${URL_}CallUUID=c-1&Event=StartApp&From=+919876543210&To=+918064272304`;
+    const msg = `${URL_}CallUUID=c-1&Event=StartApp&From=+919876543210&To=+918064272304&timestamp=${t}`;
     expect(signV1(TOKEN, `${URL_}?x=1`, form)).toBe(createHmac('sha1', TOKEN).update(msg).digest('base64'));
     expect(signV3(TOKEN, URL_, '123')).toBe(createHmac('sha256', TOKEN).update(`${URL_}.123`).digest('base64'));
   });
@@ -116,13 +119,22 @@ describe('vobiz webhook verification', () => {
     expect(at('not a time', 't7')).toBe(false);
     expect(at(String(sec + 3600), 't8')).toBe(false);
   });
+  it('a request with no timestamp is refused: Vobiz sends one on every callback, so without it there is nothing to bound a replay', () => {
+    const { timestamp: _t, ...bare } = form;
+    expect(v.verifyWebhook(both(bare, 'n-ts1'), bare, URL_)).toBe(false);
+    expect(v.verifyWebhook(both({ ...bare, timestamp: '' }, 'n-ts2'), { ...bare, timestamp: '' }, URL_)).toBe(false);
+    expect(v.verifyWebhook(both(form, 'n-ts3'), form, URL_)).toBe(true);
+  });
   it('with no auth token configured nothing verifies', () => {
     const none = realVobiz({ authId: '', authToken: '' });
     expect(none.verifyWebhook({ 'x-vobiz-signature': signV1('', URL_, form), 'x-vobiz-signature-v3': signV3('', URL_, 'z'), 'x-vobiz-signature-v3-nonce': 'z' }, form, URL_)).toBe(false);
   });
   it('the nonce memory is bounded and fails closed rather than forgetting an unexpired nonce', () => {
     const small = realVobiz({ authId: 'a', authToken: TOKEN, now: () => t, maxNonces: 3 });
-    const ok = (n: string) => small.verifyWebhook(both(form, n), form, URL_);
+    const ok = (n: string) => {
+      const f = { ...form, timestamp: String(t) };
+      return small.verifyWebhook(both(f, n), f, URL_);
+    };
     expect([ok('b1'), ok('b2'), ok('b3')]).toEqual([true, true, true]);
     expect(ok('b4')).toBe(false);
     t += 25 * 3600_000;
@@ -165,10 +177,10 @@ describe('vobiz hangup api', () => {
 
 describe('fakeVobiz', () => {
   it('records hangups and verifies with a known token', async () => {
-    const f = fakeVobiz();
+    const f = fakeVobiz(() => 1_700_000_000_000);
     await f.hangup('CALL-1');
     expect(f.hangups).toEqual(['CALL-1']);
-    const form = { a: 'b' };
+    const form = { a: 'b', timestamp: '1700000000000' };
     expect(f.verifyWebhook(f.sign(URL_, form), form, URL_)).toBe(true);
     expect(f.verifyWebhook(f.sign(URL_, form), form, URL_)).toBe(true); // each signing uses a fresh nonce
   });

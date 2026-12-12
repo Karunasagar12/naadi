@@ -35,7 +35,7 @@ let lookup: (id: string) => AgentSession | null;
 async function boot(env: Record<string, string> = {}, noOpenAI = false, callExtra: Record<string, unknown> = {}) {
   clock = makeClock(Date.now());
   fake = fakeOpenAI();
-  vobiz = fakeVobiz();
+  vobiz = fakeVobiz(clock.now);
   sms = fakeSms();
   const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), PUBLIC_URL: PUBLIC, OPENAI_API_KEY: 'sk-test', ...env });
   store = new Store(dir, config.retentionMs);
@@ -69,7 +69,7 @@ function form(o: Record<string, string>) {
   return new URLSearchParams(o).toString();
 }
 async function answer(o: { from?: string; callId?: string; sign?: boolean; extra?: Record<string, string> } = {}) {
-  const f = { Event: 'StartApp', CallUUID: o.callId ?? 'CALL-1', From: o.from ?? PHONE, To: '+918064272304', ...(o.extra ?? {}) };
+  const f = { Event: 'StartApp', CallUUID: o.callId ?? 'CALL-1', From: o.from ?? PHONE, To: '+918064272304', timestamp: String(clock.now()), ...(o.extra ?? {}) };
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
   if (o.sign !== false) Object.assign(headers, vobiz.sign(ANSWER, f));
   const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(f) });
@@ -78,7 +78,7 @@ async function answer(o: { from?: string; callId?: string; sign?: boolean; extra
   return { status: r.status, text, type: r.headers.get('content-type') ?? '', id: m?.[1], key: m?.[2] };
 }
 async function hangupHook(callId: string, sign = true) {
-  const f = { Event: 'Hangup', CallUUID: callId, From: PHONE };
+  const f = { Event: 'Hangup', CallUUID: callId, From: PHONE, timestamp: String(clock.now()) };
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
   if (sign) Object.assign(headers, vobiz.sign(HANGUP, f));
   return fetch(`${base}/api/call/hangup`, { method: 'POST', headers, body: form(f) });
@@ -237,7 +237,19 @@ describe('the stream socket', () => {
 });
 
 describe('webhook replay and the stream key', () => {
-  it('accepts each CallUUID at /answer once, for 24 hours', async () => {
+  it('an Answer without the timestamp Vobiz documents is refused even with valid signatures', async () => {
+    await boot();
+    const f = { Event: 'StartApp', CallUUID: 'NT-1', From: PHONE, To: '+918064272304' };
+    const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
+    expect(r.status).toBe(403);
+    expect(store.list()).toHaveLength(0);
+  });
+  it('the CallUUID memory holds 100,000 by default', async () => {
+    const { CALL_ID_MEMORY_MS, MAX_SEEN_CALLS } = await import('../src/call/routes.js');
+    expect(MAX_SEEN_CALLS).toBe(100_000);
+    expect(CALL_ID_MEMORY_MS).toBe(7 * 24 * 3600_000);
+  });
+  it('accepts each CallUUID at /answer once, for seven days', async () => {
     await boot();
     const first = await answer({ callId: 'U1' });
     expect(first.id).toBeTruthy();
@@ -247,6 +259,8 @@ describe('webhook replay and the stream key', () => {
     expect(replay.status).toBe(403);
     expect(replay.id).toBeUndefined();
     expect(store.list().length).toBe(1);
+    clock.advance(6 * 24 * 3600_000);
+    expect((await answer({ callId: 'U1', from: '+919800000008' })).status).toBe(403); // still remembered after six days
     clock.advance(25 * 3600_000);
     const later = await answer({ callId: 'U1', from: '+919800000009' });
     expect(later.status).toBe(200);
@@ -259,13 +273,13 @@ describe('webhook replay and the stream key', () => {
     expect((await answer({ callId: 'A2', from: '+919800000002' })).id).toBeTruthy();
     const full = await answer({ callId: 'A3', from: '+919800000003' });
     expect(full.id).toBeUndefined(); // full of unexpired ones: nothing is forgotten early, the call is refused
-    clock.advance(25 * 3600_000);
+    clock.advance(8 * 24 * 3600_000);
     expect((await answer({ callId: 'A3', from: '+919800000003' })).id).toBeTruthy();
   });
 
   it('a replayed Answer with the captured headers but other fields is refused', async () => {
     await boot();
-    const f = { Event: 'StartApp', CallUUID: 'REP-1', From: PHONE, To: '+918064272304' };
+    const f = { Event: 'StartApp', CallUUID: 'REP-1', From: PHONE, To: '+918064272304', timestamp: String(clock.now()) };
     const headers = { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) };
     expect((await fetch(`${base}/api/call/answer`, { method: 'POST', headers, body: form(f) })).status).toBe(200);
     const forged = { ...f, CallUUID: 'REP-2', From: '+919811111111' };
@@ -706,7 +720,8 @@ describe('prepared web sessions count against the caps until discarded (F)', () 
 
 describe('a Vobiz retry of the same Answer (I)', () => {
   beforeEach(() => boot());
-  const raw = async (f: Record<string, string>) => {
+  const raw = async (f0: Record<string, string>) => {
+    const f = { ...f0, timestamp: String(clock.now()) };
     const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
     return { status: r.status, text: await r.text() };
   };
