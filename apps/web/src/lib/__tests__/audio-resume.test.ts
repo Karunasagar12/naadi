@@ -194,6 +194,46 @@ describe('AudioResume', () => {
     expect(r.mode).toBe('none');
   });
 
+  it('shows the prompt when the context is interrupted while the page stays visible (call banner, Siri)', async () => {
+    audio.resumeBlocked = true;
+    audio.setCtxState('interrupted'); // no visibilitychange, no pageshow
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(audio.ctx.resume).toHaveBeenCalledTimes(1);
+    expect(r.mode).toBe('overlay');
+  });
+
+  it('a state change off running that resume can fix shows nothing', async () => {
+    audio.setCtxState('suspended');
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(audio.ctx.state).toBe('running');
+    expect(r.mode).toBe('none');
+  });
+
+  it('our own failed attempt does not loop on its statechange events', async () => {
+    audio.resumeBlocked = true;
+    audio.ctx.resume.mockImplementation(() => {
+      audio.setCtxState('interrupted'); // refuses, but still reports a change
+      return Promise.resolve();
+    });
+    audio.setCtxState('suspended');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(audio.ctx.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('an attempt from before stop() cannot act on the restarted instance (StrictMode)', async () => {
+    audio.ctx.state = 'suspended';
+    audio.ctx.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    const seen = vi.fn();
+    r.subscribe(seen);
+    b.document.dispatchEvent(new Event('visibilitychange')); // attempt with a pending 1 s timer
+    r.stop();
+    r.start(); // restarted at once
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(r.mode).toBe('none');
+    expect(seen).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0); // the old timer was cleared
+  });
+
   it('stop() removes every listener', async () => {
     r.stop();
     audio.ctx.state = 'suspended';

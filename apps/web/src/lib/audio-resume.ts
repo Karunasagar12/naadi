@@ -17,6 +17,10 @@ export class AudioResume {
   private listeners = new Set<() => void>();
   private _mode: ResumeMode = 'none';
   private active = false;
+  /** Bumped by stop(): an attempt started before it must not act on a restarted instance. */
+  private gen = 0;
+  private timer: number | undefined;
+  private trying = 0;
 
   constructor(private readonly audio: Pick<AudioEngine, 'ctx' | 'unlock' | 'running'>) {}
 
@@ -39,6 +43,10 @@ export class AudioResume {
 
   stop() {
     this.active = false;
+    this.gen++;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.trying = 0;
     document.removeEventListener('visibilitychange', this.onVisible);
     window.removeEventListener('pageshow', this.check);
     this.audio.ctx.removeEventListener?.('statechange', this.onState);
@@ -61,26 +69,35 @@ export class AudioResume {
     void this.tryResume(false);
   };
 
-  /** The context came back by itself (a call ended, the phone unlocked). */
+  /**
+   * The context changed state by itself. Running again: clear the prompt. Moved off running while the
+   * page stays visible (a call banner, Siri): no visibility event fires, so try to resume here and
+   * prompt if that is refused. Changes caused by our own attempt are ignored.
+   */
   private onState = () => {
     if (this.audio.running) this.set('none');
+    else if (this.audio.ctx.state !== 'closed' && this.trying === 0) void this.tryResume(false);
   };
 
   private async tryResume(fromTap: boolean) {
-    let timer: number | undefined;
+    const gen = this.gen;
+    this.trying++;
     try {
       await Promise.race([
         this.audio.unlock(),
         new Promise<void>((r) => {
-          timer = window.setTimeout(r, RESUME_WAIT_MS);
+          this.timer = window.setTimeout(r, RESUME_WAIT_MS);
         }),
       ]);
     } catch (e) {
       console.warn('Naadi: could not resume sound:', e instanceof Error ? e.message : e);
     } finally {
-      clearTimeout(timer);
+      if (gen === this.gen) {
+        clearTimeout(this.timer);
+        this.trying--;
+      }
     }
-    if (!this.active) return;
+    if (gen !== this.gen || !this.active) return;
     if (this.audio.running) this.set('none');
     else this.set(fromTap || this._mode === 'banner' ? 'banner' : 'overlay');
   }
