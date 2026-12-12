@@ -7,11 +7,18 @@ const Console = lazy(() => import('./screens/Console'));
 const Report = lazy(() => import('./screens/Report'));
 const SelfTest = lazy(() => import('./screens/SelfTest'));
 const Demo = lazy(() => import('./screens/Demo'));
+const Coach2 = lazy(() => import('./screens/coach2/Coach2'));
 
 export function App() {
   const url = useLocation();
   const path = url.pathname;
   if (path === '/coach') return <Coach key={url.search} params={url.searchParams} />;
+  if (path === '/coach2')
+    return (
+      <Suspense fallback={null}>
+        <Coach2 />
+      </Suspense>
+    );
   if (path === '/console')
     return (
       <Suspense fallback={null}>
