@@ -49,7 +49,7 @@ Then follow the run. Things happen in this order; talk over each as it lands.
 
 ## 2:20 to 2:45 · The handover
 
-**On screen:** the family says *"ஆமாம், வந்துட்டாங்க"*, "Yes, they're here". The beat stops and the phone shows the handover with its QR code. The hospital pane fills with the same summary.
+**On screen:** the family says *"ஆமாம், ஆம்புலன்ஸ் வந்துடுச்சு"*, "Yes, the ambulance is here". The beat stops and the phone shows the handover with its QR code. The hospital pane fills with the same summary.
 
 **Say:**
 > The family sees the handover in Tamil, and the crew and the hospital get the same short summary in English: when the family said they weren't breathing, when CPR guidance started and how long it ran, how often it asked them to switch. Nothing guessed: only what the family told it and how long it coached.

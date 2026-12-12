@@ -28,7 +28,7 @@ describe('CoachRuntime', () => {
       b = installBrowser();
       audio.holdSpeech = true;
       const Runtime = await load();
-      const rt = new Runtime('practice', 'en', audio.asEngine(), true);
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
       await rt.start();
       expect(rt.snapshot().state.phase).toBe('ASK_RESPONSIVE');
       await vi.advanceTimersByTimeAsync(TIMINGS.answerMs * 3); // a long line is still playing
@@ -45,7 +45,7 @@ describe('CoachRuntime', () => {
     it('repeats the question after one silence, then treats a second silence as not responding', async () => {
       b = installBrowser();
       const Runtime = await load();
-      const rt = new Runtime('practice', 'en', audio.asEngine(), true);
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
       await rt.start();
       await settle();
       expect(audio.said.map((s) => s.line)).toEqual(['GREETING', 'ASK_RESPONSIVE']);
