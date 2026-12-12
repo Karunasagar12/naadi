@@ -1,8 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { WebSocket, WebSocketServer } from 'ws';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 
@@ -73,5 +75,71 @@ describe('rate limits on the API', () => {
     await start({ RATE_SESSIONS_PER_MIN: '0' });
     for (let i = 0; i < 10; i++) expect((await create()).statusCode).toBe(201);
     expect((await create()).statusCode).toBe(429);
+  });
+
+  const makeIncident = async () => (await create()).json() as { id: string; token: string };
+  const postEvents = (id: string, token: string) =>
+    app.inject({ method: 'POST', url: `/api/incidents/${id}/events`, headers: { 'x-incident-token': token }, payload: { events: [] } });
+  const codes = async (n: number, send: () => Promise<{ statusCode: number }>) => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) out.push((await send()).statusCode);
+    return out;
+  };
+
+  it('RATE_EVENTS_PER_MIN=1 still allows one events request', async () => {
+    await start({ RATE_EVENTS_PER_MIN: '1' });
+    const inc = await makeIncident();
+    expect((await postEvents(inc.id, inc.token)).statusCode).toBe(200);
+    expect((await postEvents(inc.id, inc.token)).statusCode).toBe(429);
+  });
+
+  it('RATE_VOICE_PER_MIN=1 still allows one voice request', async () => {
+    await start({ RATE_VOICE_PER_MIN: '1' });
+    const get = () => app.inject({ url: '/api/voice/en/nothing' });
+    expect((await get()).statusCode).not.toBe(429);
+    expect((await get()).statusCode).toBe(429);
+  });
+
+  it('RATE_REPORT_PER_MIN=1 still allows one report request', async () => {
+    await start({ RATE_REPORT_PER_MIN: '1' });
+    const get = () => app.inject({ url: '/api/report/nothing' });
+    expect((await get()).statusCode).not.toBe(429);
+    expect((await get()).statusCode).toBe(429);
+  });
+
+  it('RATE_EVENTS_PER_MIN sets the events bucket to half a minute of allowance', async () => {
+    await start({ RATE_EVENTS_PER_MIN: '6' });
+    const inc = await makeIncident();
+    expect(await codes(4, () => postEvents(inc.id, inc.token))).toEqual([200, 200, 200, 429]);
+  });
+
+  it('keeps the default events bucket at 120', async () => {
+    await start();
+    const inc = await makeIncident();
+    const got = await codes(121, () => postEvents(inc.id, inc.token));
+    expect(got.slice(0, 120).every((c) => c === 200)).toBe(true);
+    expect(got[120]).toBe(429);
+  });
+
+  it('RATE_STT_PER_MIN limits how many listening sockets one address opens', async () => {
+    const upstream = new WebSocketServer({ port: 0 });
+    try {
+      await start({ SARVAM_API_KEY: 'test-key', SARVAM_STT_URL: `ws://127.0.0.1:${(upstream.address() as AddressInfo).port}/ws`, RATE_STT_PER_MIN: '2' });
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const base = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+      const attempt = async () => {
+        const inc = await makeIncident();
+        const ws = new WebSocket(`${base}/api/stt?id=${inc.id}&token=${inc.token}&lang=en`);
+        return new Promise<number | 'ready'>((resolve) => {
+          ws.on('message', (d) => JSON.parse(d.toString()).type === 'ready' && resolve('ready'));
+          ws.on('close', (c) => resolve(c));
+        }).finally(() => ws.close());
+      };
+      expect(await attempt()).toBe('ready');
+      expect(await attempt()).toBe('ready');
+      expect(await attempt()).toBe(4029);
+    } finally {
+      upstream.close();
+    }
   });
 });

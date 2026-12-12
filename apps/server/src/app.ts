@@ -97,15 +97,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // Per-minute limits come from config (RATE_*_PER_MIN). Bursty routes (events, report, voice)
-  // start with half a minute's allowance as their bucket, as before. Login stays fixed: it guards the PIN.
+  // start with half a minute's allowance as their bucket (at least 1), as before. Login stays fixed: it guards the PIN.
   const { rate } = config;
   const limits = {
     create: new RateLimiter(rate.sessions, rate.sessions / 60),
-    events: new RateLimiter(rate.events / 2, rate.events / 60),
+    events: new RateLimiter(Math.max(1, rate.events / 2), rate.events / 60),
     login: new RateLimiter(5, 5 / 60),
     tts: new RateLimiter(rate.tts, rate.tts / 60),
-    report: new RateLimiter(rate.report / 2, rate.report / 60),
-    voice: new RateLimiter(rate.voice / 2, rate.voice / 60),
+    report: new RateLimiter(Math.max(1, rate.report / 2), rate.report / 60),
+    voice: new RateLimiter(Math.max(1, rate.voice / 2), rate.voice / 60),
     // Each socket opens a paid speech-to-text stream, so cap how fast one address can open them.
     stt: new RateLimiter(rate.stt, rate.stt / 60),
   };

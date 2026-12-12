@@ -66,7 +66,7 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `RATE_REPORT_PER_MIN` | Report data requests per minute per address | 120 |
 | `PORT` | Host port for `docker compose` | 8080 |
 
-The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable.
+The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable. There is no upper ceiling, so a very high `RATE_STT_PER_MIN` removes the cap on paid speech streams.
 
 API keys stay on the server. The browser streams microphone audio to Naadi's own server, which forwards it to ElevenLabs; no key is ever sent to the phone.
 
