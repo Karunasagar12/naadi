@@ -101,6 +101,7 @@ export class CoachRuntime {
   private toldNoVoice = false;
   private noVoicePending = false;
   private noVoiceQueued = false;
+  private noVoiceCutOffs = 0;
   /** When Naadi last stopped speaking, and whether the current utterance began under its voice: both mean an echo, not a rescuer. */
   private spokeEndAt = 0;
   private echoSuspect = false;
@@ -206,7 +207,10 @@ export class CoachRuntime {
   /** Listening went away for good (not a reconnect): say so once, by voice, besides the chip. Never touches the machine. */
   private onSttStatus(stt: SttStatus) {
     if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.patch({ stt, listeningOff: true });
-    else if (stt === 'listening') this.patch({ stt, listeningOff: false });
+    else if (stt === 'listening') {
+      this.patch({ stt, listeningOff: false });
+      this.noVoicePending = false; // recognition is back: no need to say it is gone
+    }
     else this.patch({ stt });
     if (stt === 'denied' || stt === 'unavailable' || stt === 'error') this.noVoicePending = true;
     this.sayNoVoice();
@@ -220,12 +224,17 @@ export class CoachRuntime {
     if (!this.noVoicePending || this.toldNoVoice || this.noVoiceQueued || this.disposed) return;
     if (this.s.phase === 'IDLE' || this.s.phase === 'LISTEN') return;
     this.noVoiceQueued = true;
-    // Only counts as told once the line has started playing. A phase change can drop it from the queue first; then it is queued again.
-    void this.speak(this.s.lang, 'NO_VOICE', () => {
-      this.toldNoVoice = true;
-      this.noVoicePending = false;
-    }).then(() => {
+    // Told only when it plays to the end. A phase change (cancelSpeech) can drop it before it starts, or cut it off
+    // mid-line; then it is queued again (a line cut off after starting is re-queued once, then left).
+    const gen = this.speechGen;
+    let started = false;
+    void this.speak(this.s.lang, 'NO_VOICE', () => (started = true)).then(() => {
       this.noVoiceQueued = false;
+      const completed = started && gen === this.speechGen;
+      if (completed || (started && this.noVoiceCutOffs++ >= 1)) {
+        this.toldNoVoice = true;
+        this.noVoicePending = false;
+      }
       this.sayNoVoice();
     });
   }

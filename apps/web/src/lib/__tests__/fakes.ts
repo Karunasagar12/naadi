@@ -216,6 +216,7 @@ export class FakeAudio {
   stopBeat = vi.fn(() => void (this.beating = false));
   cancelSpeech = vi.fn(() => {
     for (const q of this.queued.splice(0)) q.resolve(); // dropped without ever starting
+    for (const r of this.pending.splice(0)) r(); // a line playing is cut off
   });
   sayText = vi.fn(() => Promise.resolve());
   beatPhase = () => 0;

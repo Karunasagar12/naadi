@@ -347,6 +347,47 @@ describe('no-match reply and listening-off voice', () => {
       rt.dispose();
     });
 
+    it('a NO_VOICE cut off mid-line by a phase change is spoken again in full, exactly once more', async () => {
+      installBrowser({ mic: 'denied' });
+      const Runtime = await load();
+      audio.holdSpeech = true; // lines play until finishSpeech() or a cancel
+      const rt = new Runtime('practice', 'en', audio.asEngine());
+      await rt.start();
+      await settle();
+      expect(count('NO_VOICE')).toBe(1); // started
+      rt.tap('NO'); // phase change cuts it off mid-line
+      await settle();
+      expect(count('NO_VOICE')).toBe(2); // queued again
+      audio.finishSpeech(); // the second one plays to the end
+      await settle();
+      rt.tap('NOT_BREATHING');
+      await settle();
+      audio.finishSpeech();
+      await settle();
+      expect(count('NO_VOICE')).toBe(2); // told: no more
+      rt.dispose();
+    });
+
+    it('when listening comes back, a NO_VOICE still waiting for its turn is dropped', async () => {
+      installBrowser(); // no language chosen yet, so NO_VOICE is held back
+      const Runtime = await load();
+      const rt2 = new Runtime('practice', null, audio.asEngine());
+      await rt2.start();
+      await settle();
+      FakeWebSocket.last.serverOpen();
+      FakeWebSocket.last.serverSend({ type: 'ready' });
+      FakeWebSocket.last.serverClose(4003);
+      await settle();
+      expect(rt2.snapshot().state.phase).toBe('LISTEN');
+      FakeWebSocket.last.serverSend({ type: 'ready' }); // recognition is back
+      expect(rt2.snapshot().listeningOff).toBe(false);
+      const before = count('NO_VOICE');
+      rt2.chooseLang('en');
+      await settle();
+      expect(count('NO_VOICE')).toBe(before);
+      rt2.dispose();
+    });
+
     it('listening failing in the middle of CPR speaks NO_VOICE once and leaves the beat alone', async () => {
       const rt = await live();
       rt.tap('NO');
