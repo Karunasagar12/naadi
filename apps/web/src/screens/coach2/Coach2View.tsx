@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ui, type Lang } from '@naadi/core';
 import { c2, c2live } from '../../lib/coach2-labels';
 import { actionsFor } from '../../lib/coach2-live';
@@ -6,7 +6,7 @@ import type { AgentStep } from '../../lib/agent-client';
 import type { CountState } from '../../lib/coach2-count';
 import type { SummaryResult } from '../../lib/coach2-handover';
 import { QrCode } from '../../components/QrCode';
-import { STEP_CLIPS, isVideoSrc } from './clips';
+import { CLIP_VIDEO_ATTRS, STEP_CLIPS, type StepClip } from './clips';
 import './coach2.css';
 
 /**
@@ -69,13 +69,7 @@ export function Coach2View(p: ViewProps) {
   return (
     <div className="c2" data-theme={p.theme} lang={lang} data-step={step}>
       <div className="c2-video">
-        {clip ? (
-          isVideoSrc(clip) ? (
-            <video src={clip} autoPlay loop muted playsInline aria-label={name[step]} />
-          ) : (
-            <img src={clip} alt={name[step]} />
-          )
-        ) : null}
+        {clip ? <StepMedia clip={clip} label={name[step]} /> : null}
         <div className="c2-top">
           {step !== 'start' && p.status !== 'quiet' ? (
             <button type="button" className={`c2-status c2-status-${p.status}`} onClick={p.onStatus} aria-live="polite">
@@ -108,6 +102,15 @@ export function Coach2View(p: ViewProps) {
           </button>
         )}
         {step === 'handover' && <Summary lang={lang} summary={p.summary ?? 'loading'} elapsed={p.elapsed ?? null} reportUrl={p.reportUrl ?? null} />}
+        {step === 'handover' && (
+          <p className="c2-clip-credits">
+            Clip credits:{' '}
+            <a href="https://commons.wikimedia.org/wiki/File:Save_a_Life_Cymru_-_Training_video.webm" target="_blank" rel="noreferrer">
+              Save a Life Cymru training video © Welsh Government, CC BY 3.0
+            </a>
+            . Full cut list in docs/designs/coach2/CLIPS.md.
+          </p>
+        )}
 
         {step === 'start' && (
           <button type="button" className="c2-start-btn" onClick={p.onStart} disabled={p.connecting}>
@@ -144,6 +147,34 @@ export function Coach2View(p: ViewProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Muted looping step clip with poster; falls back to the poster still if the video errors. */
+function StepMedia({ clip, label }: { clip: StepClip; label: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [clip.src]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || clip.playbackRate == null) return;
+    el.playbackRate = clip.playbackRate;
+  }, [clip.src, clip.playbackRate]);
+  if (failed) return <img src={clip.poster} alt={label} />;
+  return (
+    <video
+      ref={ref}
+      src={clip.src}
+      poster={clip.poster}
+      {...CLIP_VIDEO_ATTRS}
+      aria-label={label}
+      onError={() => setFailed(true)}
+      onLoadedMetadata={(e) => {
+        if (clip.playbackRate != null) e.currentTarget.playbackRate = clip.playbackRate;
+      }}
+    />
   );
 }
 
