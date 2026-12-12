@@ -1,0 +1,208 @@
+import { WebSocket } from 'ws';
+
+/**
+ * The only place the server talks to OpenAI. Everything else depends on the `OpenAIClient` interface so
+ * tests inject `fakeOpenAI()` and never touch the network.
+ *
+ * The key is used only in request headers. It is never logged, and no error thrown from here contains the
+ * key, a header or a response body.
+ */
+
+export interface LiveSideband {
+  send(ev: object): void;
+  close(): void;
+  onEvent(cb: (ev: any) => void): void;
+  onClose(cb: () => void): void;
+}
+
+export interface DecisionAnswer {
+  name: string;
+  choice: string;
+  confidence: number;
+}
+
+export interface OpenAIClient {
+  /** POST /v1/live/sessions, notes section 6. */
+  createWebrtcSession(session: object, sdp: string): Promise<{ id: string; sdp: string }>;
+  /** wss://api.openai.com/v1/live/sessions/{id}/attach */
+  attach(sessionId: string): LiveSideband;
+  /** POST /v1/decisions */
+  decide(input: Array<{ role: 'assistant' | 'user'; content: string }>, questions: object[]): Promise<DecisionAnswer[]>;
+}
+
+export class OpenAIError extends Error {
+  constructor(readonly what: string, readonly status?: number) {
+    super(status ? `openai ${what} failed (${status})` : `openai ${what} failed`);
+    this.name = 'OpenAIError';
+  }
+}
+
+export interface RealOpenAIOptions {
+  httpBase?: string;
+  wsBase?: string;
+}
+
+const DECISIONS_MODEL = 'gpt-6-luna';
+
+export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAIClient {
+  const httpBase = (opts.httpBase ?? 'https://api.openai.com').replace(/\/$/, '');
+  const wsBase = (opts.wsBase ?? 'wss://api.openai.com').replace(/\/$/, '');
+
+  /** POST JSON; throws a message that carries neither the key nor the response body. */
+  async function post(what: string, path: string, body: unknown): Promise<any> {
+    let res: Response;
+    try {
+      res = await fetch(`${httpBase}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new OpenAIError(what);
+    }
+    if (!res.ok) throw new OpenAIError(what, res.status);
+    try {
+      return await res.json();
+    } catch {
+      throw new OpenAIError(what, res.status);
+    }
+  }
+
+  return {
+    async createWebrtcSession(session, sdp) {
+      const r = await post('session create', '/v1/live/sessions', { session, transport: { type: 'webrtc', sdp } });
+      const id = r?.session?.id;
+      const answer = r?.transport?.sdp;
+      if (typeof id !== 'string' || typeof answer !== 'string') throw new OpenAIError('session create', 200);
+      return { id, sdp: answer };
+    },
+
+    attach(sessionId) {
+      const ws = new WebSocket(`${wsBase}/v1/live/sessions/${encodeURIComponent(sessionId)}/attach`, {
+        headers: { authorization: `Bearer ${key}` },
+      });
+      const eventCbs: Array<(ev: any) => void> = [];
+      const closeCbs: Array<() => void> = [];
+      const pending: string[] = [];
+      const seenIds = new Set<string>();
+      let closed = false;
+      const fireClose = () => {
+        if (closed) return;
+        closed = true;
+        for (const cb of closeCbs) cb();
+      };
+      ws.on('open', () => {
+        for (const m of pending.splice(0)) ws.send(m);
+      });
+      ws.on('message', (data) => {
+        let ev: any;
+        try {
+          ev = JSON.parse(data.toString());
+        } catch {
+          return;
+        }
+        // Attach replays the last few seconds: an event we already delivered is dropped.
+        const id = ev && typeof ev.event_id === 'string' ? ev.event_id : null;
+        if (id) {
+          if (seenIds.has(id)) return;
+          seenIds.add(id);
+        }
+        for (const cb of eventCbs) cb(ev);
+      });
+      ws.on('close', fireClose);
+      // Never log the error: it can carry the request URL and headers.
+      ws.on('error', () => fireClose());
+      return {
+        send(ev) {
+          const m = JSON.stringify(ev);
+          if (ws.readyState === WebSocket.OPEN) ws.send(m);
+          else if (ws.readyState === WebSocket.CONNECTING && pending.length < 50) pending.push(m);
+        },
+        close() {
+          // An intentional close still tells listeners, so they can tell it from a drop only by their own flag.
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.terminate();
+          fireClose();
+        },
+        onEvent: (cb) => void eventCbs.push(cb),
+        onClose: (cb) => void closeCbs.push(cb),
+      };
+    },
+
+    async decide(input, questions) {
+      const r = await post('decision', '/v1/decisions', {
+        model: DECISIONS_MODEL,
+        input: input.map((m) => ({
+          role: m.role,
+          content: [{ type: m.role === 'assistant' ? 'output_text' : 'input_text', text: m.content }],
+        })),
+        questions,
+      });
+      const answers: unknown[] = Array.isArray(r?.answers) ? r.answers : [];
+      const out: DecisionAnswer[] = [];
+      for (const a of answers as Array<Record<string, unknown>>) {
+        if (a && a.type === 'choice' && typeof a.name === 'string' && typeof a.choice === 'string' && typeof a.confidence === 'number') {
+          out.push({ name: a.name, choice: a.choice, confidence: a.confidence });
+        }
+      }
+      return out;
+    },
+  };
+}
+
+export interface FakeOpenAI extends OpenAIClient {
+  sideband: { emit(ev: object): void; sent: object[] };
+  /** What `decide` returns next. Push to it before the call. */
+  decisions: DecisionAnswer[];
+  /** Every createWebrtcSession call, for assertions. */
+  created: Array<{ session: any; sdp: string }>;
+  /** Every decide call. */
+  decideCalls: Array<{ input: Array<{ role: string; content: string }>; questions: object[] }>;
+  /** Make the next createWebrtcSession throw. */
+  failCreate: boolean;
+  /** Close the sideband as if the connection dropped. */
+  dropSideband(): void;
+}
+
+export function fakeOpenAI(): FakeOpenAI {
+  const eventCbs: Array<(ev: any) => void> = [];
+  const closeCbs: Array<() => void> = [];
+  const sent: object[] = [];
+  let n = 0;
+  const f: FakeOpenAI = {
+    sideband: {
+      emit(ev) {
+        for (const cb of eventCbs) cb(ev);
+      },
+      sent,
+    },
+    decisions: [],
+    created: [],
+    decideCalls: [],
+    failCreate: false,
+    async createWebrtcSession(session, sdp) {
+      if (f.failCreate) throw new OpenAIError('session create', 500);
+      f.created.push({ session, sdp });
+      n++;
+      return { id: `live_fake_${n}`, sdp: `ANSWER_${n}` };
+    },
+    attach() {
+      return {
+        send: (ev) => void sent.push(ev),
+        close: () => {
+          for (const cb of closeCbs) cb();
+        },
+        onEvent: (cb) => void eventCbs.push(cb),
+        onClose: (cb) => void closeCbs.push(cb),
+      };
+    },
+    async decide(input, questions) {
+      f.decideCalls.push({ input, questions });
+      return [...f.decisions];
+    },
+    dropSideband() {
+      for (const cb of closeCbs) cb();
+    },
+  };
+  return f;
+}
