@@ -48,6 +48,9 @@ export interface View {
   located: boolean;
 }
 
+/** How many times speech can push a question's no-answer wait back by 6 s. */
+const MAX_NOISE_EXTENSIONS = 2;
+
 const BUTTON_LABEL: Record<Intent, Parameters<typeof ui>[1]> = {
   YES: 'yes',
   NO: 'no',
@@ -288,9 +291,16 @@ export class CoachRuntime {
     this.onHeard({ text, lang: DEMO_LANG, intent: m?.intent ?? null, confidence: 1 });
   }
 
-  /** While someone is talking, don't let the "no answer" timer fire under them. */
+  /** Pushes of the "no answer" timer so far for the open question (capped, reset on each ask). */
+  private noiseExtensions = 0;
+
+  /**
+   * While someone is talking, don't let the "no answer" timer fire under them. Capped at
+   * MAX_NOISE_EXTENSIONS per question so a noisy room can't hold the question open forever.
+   */
   private onTalking(talking: boolean) {
-    if (talking && this.timers.has('answer')) {
+    if (talking && this.timers.has('answer') && this.noiseExtensions < MAX_NOISE_EXTENSIONS) {
+      this.noiseExtensions++;
       this.clearTimer('answer');
       this.setTimer('answer', 6000);
     }
@@ -322,7 +332,9 @@ export class CoachRuntime {
       case 'ask': {
         const gen = this.speechGen;
         void this.speak(fx.lang, fx.line).then(() => {
-          if (gen === this.speechGen) this.setTimer('answer', fx.timeoutMs);
+          if (gen !== this.speechGen) return;
+          this.noiseExtensions = 0;
+          this.setTimer('answer', fx.timeoutMs);
         });
         break;
       }

@@ -97,6 +97,47 @@ describe('CoachRuntime', () => {
       expect(audio.said.length).toBe(asked + 1);
       rt.dispose();
     });
+
+    it('in a noisy room, only the first two speech starts push the wait back', async () => {
+      b = installBrowser();
+      const Runtime = await load();
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
+      await rt.start();
+      await settle();
+      const asked = audio.said.length;
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        FakeWebSocket.last?.serverSend({ type: 'speech_start' });
+      }
+      // The second start (t=2 s) set the last deadline: t=8 s. Later starts must not move it.
+      await vi.advanceTimersByTimeAsync(3999); // t=7999
+      expect(audio.said.length).toBe(asked);
+      await vi.advanceTimersByTimeAsync(1); // t=8000
+      expect(audio.said.length).toBe(asked + 1);
+      rt.dispose();
+    });
+
+    it('a new question gets its own two push-backs', async () => {
+      b = installBrowser();
+      const Runtime = await load();
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
+      await rt.start();
+      await settle();
+      // Use up the cap on the first ask, then let it time out so the question is asked again.
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(500);
+        FakeWebSocket.last?.serverSend({ type: 'speech_start' });
+      }
+      await vi.advanceTimersByTimeAsync(6000); // t=7.5 s: the first deadline has passed
+      const asked = audio.said.length;
+      expect(rt.snapshot().state.phase).toBe('ASK_RESPONSIVE');
+      // Fresh question: a speech start at +2 s pushes the deadline to +8 s.
+      await vi.advanceTimersByTimeAsync(2000);
+      FakeWebSocket.last?.serverSend({ type: 'speech_start' });
+      await vi.advanceTimersByTimeAsync(5900); // +7.9 s: would have fired at +7 s without the push-back
+      expect(audio.said.length).toBe(asked);
+      rt.dispose();
+    });
   });
 
   describe('listening status (mic and socket)', () => {
