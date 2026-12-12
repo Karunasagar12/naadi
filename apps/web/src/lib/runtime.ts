@@ -291,7 +291,7 @@ export class CoachRuntime {
     this.onHeard({ text, lang: DEMO_LANG, intent: m?.intent ?? null, confidence: 1 });
   }
 
-  /** Pushes of the "no answer" timer so far for the open question (capped, reset on each ask). */
+  /** Pushes of the "no answer" timer so far for the open question (capped, reset whenever a fresh answer wait starts). */
   private noiseExtensions = 0;
 
   /**
@@ -332,9 +332,7 @@ export class CoachRuntime {
       case 'ask': {
         const gen = this.speechGen;
         void this.speak(fx.lang, fx.line).then(() => {
-          if (gen !== this.speechGen) return;
-          this.noiseExtensions = 0;
-          this.setTimer('answer', fx.timeoutMs);
+          if (gen === this.speechGen) this.startTimer('answer', fx.timeoutMs);
         });
         break;
       }
@@ -342,9 +340,9 @@ export class CoachRuntime {
         if (fx.afterSpeech) {
           const gen = this.speechGen;
           void this.audio.idle().then(() => {
-            if (gen === this.speechGen) this.setTimer(fx.id, fx.ms);
+            if (gen === this.speechGen) this.startTimer(fx.id, fx.ms);
           });
-        } else this.setTimer(fx.id, fx.ms);
+        } else this.startTimer(fx.id, fx.ms);
         break;
       case 'clearTimer':
         this.clearTimer(fx.id);
@@ -385,6 +383,12 @@ export class CoachRuntime {
     if (!h) return;
     const handle = this.sync.handle;
     void this.audio.sayText(h.spoken, 'en', handle ? () => fetchHandoverAudio(handle, h.spoken, 'en') : undefined);
+  }
+
+  /** Start a timer the machine asked for. A fresh "answer" wait gets a fresh noise allowance. */
+  private startTimer(id: TimerId, ms: number) {
+    if (id === 'answer') this.noiseExtensions = 0;
+    this.setTimer(id, ms);
   }
 
   private setTimer(id: TimerId, ms: number) {

@@ -123,19 +123,50 @@ describe('CoachRuntime', () => {
       const rt = new Runtime('practice', 'en', audio.asEngine(), false);
       await rt.start();
       await settle();
-      // Use up the cap on the first ask, then let it time out so the question is asked again.
+      // Use up the cap on the first ask: starts at 0.5, 1.0 and 1.5 s, so the deadline is 1.0 + 6 = 7.0 s.
       for (let i = 0; i < 3; i++) {
         await vi.advanceTimersByTimeAsync(500);
         FakeWebSocket.last?.serverSend({ type: 'speech_start' });
       }
-      await vi.advanceTimersByTimeAsync(6000); // t=7.5 s: the first deadline has passed
+      await vi.advanceTimersByTimeAsync(5500); // t=7.0 s: the question is asked again
       const asked = audio.said.length;
       expect(rt.snapshot().state.phase).toBe('ASK_RESPONSIVE');
-      // Fresh question: a speech start at +2 s pushes the deadline to +8 s.
+      // Fresh question: a speech start at +2 s pushes its deadline to +8 s (it would be +7 s).
       await vi.advanceTimersByTimeAsync(2000);
       FakeWebSocket.last?.serverSend({ type: 'speech_start' });
       await vi.advanceTimersByTimeAsync(5900); // +7.9 s: would have fired at +7 s without the push-back
       expect(audio.said.length).toBe(asked);
+      expect(rt.snapshot().state.phase).toBe('ASK_RESPONSIVE');
+      await vi.advanceTimersByTimeAsync(100); // +8.0 s: now it fires, on time
+      expect(rt.snapshot().state.phase).toBe('ASK_BREATHING');
+      rt.dispose();
+    });
+
+    it('the CONSCIOUS recheck (a plain timer, not an ask) also gets its own two push-backs', async () => {
+      b = installBrowser();
+      const Runtime = await load();
+      const rt = new Runtime('practice', 'en', audio.asEngine(), false);
+      await rt.start();
+      await settle();
+      for (let i = 0; i < 3; i++) {
+        // Use up the cap on the first question.
+        await vi.advanceTimersByTimeAsync(500);
+        FakeWebSocket.last?.serverSend({ type: 'speech_start' });
+      }
+      rt.tap('YES');
+      await settle(); // CONSCIOUS line spoken; the 20 s recheck starts now (t0)
+      expect(rt.snapshot().state.phase).toBe('CONSCIOUS');
+      await vi.advanceTimersByTimeAsync(TIMINGS.recheckMs - 2000);
+      FakeWebSocket.last?.serverSend({ type: 'speech_start' }); // t0+18 s: deadline t0+24 s
+      await vi.advanceTimersByTimeAsync(1000);
+      FakeWebSocket.last?.serverSend({ type: 'speech_start' }); // t0+19 s: deadline t0+25 s
+      await vi.advanceTimersByTimeAsync(1000);
+      FakeWebSocket.last?.serverSend({ type: 'speech_start' }); // t0+20 s: over the cap, ignored
+      expect(rt.snapshot().state.phase).toBe('CONSCIOUS'); // without the reset it would have fired at t0+20 s
+      await vi.advanceTimersByTimeAsync(4999); // t0+24.999 s
+      expect(rt.snapshot().state.phase).toBe('CONSCIOUS');
+      await vi.advanceTimersByTimeAsync(1); // t0+25 s
+      expect(rt.snapshot().state.phase).toBe('ASK_RESPONSIVE');
       rt.dispose();
     });
   });
