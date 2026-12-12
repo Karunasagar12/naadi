@@ -116,6 +116,99 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('connectAgent: a page opened from a call link stays silent until the floor is the screen\'s', () => {
+  const callDeps = (over: Partial<Record<string, unknown>> = {}) => {
+    const s = setup();
+    const muterEl = s.audioEl;
+    const mutedAtSession: boolean[] = [];
+    const orig = s.fetchMock.getMockImplementation()!;
+    s.fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/session')) mutedAtSession.push(muterEl.muted);
+      return orig(url, init);
+    });
+    const failed = vi.fn();
+    Object.assign(s.deps, { fromCall: true, onFloorFailed: failed, ...over });
+    return { ...s, mutedAtSession, failed };
+  };
+  const join = async (s: ReturnType<typeof callDeps>) => {
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    return p;
+  };
+
+  it('the Live voice is muted before the session is even requested, and the mute window ending does not lift it', async () => {
+    const s = callDeps();
+    await join(s);
+    expect(s.mutedAtSession).toEqual([true]);
+    s.streams[0]!.emit('mute', { ms: 4000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(s.audioEl.muted).toBe(true);
+  });
+
+  it('a floor event for the call keeps it muted; only the floor passing to the screen unmutes it', async () => {
+    const s = callDeps();
+    await join(s);
+    s.streams[0]!.emit('floor', { holder: 'call' });
+    expect(s.audioEl.muted).toBe(true);
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    expect(s.audioEl.muted).toBe(false);
+    expect(s.events.map((e) => e.event)).toContain('floor');
+  });
+
+  it('a page not opened from a link is not held, and a floor event changes nothing', async () => {
+    const s = setup();
+    const p = connectAgent(s.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    expect(s.audioEl.muted).toBe(false);
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    expect(s.audioEl.muted).toBe(false);
+  });
+
+  it('a floor event that was replayed first on the stream (a late subscriber) works the same', async () => {
+    const s = callDeps();
+    await join(s);
+    s.streams[0]!.emit('state', { phase: 'CPR', step: 'push', counting: true, version: 3, cprMs: 1000 });
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    expect(s.audioEl.muted).toBe(false);
+  });
+
+  it('if ready is refused the browser closes its connection and stays silent; the call goes on', async () => {
+    const s = callDeps();
+    s.fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/ready')) return { ok: false, status: 409, json: async () => ({}) } as Response;
+      return { ok: true, status: 201, json: async () => ({ sdp: 'ANSWER' }) } as Response;
+    });
+    await join(s);
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(s.failed).toHaveBeenCalledTimes(1);
+    expect(FakePC.last.closed).toBe(true);
+    expect(s.streams[0]!.closed).toBe(true);
+    expect(s.audioEl.muted).toBe(true);
+  });
+
+  it('if the floor never comes within 20 s the browser closes its connection and stays silent', async () => {
+    const s = callDeps();
+    await join(s);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(s.failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(s.failed).toHaveBeenCalledTimes(1);
+    expect(FakePC.last.closed).toBe(true);
+    expect(s.audioEl.muted).toBe(true);
+  });
+
+  it('once the floor has passed to the screen the timeout does nothing', async () => {
+    const s = callDeps();
+    await join(s);
+    s.streams[0]!.emit('floor', { holder: 'web' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.failed).not.toHaveBeenCalled();
+    expect(FakePC.last.closed).toBe(false);
+  });
+});
+
 describe('connectAgent: telling the server the screen is ready (the handover from a call)', () => {
   const readyCalls = (fetchMock: ReturnType<typeof setup>['fetchMock']) => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/ready'));
 
@@ -177,8 +270,9 @@ describe('connectAgent', () => {
       'createOffer',
       'setLocal',
       'fetch:/api/agent/inc1/session',
-      'setRemote',
+      // subscribed before the answer is applied, so nothing the server says first is missed
       'stream:/api/agent/inc1/stream',
+      'setRemote',
     ]);
     const init = fetchMock.mock.calls[0]![1] as RequestInit;
     expect(init.method).toBe('POST');

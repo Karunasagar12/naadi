@@ -96,7 +96,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     void wake.start();
     void runStart({
       mic,
-      createIncident: () => incidentForStart(timedFetch, lang, join),
+      createIncident: () => incidentForStart(timedFetch, lang, join, { stopped: () => disposed.current }),
       connect: (inc) =>
         connectAgent({
           incidentId: inc.id,
@@ -110,6 +110,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          fromCall: join !== null,
+          // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
+          onFloorFailed: () => connRef.current?.close(),
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,

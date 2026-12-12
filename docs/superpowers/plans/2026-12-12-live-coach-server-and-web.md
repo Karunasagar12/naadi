@@ -45,11 +45,14 @@ type AgentStreamEvent =
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }      // browser plays the clip; reports clip-ended, and played when confirmationId is set
   | { event: 'mute'; data: { ms: number } }                                              // mute the Live voice now for ms
   | { event: 'listening'; data: { status: 'on' | 'off' | 'agent_down' } }
+  | { event: 'floor'; data: { holder: 'call' | 'web' } }                                  // phone line: who holds the floor. A page opened from a call link keeps the Live voice muted until holder is 'web'
   | { event: 'ledger'; data: LedgerEntry & { summary: string } }
   | { event: 'ended'; data: { reason: string } };
 ```
 
 `step` is derived from `phase`: IDLE/LISTEN `start`; ASK_RESPONSIVE/CONSCIOUS `shout`; ASK_BREATHING `breathing`; POSITION `hands`; CPR/CONFIRM_* `push`; RECOVERY `recovery`; HANDOVER `handover`. `counting` is true exactly when the machine's `beatOn` is true.
+
+Every stream connection begins with the current `state`, then `listening`, then `floor` (once a Live session is attached), then `mute` while a screen is waiting to take the floor from a phone call, so a late subscriber learns the same things as an early one. A page opened from a call link starts with the Live voice muted and unmutes it only on `floor` with holder `web`; it subscribes to the stream before it applies the SDP answer.
 
 ---
 

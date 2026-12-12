@@ -518,6 +518,27 @@ describe('call, then handover to the screen', () => {
     expect(hub()(a.id!)!.floor).toBe('call');
   });
 
+  it('a stream that connects while the screen waits starts with the floor (call) and the mute; after the swap, the floor (web) and no mute', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('start_compressions', {}, 'dA');
+    await toolCall('send_link', {}, 'dA');
+    const { token } = tokenFromSms();
+    await post(`/api/agent/${a.id}/session`, token, { sdp: 'OFFER', lang: 'en' });
+    const early = await stateFrames(a.id!, token);
+    await until(() => early.frames.some((f) => f.event === 'mute'));
+    expect(early.frames.slice(0, 4).map((f) => f.event)).toEqual(['state', 'listening', 'floor', 'mute']);
+    expect(early.frames[2]).toEqual({ event: 'floor', data: { holder: 'call' } });
+    await post(`/api/agent/${a.id}/ready`, token, {});
+    await until(() => early.frames.some((f) => f.event === 'floor' && f.data.holder === 'web'));
+    const late = await stateFrames(a.id!, token);
+    await until(() => late.frames.some((f) => f.event === 'floor'));
+    expect(late.frames.map((f) => f.event)).not.toContain('mute');
+    expect(late.frames.find((f) => f.event === 'floor')!.data).toEqual({ holder: 'web' });
+    early.stop();
+    late.stop();
+  });
+
   it('ready needs the incident\'s token', async () => {
     const { a } = await toCpr();
     const r = await post(`/api/agent/${a.id}/ready`, 'wrong', {});

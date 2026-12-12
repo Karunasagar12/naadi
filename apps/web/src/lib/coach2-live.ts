@@ -162,20 +162,44 @@ export function joinFromParams(p: URLSearchParams): JoinLink | null {
  * The incident the Start button works on. With a link from the phone line it is that incident (no new one), if the
  * server still knows it; an unknown or expired one behaves as a fresh /coach2.
  */
-export async function incidentForStart(fetchImpl: typeof fetch, lang: Lang, join: JoinLink | null): Promise<PracticeIncident> {
-  if (join) {
+export interface JoinOptions {
+  sleep?: (ms: number) => Promise<void>;
+  /** The screen went away: stop retrying. */
+  stopped?: () => boolean;
+  /** Called once, the first time the server could not be asked: the screen shows one calm "Connecting..." line. */
+  onWaiting?: () => void;
+}
+
+/**
+ * The incident the Start button works on. With a link from the phone line it is that incident, never a new one,
+ * while a call may still be coaching. Only a 404 or 410 (the incident is gone) behaves as a fresh /coach2; any other
+ * failure is retried every 2 s, so a hiccup cannot start a second voice beside the call.
+ */
+export async function incidentForStart(fetchImpl: typeof fetch, lang: Lang, join: JoinLink | null, opts: JoinOptions = {}): Promise<PracticeIncident> {
+  if (!join) return createPracticeIncident(fetchImpl, lang);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let told = false;
+  for (;;) {
+    if (opts.stopped?.()) throw new Error('screen gone');
+    let status = 0;
     const ctl = new AbortController();
     try {
       // The server's stream answers 404 for an incident or token it does not know. Only its status is read.
       const res = await fetchImpl(`/api/agent/${encodeURIComponent(join.id)}/stream`, { headers: { 'x-incident-token': join.token }, signal: ctl.signal });
+      status = res.status;
       void res.body?.cancel?.().catch(() => undefined);
-      ctl.abort();
-      if (res.status === 200) return { id: join.id, token: join.token, leashToken: '' };
     } catch {
-      /* unreachable: a fresh incident below, which will fail the same way and fall back to today's coach */
+      status = 0;
     }
+    ctl.abort();
+    if (status === 200) return { id: join.id, token: join.token, leashToken: '' };
+    if (status === 404 || status === 410) return createPracticeIncident(fetchImpl, lang);
+    if (!told) {
+      told = true;
+      opts.onWaiting?.();
+    }
+    await sleep(2000);
   }
-  return createPracticeIncident(fetchImpl, lang);
 }
 
 export function langParam(v: string | null, saved: Lang | null): Lang {

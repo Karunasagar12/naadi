@@ -253,20 +253,49 @@ describe('the link from the phone line: /coach2?i=<id>&t=<token>&lang=<lang>', (
     expect((f.mock.calls[0]![1] as RequestInit).headers).toEqual({ 'x-incident-token': 'tok1' });
     expect(f.mock.calls.some((c) => String(c[0]).includes('/api/incidents'))).toBe(false);
   });
-  it('an unknown or expired incident behaves as a fresh /coach2: a new practice incident', async () => {
-    for (const status of [404, 401, 429, 500]) {
+  it('an incident that is gone (404 or 410) behaves as a fresh /coach2: a new practice incident', async () => {
+    for (const status of [404, 410]) {
       const f = vi.fn(async (u: string) => (u.startsWith('/api/agent/') ? res(status) : res(201, { id: 'new1', token: 'tN', reportUrl: 'https://x/r/rep9' })));
       const inc = await incidentForStart(f as unknown as typeof fetch, 'hi', { id: 'abc123', token: 'tok1' });
       expect(inc).toEqual({ id: 'new1', token: 'tN', leashToken: 'rep9' });
     }
   });
-  it('a probe that cannot even reach the server also falls back to a fresh incident', async () => {
-    const f = vi.fn(async (u: string) => {
-      if (u.startsWith('/api/agent/')) throw new Error('offline');
-      return res(201, { id: 'new2', token: 'tN', reportUrl: 'https://x/r/rep8' });
+
+  it('any other failure never starts a second coach: it retries every 2 s, saying so once, until the server answers', async () => {
+    const answers: Array<number | 'offline'> = [500, 'offline', 429, 401, 503, 200];
+    const f = vi.fn(async (u: string, _i?: RequestInit) => {
+      if (u.startsWith('/api/incidents')) throw new Error('an incident must not be created');
+      const a = answers.shift()!;
+      if (a === 'offline') throw new Error('offline');
+      return res(a);
     });
-    expect((await incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' })).id).toBe('new2');
+    const sleeps: number[] = [];
+    const waiting = vi.fn();
+    const inc = await incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' }, { sleep: async (ms) => void sleeps.push(ms), onWaiting: waiting });
+    expect(inc).toMatchObject({ id: 'abc123', token: 'tok1' });
+    expect(sleeps).toEqual([2000, 2000, 2000, 2000, 2000]);
+    expect(waiting).toHaveBeenCalledTimes(1);
+    expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/incidents'))).toBe(false);
   });
+
+  it('the incident turning out gone while retrying (404 after a failure) behaves as a fresh /coach2', async () => {
+    const answers = [500, 404];
+    const f = vi.fn(async (u: string) => (u.startsWith('/api/agent/') ? res(answers.shift()!) : res(201, { id: 'n9', token: 't', reportUrl: 'https://x/r/r9' })));
+    const inc = await incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' }, { sleep: async () => undefined });
+    expect(inc.id).toBe('n9');
+  });
+
+  it('stops retrying, creating nothing, when the screen goes away', async () => {
+    let gone = false;
+    const f = vi.fn(async (u: string) => {
+      if (u.startsWith('/api/incidents')) throw new Error('must not create');
+      return res(500);
+    });
+    const p = incidentForStart(f as unknown as typeof fetch, 'en', { id: 'abc123', token: 'tok1' }, { sleep: async () => void (gone = true), stopped: () => gone });
+    await expect(p).rejects.toThrow();
+    expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/incidents'))).toBe(false);
+  });
+
   it('without a link it just creates a practice incident, as before', async () => {
     const f = vi.fn(async () => res(201, { id: 'n3', token: 't', reportUrl: 'https://x/r/rep7' }));
     expect((await incidentForStart(f as unknown as typeof fetch, 'en', null)).id).toBe('n3');

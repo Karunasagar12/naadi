@@ -387,3 +387,37 @@ describe('one floor holder', () => {
     expect(lastState().phase).toBe('ASK_RESPONSIVE');
   });
 });
+
+describe('the floor and the mute are part of what a stream starts with', () => {
+  it('a floor event with the holder goes out when the floor passes to the screen', async () => {
+    const sock = liveSocket();
+    s.startCall(sock.sb, transport(), { sessionId: 'x' });
+    await s.prepareWeb('OFFER');
+    expect(of('floor')).toHaveLength(0);
+    await s.takeFloorForWeb();
+    expect(of('floor').map((e) => e.data.holder)).toEqual(['web']);
+  });
+
+  it('the snapshot of a connecting stream has the floor, and the mute while a screen waits', async () => {
+    const sock = liveSocket();
+    s.startCall(sock.sb, transport(), { sessionId: 'x' });
+    expect(s.snapshot().map((e) => e.event)).toEqual(['state', 'listening', 'floor']);
+    expect(s.snapshot().find((e) => e.event === 'floor')).toEqual({ event: 'floor', data: { holder: 'call' } });
+    await s.prepareWeb('OFFER');
+    const snap = s.snapshot();
+    expect(snap.map((e) => e.event)).toEqual(['state', 'listening', 'floor', 'mute']);
+    expect(snap.at(-1)).toEqual({ event: 'mute', data: { ms: 4000 } });
+    await s.takeFloorForWeb();
+    expect(s.snapshot().map((e) => e.event)).toEqual(['state', 'listening', 'floor']);
+    expect(s.snapshot().find((e) => e.event === 'floor')).toEqual({ event: 'floor', data: { holder: 'web' } });
+  });
+
+  it('a plain web session says the screen holds the floor', async () => {
+    await s.start('OFFER');
+    expect(s.snapshot().find((e) => e.event === 'floor')).toEqual({ event: 'floor', data: { holder: 'web' } });
+  });
+
+  it('before anything is attached there is no floor to report', () => {
+    expect(s.snapshot().map((e) => e.event)).toEqual(['state', 'listening']);
+  });
+});

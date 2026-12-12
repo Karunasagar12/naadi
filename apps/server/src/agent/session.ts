@@ -92,6 +92,8 @@ export type AgentStreamEvent =
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
   | { event: 'listening'; data: { status: ListeningStatus } }
+  /** Who holds the floor: the phone call, or the screen. The browser's Live voice is unmuted only by `web`. */
+  | { event: 'floor'; data: { holder: 'call' | 'web' } }
   | { event: 'ledger'; data: LedgerView }
   | { event: 'ended'; data: { reason: string } };
 
@@ -366,7 +368,11 @@ export class AgentSession {
 
   /** What a stream that (re)connects needs first. */
   snapshot(): AgentStreamEvent[] {
-    return [this.stateEvent(), { event: 'listening', data: { status: this.live ? this.listening : 'agent_down' } }];
+    const out: AgentStreamEvent[] = [this.stateEvent(), { event: 'listening', data: { status: this.live ? this.listening : 'agent_down' } }];
+    // A stream that connects late must still learn who holds the floor, and that a waiting screen is to stay silent.
+    if (this.floorOf) out.push({ event: 'floor', data: { holder: this.floorOf } });
+    if (this.pendingWeb) out.push({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
+    return out;
   }
 
   // ---------- lifecycle ----------
@@ -815,6 +821,7 @@ export class AgentSession {
     this.armIdle();
     this.listening = 'on';
     this.emit({ event: 'listening', data: { status: 'on' } });
+    this.emit({ event: 'floor', data: { holder: 'web' } });
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool: 'floor', accepted: true,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
