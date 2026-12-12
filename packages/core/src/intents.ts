@@ -651,12 +651,17 @@ const COND_OR_QUESTION = new Set([
   'agar', 'agr', 'अगर', 'jab', 'जब', 'if', 'when', 'whether', 'to', 'toh', 'तो',
   'kaise', 'kya', 'kyaa', 'kyun', 'kyu', 'kab', 'kaun', 'kahan', 'kitna', 'कैसे', 'क्या', 'क्यों', 'कब', 'कौन', 'कहाँ',
   'enna', 'eppo', 'eppadi', 'yen', 'yaar', 'enga', 'என்ன', 'எப்போ', 'எப்படி', 'ஏன்', 'யார்', 'எங்க',
-  'ela', 'enduku', 'ippudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
+  'ela', 'enduku', 'eppudu', 'emiti', 'ఎలా', 'ఎందుకు', 'ఎప్పుడు', 'ఏమిటి', 'ఏంటి',
 ]);
 function conditionalOrQuestion(words: string[]): boolean {
   // Tamil "-naa/-aal" and Telugu "-ithe/-te" conditionals.
   return words.some((w) => COND_OR_QUESTION.has(w) || /(naa|ndhaal|aal|ithe)$/.test(w) || /(ால்|ன்னா|தால்|ఇతే|ఐతే|టే)$/.test(w));
 }
+/** Closed list for "ambulance ... has come": crew nouns, adverbs and emphasis only, never a possessive. */
+const ARRIVAL_GAP = new Set([
+  'ab', 'abhi', 'bhi', 'hi', 'aakhir', 'akhir', 'finally', 'wale', 'wali', 'waale', 'waali', 'vale', 'vali', 'ippo', 'ippodhu', 'vandhu', 'ippudu',
+  'अब', 'अभी', 'भी', 'ही', 'आखिर', 'वाले', 'वाली', 'இப்போ', 'ఇప్పుడు',
+]);
 /** Only particles may sit between "breathing" and its verb; any other word ("machine") breaks the link. */
 const GAP_PARTICLES = new Set(['ab', 'abhi', 'bhi', 'hi', 'ippo', 'ippodhu', 'ippudu', 'अब', 'अभी', 'भी', 'ही', 'இப்போ', 'ఇప్పుడు']);
 
@@ -680,9 +685,13 @@ function loanAmbulanceArrival(norm: string, lang: LoanLang): string | null {
   const lw = LOANWORDS[lang];
   const at = loanwordAt(words, lw.ambulance, AMBULANCE_LATIN);
   if (at < 0) return null;
-  for (const v of lw.arrived) if (phraseEnd(words, v, at + 1, 4) >= 0) return `${words[at]} ${v}`;
-  const w = words.slice(at + 1, at + 5).find((x) => lw.arrivedWord?.test(x));
-  return w ? `${words[at]} ${w}` : null;
+  // Only a closed list of particles and adverbs may sit between the word and the verb. A possessive
+  // or any other content word ("ka bill aaya", "ka number aaya") means the verb belongs to something else.
+  let from = at + 1;
+  while (from < words.length && ARRIVAL_GAP.has(words[from]!)) from++;
+  for (const v of lw.arrived) if (phraseEnd(words, v, from, 1) >= 0) return `${words[at]} ${v}`;
+  const w = words[from];
+  return w && lw.arrivedWord?.test(w) ? `${words[at]} ${w}` : null;
 }
 
 /**

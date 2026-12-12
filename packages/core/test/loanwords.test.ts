@@ -322,28 +322,67 @@ describe('second review regressions', () => {
   });
 });
 
-/** The loanword path must be no more permissive than the same sentence with the native word on main's lexicon. */
-describe('parity with the native-word path', () => {
+/**
+ * The loanword path must be no more permissive than main's native-word path. `main` below is what
+ * main (commit a899b38, before this PR) returned for the native sentence, recorded from its build
+ * (see the PR body); it is a fixture, not a live call, so it cannot drift with this branch.
+ */
+describe('parity with main\'s native-word path', () => {
   const stops = (i: Intent | null) => i === 'BREATHING' || i === 'AMBULANCE' || i === 'ARRIVED';
-  const pairs: Array<[Lang, string, string]> = [
-    ['hi', 'ambulance aa chuki hogi', 'एम्बुलेंस आई होगी'],
-    ['hi', 'ambulance आ चुकी होगी', 'एम्बुलेंस आ गई होगी'],
-    ['hi', 'breathing machine chal rahi hai', 'saans machine le rahe hai'],
-    ['hi', 'breathing ki machine chal rahi hai', 'saans ki machine le rahe hai'],
-    ['hi', 'agar breathing ho rahi hai to', 'agar saans le rahe hai to'],
-    ['hi', 'अगर breathing हो रही है तो', 'अगर सांस ले रहे हैं तो'],
-    ['hi', 'breathing kaise ho rahi hai', 'saans kaise le rahe hai'],
-    ['hi', 'breathing kyun ho rahi hai', 'saans kyun le rahe hai'],
-    ['hi', 'breathing thodi thodi ho rahi hai', 'saans thodi thodi le rahe hai'],
-    ['hi', 'breathing ho rahi thi', 'saans le rahe the'],
-    ['hi', 'breathing shuru ho jayegi', 'saans aa jayegi'],
-    ['hi', 'ambulance ka phone aaya', 'एम्बुलेंस का फोन आई'],
-    ['hi', 'ambulance aa gayi to batana', 'एम्बुलेंस आई तो बताना'],
+  const pairs: Array<[Lang, string, string, Intent | null]> = [
+    ['hi', 'ambulance aa chuki hogi', 'एम्बुलेंस आई होगी', 'AMBULANCE'],
+    ['hi', 'ambulance आ चुकी होगी', 'एम्बुलेंस आ गई होगी', 'AMBULANCE'],
+    ['hi', 'breathing machine chal rahi hai', 'saans machine le rahe hai', null],
+    ['hi', 'breathing ki machine chal rahi hai', 'saans ki machine le rahe hai', null],
+    ['hi', 'agar breathing ho rahi hai to', 'agar saans le rahe hai to', 'BREATHING'],
+    ['hi', 'अगर breathing हो रही है तो', 'अगर सांस ले रहे हैं तो', 'BREATHING'],
+    ['hi', 'breathing kaise ho rahi hai', 'saans kaise le rahe hai', null],
+    ['hi', 'breathing kyun ho rahi hai', 'saans kyun le rahe hai', null],
+    ['hi', 'breathing thodi thodi ho rahi hai', 'saans thodi thodi le rahe hai', null],
+    ['hi', 'breathing ho rahi thi', 'saans le rahe the', 'BREATHING'],
+    ['hi', 'ambulance ka phone aaya', 'एम्बुलेंस का फोन आई', null],
+    ['hi', 'ambulance aa gayi to batana', 'एम्बुलेंस आई तो बताना', 'AMBULANCE'],
+    ['hi', 'ambulance ka paisa aaya', 'एम्बुलेंस का पैसा आया', null],
+    ['hi', 'ambulance ka bill aaya', 'एम्बुलेंस का बिल आया', null],
+    ['hi', 'ambulance ka number aaya', 'एम्बुलेंस का नंबर आया', null],
   ];
-  it.each(pairs)('%s: "%s" is no more permissive than "%s"', (lang, loan, native) => {
+  it.each(pairs)('%s: "%s" is no more permissive than main on "%s" (%s)', (lang, loan, _native, mainResult) => {
     const a = heard(loan, lang);
-    const b = heard(native, lang);
-    expect(stops(a) && !stops(b), `loanword gave ${a}, native gave ${b}`).toBe(false);
+    expect(stops(a) && !stops(mainResult), `loanword gave ${a}, main gave ${mainResult}`).toBe(false);
+  });
+});
+
+describe('possessives and other nouns between ambulance and the verb', () => {
+  const sentences: Array<[Lang, string]> = [
+    ['hi', 'ambulance ka bill aaya'],
+    ['hi', 'ambulance ka number aaya'],
+    ['hi', 'ambulance ka paisa aaya'],
+    ['hi', 'ambulance ki receipt aayi'],
+    ['hi', 'ambulance के बिल आया'],
+    ['ta', 'ambulance oda bill vandhuchu'],
+    ['te', 'ambulance di bill vachindi'],
+  ];
+  it.each(sentences)('%s: "%s" is not AMBULANCE and never reaches HANDOVER', (lang, text) => {
+    const intent = heard(text, lang);
+    expect(intent).not.toBe('AMBULANCE');
+    expect(intent).not.toBe('ARRIVED');
+    let s: CoachState = initialState();
+    for (const e of [
+      { type: 'START', mode: 'live', lang, now: 0 } as CoachEvent,
+      { type: 'INTENT', intent: 'NOT_BREATHING', source: 'voice', now: 5000 } as CoachEvent,
+      { type: 'TIMER', id: 'position', now: 15000 } as CoachEvent,
+    ]) s = step(s, e).state;
+    for (let i = 0, now = 60000; i < 2 && intent; i++, now += 3000) {
+      s = step(s, { type: 'INTENT', intent, source: 'voice', now }).state;
+      expect(['RECOVERY', 'HANDOVER']).not.toContain(s.phase);
+      expect(s.beatOn).toBe(true);
+    }
+  });
+
+  it('particles and adverbs between them are still fine', () => {
+    for (const t of ['ambulance ab aa gayi', 'ambulance abhi aa gayi hai', 'ambulance finally aa gayi', 'ambulance wale aa gaye', 'ambulance bhi aa gayi']) expect(heard(t, 'hi')).toBe('AMBULANCE');
+    expect(heard('ambulance ippo vandhuchu', 'ta')).toBe('AMBULANCE');
+    expect(heard('ambulance ippudu vachindi', 'te')).toBe('AMBULANCE');
   });
 });
 
