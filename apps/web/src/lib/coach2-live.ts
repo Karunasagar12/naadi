@@ -158,10 +158,35 @@ export function joinFromParams(p: URLSearchParams): JoinLink | null {
   return id && token && LINK_PART.test(id) && LINK_PART.test(token) ? { id, token } : null;
 }
 
+export interface AddressEnv {
+  hash: string;
+  pathname: string;
+  search: string;
+  /** `history.state` of this entry. */
+  state: unknown;
+  replace: (state: unknown, url: string) => void;
+}
+
 /**
- * The incident the Start button works on. With a link from the phone line it is that incident (no new one), if the
- * server still knows it; an unknown or expired one behaves as a fresh /coach2.
+ * The link from the phone line carries the incident and its token in the fragment, which never reaches a server log
+ * or a referrer. It is read once, then removed from the address bar; the join is kept in this history entry's state,
+ * so a reload mid-push still joins the same incident instead of starting a second coach.
  */
+export function takeJoinFromAddress(env: AddressEnv): { join: JoinLink | null; lang: string | null } {
+  const fromHash = new URLSearchParams(env.hash.replace(/^#/, ''));
+  const join = joinFromParams(fromHash);
+  if (join) {
+    const lang = fromHash.get('lang');
+    env.replace({ naadiJoin: { ...join, lang } }, env.pathname + env.search);
+    return { join, lang };
+  }
+  const kept = (env.state as { naadiJoin?: { id?: unknown; token?: unknown; lang?: unknown } } | null)?.naadiJoin;
+  if (kept && typeof kept.id === 'string' && typeof kept.token === 'string' && LINK_PART.test(kept.id) && LINK_PART.test(kept.token)) {
+    return { join: { id: kept.id, token: kept.token }, lang: typeof kept.lang === 'string' ? kept.lang : null };
+  }
+  return { join: null, lang: null };
+}
+
 export interface JoinOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The screen went away: stop retrying. */

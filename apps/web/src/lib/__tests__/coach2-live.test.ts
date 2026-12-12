@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -225,7 +225,40 @@ describe('withTimeout', () => {
 });
 
 
-describe('the link from the phone line: /coach2?i=<id>&t=<token>&lang=<lang>', () => {
+describe('the address the link opens: /coach2#i=<id>&t=<token>&lang=<lang> (E)', () => {
+  const take = (hash: string, state: unknown = null) => {
+    const replaced: Array<{ state: unknown; url: string }> = [];
+    const r = takeJoinFromAddress({ hash, pathname: '/coach2', search: '', state, replace: (s, url) => void replaced.push({ state: s, url }) });
+    return { r, replaced };
+  };
+  it('reads the incident and the language from the fragment, and removes the fragment from the address bar', () => {
+    const { r, replaced } = take('#i=abc123&t=tok_en-1&lang=hi');
+    expect(r).toEqual({ join: { id: 'abc123', token: 'tok_en-1' }, lang: 'hi' });
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]!.url).toBe('/coach2');
+    expect(JSON.stringify(replaced[0]!.url)).not.toContain('tok_en-1');
+  });
+  it('keeps the join in this history entry, so a reload does not start a second coach', () => {
+    const { replaced } = take('#i=abc123&t=tok&lang=en');
+    const again = take('', replaced[0]!.state);
+    expect(again.r.join).toEqual({ id: 'abc123', token: 'tok' });
+    expect(again.r.lang).toBe('en');
+  });
+  it('a plain /coach2, or a fragment that is not ours, is no join and changes nothing', () => {
+    for (const h of ['', '#', '#section', '#i=../x&t=y', '#i=abc']) {
+      const { r, replaced } = take(h);
+      expect(r.join).toBeNull();
+      expect(replaced).toHaveLength(0);
+    }
+  });
+  it('the query string is not a place for the token any more', () => {
+    expect(joinFromParams(new URLSearchParams('i=abc123&t=tok'))).toEqual({ id: 'abc123', token: 'tok' }); // parser is shared; the page only reads the fragment
+    const { r } = take('');
+    expect(r.join).toBeNull();
+  });
+});
+
+describe('the link from the phone line: the parts of its address', () => {
   const q = (s: string) => new URLSearchParams(s);
 
   it('reads an incident id and token from the link', () => {

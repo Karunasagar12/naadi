@@ -61,6 +61,8 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM` | Phone line: the Twilio account, an API key pair and the sending number, for the text message with the link. Held on the server only | The text message fails and the operator coaches by voice only |
 | `CALL_LINK_TIMEOUT_MS` | Phone line: after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
 | `CALL_MAX_MINUTES` | Phone line: the longest one call may last | 20 |
+| `CALL_MAX_PER_HOUR` | Phone line: calls accepted an hour across all callers (a caller number is also limited to 5 an hour and one at a time; all withheld numbers share one bucket) | 30 |
+| `SMS_MAX_PER_HOUR` | Phone line: text messages sent an hour across all calls. Only Indian mobile numbers are texted | 30 |
 | `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
 | `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
 | `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |

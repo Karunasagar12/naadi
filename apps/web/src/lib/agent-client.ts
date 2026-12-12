@@ -204,6 +204,23 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
    * phone call holds the incident this is what hands the floor to the screen; otherwise the server ignores it.
    */
   let readySent = false;
+  let mediaTimer: ReturnType<typeof setInterval> | undefined;
+  /**
+   * `ready` means media is really flowing, not that play() resolved: the element's own clock must have moved at
+   * least 300 ms. (The Live voice is silent while a call holds the floor, so this watches flow, not loudness.)
+   */
+  const watchMedia = () => {
+    if (mediaTimer !== undefined || readySent) return;
+    const t0 = Number(d.audioEl.currentTime) || 0;
+    const started = Date.now();
+    mediaTimer = setInterval(() => {
+      if (closed || Date.now() - started > 30_000) return void clearInterval(mediaTimer);
+      if ((Number(d.audioEl.currentTime) || 0) - t0 >= 0.3) {
+        clearInterval(mediaTimer);
+        ready();
+      }
+    }, 100);
+  };
   let floorTimer: ReturnType<typeof setTimeout> | undefined;
   let floorFailed = false;
   const failFloor = () => {
@@ -248,6 +265,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     closed = true;
     clearTimeout(downTimer);
     clearTimeout(floorTimer);
+    clearInterval(mediaTimer);
     muter.dispose();
     mic.getTracks().forEach((t) => t.stop());
     channel?.close();
@@ -257,7 +275,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   try {
     pc.ontrack = (e) => {
       d.audioEl.srcObject = e.streams?.[0] ?? new MediaStream([e.track]);
-      d.audioEl.play().then(ready, () => d.onAudioBlocked?.());
+      d.audioEl.play().then(watchMedia, () => d.onAudioBlocked?.());
     };
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));

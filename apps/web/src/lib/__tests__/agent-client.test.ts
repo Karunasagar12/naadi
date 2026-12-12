@@ -74,7 +74,7 @@ function fakeMic() {
 }
 
 function fakeAudio() {
-  return { muted: false, srcObject: null as unknown, play: vi.fn(async () => undefined) };
+  return { muted: false, srcObject: null as unknown, currentTime: 0, play: vi.fn(async () => undefined) };
 }
 
 function setup(over: { status?: number } = {}) {
@@ -181,7 +181,9 @@ describe('connectAgent: a page opened from a call link stays silent until the fl
     });
     await join(s);
     FakePC.last.ontrack!({ track: {}, streams: [{}] });
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(10);
+    s.audioEl.currentTime = 1;
+    await vi.advanceTimersByTimeAsync(300);
     expect(s.failed).toHaveBeenCalledTimes(1);
     expect(FakePC.last.closed).toBe(true);
     expect(s.streams[0]!.closed).toBe(true);
@@ -212,15 +214,25 @@ describe('connectAgent: a page opened from a call link stays silent until the fl
 describe('connectAgent: telling the server the screen is ready (the handover from a call)', () => {
   const readyCalls = (fetchMock: ReturnType<typeof setup>['fetchMock']) => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/ready'));
 
-  it('posts ready once the Live voice element is playing', async () => {
+  /** The media element's clock moves as the Live voice flows. */
+  const flow = (audioEl: { currentTime: number }, seconds: number) => {
+    audioEl.currentTime += seconds;
+  };
+
+  it('posts ready only once the Live audio has really flowed for 300 ms, not when play() merely resolves', async () => {
     const { deps, fetchMock, audioEl } = setup();
     const p = connectAgent(deps);
     await vi.advanceTimersByTimeAsync(20);
     await p;
-    expect(readyCalls(fetchMock)).toHaveLength(0);
     FakePC.last.ontrack!({ track: {}, streams: [{}] });
-    await vi.advanceTimersByTimeAsync(5);
+    await vi.advanceTimersByTimeAsync(200);
     expect(audioEl.play).toHaveBeenCalled();
+    expect(readyCalls(fetchMock)).toHaveLength(0); // play() resolved, but nothing has flowed
+    flow(audioEl, 0.1);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(readyCalls(fetchMock)).toHaveLength(0); // 100 ms is not enough
+    flow(audioEl, 0.25);
+    await vi.advanceTimersByTimeAsync(150);
     const calls = readyCalls(fetchMock);
     expect(calls).toHaveLength(1);
     expect(String(calls[0]![0])).toBe('/api/agent/inc1/ready');
@@ -228,8 +240,18 @@ describe('connectAgent: telling the server the screen is ready (the handover fro
     expect(((calls[0]![1] as RequestInit).headers as Record<string, string>)['x-incident-token']).toBe('tok1');
   });
 
-  it('or when the first clip has played; and only once', async () => {
+  it('a media element that plays but never advances never says ready', async () => {
     const { deps, fetchMock } = setup();
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(readyCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it('or when the first clip has played; and only once', async () => {
+    const { deps, fetchMock, audioEl } = setup();
     const p = connectAgent(deps);
     await vi.advanceTimersByTimeAsync(20);
     const conn = await p;
@@ -237,6 +259,9 @@ describe('connectAgent: telling the server the screen is ready (the handover fro
     conn.clipEnded('KEEP_GOING');
     FakePC.last.ontrack!({ track: {}, streams: [{}] });
     await vi.advanceTimersByTimeAsync(5);
+    expect(readyCalls(fetchMock)).toHaveLength(1);
+    flow(audioEl, 1);
+    await vi.advanceTimersByTimeAsync(500);
     expect(readyCalls(fetchMock)).toHaveLength(1);
   });
 
