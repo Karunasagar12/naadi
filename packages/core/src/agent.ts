@@ -88,6 +88,8 @@ export type RefusalReason =
   | 'confirmation_expired' | 'reply_not_from_caller' | 'reply_before_question'
   | 'verdict_not_clear_yes' | 'low_confidence' | 'reply_is_hedged' | 'reply_does_not_say_it'
   | 'confirmation_superseded' | 'reply_superseded' | 'origin_not_allowed'
+  /** The session's language is missing or not one of the eight: the per-language checks cannot run, so no stop. */
+  | 'bad_language'
   /** The keyword fallback tried to confirm a stop: it never may (only `stop_cpr` with full evidence, or a button). */
   | 'fallback_cannot_stop';
 
@@ -734,14 +736,14 @@ const SIX_NAMES = Object.fromEntries((Object.keys(STOP_WORDS_SIX) as Array<keyof
  * a space ("I<zero-width space>think") or as nothing (a zero-width joiner inside a Hindi word), so both readings are
  * checked. Never throws.
  */
-export function isHedged(text: string, lang?: Lang): boolean {
+export function isHedged(text: string, lang: Lang): boolean {
   if (typeof text !== 'string') return false;
   // The English and Hindi markers apply in every language (as on main); a six-language list applies only in its own language.
   const base = (['', ' '] as const).some((formatAs) => {
     const padded = ` ${hedgeForm(text, formatAs)} `;
     return HEDGE_FORMS.some((m) => padded.includes(m));
   });
-  return base || (lang !== undefined && isSixLang(lang) && SIX_HEDGE[lang].matches(text));
+  return base || (isSixLang(lang) && SIX_HEDGE[lang].matches(text));
 }
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
@@ -755,6 +757,8 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
     return refuse(s, t, ctx, reason, refusals >= 2 ? { pointToButtons: true } : {}, { ...conf, refusals, refusedAtSeq: s.callerSeq });
   };
 
+  // Fail closed: the hedge and names-the-thing checks are per language, so with no known language they cannot be run.
+  if (!(LANGS as readonly unknown[]).includes(s.coach.lang)) return refuse(s, t, ctx, 'bad_language');
   if (!isConfirm(s.coach.phase)) return refuse(s, t, ctx, 'wrong_phase');
   if (!conf) return refuse(s, t, ctx, 'no_confirmation_asked');
   if (conf.kind !== t.kind || phaseForKind(conf.kind) !== s.coach.phase) return fail('confirmation_kind_mismatch');

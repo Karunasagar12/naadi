@@ -58,6 +58,7 @@ export const REFUSAL_TEXT: Record<RefusalReason, string> = {
   confirmation_superseded: 'Another question replaced this one.',
   reply_superseded: 'A newer reply replaced this one.',
   origin_not_allowed: 'That source is not allowed to do this.',
+  bad_language: 'The session language is not known.',
   fallback_cannot_stop: 'The keyword fallback is never allowed to stop compressions.',
 };
 

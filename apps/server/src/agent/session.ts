@@ -223,6 +223,7 @@ const REASON_TEXT: Record<RefusalReason, string> = {
   confirmation_superseded: 'a newer question replaced it',
   reply_superseded: 'the caller spoke again',
   origin_not_allowed: 'not allowed from that source',
+  bad_language: 'the session language is not known',
   fallback_cannot_stop: 'the keyword fallback may never stop compressions',
 };
 
@@ -294,6 +295,8 @@ export class AgentSession {
   private midSentence: { qEnd: number | null } | null = null;
   /** The question was already asked again once in this stop attempt (see `askAgainAfterMidSentence`). */
   private reAsked = false;
+  /** True while the re-ask itself closes and reopens the confirmation (that is not the end of a stop attempt). */
+  private reAsking = false;
   /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
   private liveEnded = false;
   private openaiClosed = false;
@@ -565,10 +568,12 @@ export class AgentSession {
     // confirmation is asked, with a new id, so the answer is judged against the new question.
     this.clearTimer('confirm');
     this.skipLine = 'KEEP_GOING';
+    this.reAsking = true;
     try {
       this.applyEvent({ type: 'TIMER', id: 'confirm', now: this.d.now() }, 'timer');
     } finally {
       this.skipLine = null;
+      this.reAsking = false;
     }
     this.serverTool({ tool: 'ask_stop_confirmation', kind: conf.kind });
   }
@@ -2237,6 +2242,8 @@ export class AgentSession {
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
       if (!isConfirmPhase(phase)) this.confirmHolds = 0;
+      // Any way a stop attempt ends (accepted, refused back to compressions, window closed, a button) gives the next one its re-ask.
+      if (!isConfirmPhase(phase) && !this.reAsking) this.reAsked = false;
       if (phase === 'RECOVERY' || phase === 'HANDOVER') this.stopFailures = 0;
       if (this.silenced && !isConfirmPhase(phase)) {
         this.endSilence();

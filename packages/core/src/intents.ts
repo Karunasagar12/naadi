@@ -1,3 +1,4 @@
+import { LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
 
 /**
@@ -993,7 +994,9 @@ const NOT_A_QUESTION: Intent[] = ['BREATHING', 'AMBULANCE', 'ARRIVED'];
  * Find the intent in a transcript. Checks the given language and English together, because
  * people code-mix ("saans nahi le rahe, ambulance aa gayi").
  */
-export function matchIntent(text: string, lang: Lang | null): Match | null {
+export function matchIntent(text: string, langIn: Lang | null): Match | null {
+  // An unknown or missing code is the same as no language: every phrase set is tried, none is undefined.
+  const lang: Lang | null = typeof langIn === 'string' && (LANGS as readonly string[]).includes(langIn) ? langIn : null;
   const norm = normalize(text);
   if (!norm) return null;
   const sets: Phrases[] =

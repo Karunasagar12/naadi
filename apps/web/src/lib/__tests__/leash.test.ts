@@ -36,7 +36,7 @@ describe('refusal reasons in words', () => {
   const ALL: RefusalReason[] = [
     'unknown_tool', 'bad_arguments', 'stale', 'wrong_phase', 'no_confirmation_asked', 'confirmation_kind_mismatch',
     'question_not_finished', 'confirmation_expired', 'reply_not_from_caller', 'reply_before_question', 'verdict_not_clear_yes',
-    'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed', 'fallback_cannot_stop',
+    'low_confidence', 'reply_is_hedged', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed', 'bad_language', 'fallback_cannot_stop',
   ];
   it('has a sentence for every RefusalReason', () => {
     for (const r of ALL) expect(REFUSAL_TEXT[r], r).toMatch(/\w+ \w+/);

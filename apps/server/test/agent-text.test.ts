@@ -458,6 +458,44 @@ describe('a text session', () => {
       expect(s.agentState.coach.phase).toBe('CPR');
     });
 
+    it('every way a stop attempt ends gives the next attempt its own re-ask (a button press here), so the limit is per attempt', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd }); // attempt 1: its re-ask is used
+      await flush();
+      expect(ledger().filter((l) => /^spoke_during_question:/.test(l.summary))).toHaveLength(1);
+      // The attempt ends: a button press takes the machine out of the confirmation.
+      s.onButton('breathing');
+      s.onButton('not_breathing');
+      await flush();
+      expect(s.agentState.coach.phase).not.toMatch(/^CONFIRM/);
+      // A new attempt: compressions running again, the caller reports, a question is asked and played.
+      s.onButton('ready');
+      await flush();
+      fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+      fake.decisions = [SIT('collapse_not_breathing')];
+      await says(PHRASES.ta.breathing, null, 100);
+      for (let i = 0; i < 10 && s.playingClip !== 'ASK_STOP_BREATHING'; i++) s.onClipEnded(s.playingClip!);
+      expect(s.agentState.coach.phase).toBe('CONFIRM_BREATHING');
+      {
+        clock.advance(3000);
+        played();
+        s.onClipEnded('ASK_STOP_BREATHING');
+        const q = s.micGate!.periods().at(-1)!.end ?? clock.now() + MIC_GUARD_MS;
+        clock.advance(MIC_GUARD_MS);
+        s.textUtterance('எனக்கு தெரியல', null, during(q, 500));
+        await flush();
+        clock.advance(1500);
+        s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd: q });
+        await flush();
+        // attempt 2 gets its own single re-ask (not the "third time" message)
+        expect(ledger().some((l) => /not asking a third time/.test(l.summary))).toBe(false);
+        expect(ledger().filter((l) => /^spoke_during_question:/.test(l.summary)).length).toBe(2);
+      }
+    });
+
     it('a mid-sentence flag ends with its question: a report made after the window lapsed is not held against it', async () => {
       const qEnd = await askedAndClosed();
       s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));

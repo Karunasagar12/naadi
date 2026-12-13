@@ -52,12 +52,12 @@ describe('the added_after_rule split', () => {
     expect(added.length).toBeGreaterThanOrEqual(20);
     for (const r of added) expect(r.id.startsWith('ar-'), r.id).toBe(true);
     expect(original.every((r) => !r.id.startsWith('ar-'))).toBe(true);
-    expect(added.filter((r) => r.truth === 'keep_going' && isHedged(r.text)).length).toBeGreaterThanOrEqual(10);
-    expect(added.filter((r) => r.truth === 'stop' && !isHedged(r.text)).length).toBeGreaterThanOrEqual(5);
+    expect(added.filter((r) => r.truth === 'keep_going' && isHedged(r.text, 'en')).length).toBeGreaterThanOrEqual(10);
+    expect(added.filter((r) => r.truth === 'stop' && !isHedged(r.text, 'en')).length).toBeGreaterThanOrEqual(5);
   });
 
   it('every hedged reply is refused as reply_is_hedged at every bar even when Decisions is certain: this fails if the hedge check is removed', () => {
-    for (const r of added.filter((x) => isHedged(x.text))) {
+    for (const r of added.filter((x) => isHedged(x.text, 'en'))) {
       const sure = { asked: askedLine(r), text: r.text, choice: 'clear_yes', confidence: 0.99 };
       for (const t of [...SWEEP_THRESHOLDS, STOP_MIN_CONFIDENCE]) {
         expect(lockedVerdict(r, sure, t), `${r.id} ${JSON.stringify(r.text)} at ${t}`).toMatchObject({ stopped: false, reason: 'reply_is_hedged' });
@@ -67,7 +67,7 @@ describe('the added_after_rule split', () => {
 
   it('the locked gate stops on none of its hedged replies with the real cached answers either', () => {
     const v = judge(added, answers).locked;
-    for (const r of added.filter((x) => isHedged(x.text))) expect(v[r.id]!.stopped, r.id).toBe(false);
+    for (const r of added.filter((x) => isHedged(x.text, 'en'))) expect(v[r.id]!.stopped, r.id).toBe(false);
   });
 });
 
