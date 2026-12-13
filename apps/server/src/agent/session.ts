@@ -1997,7 +1997,9 @@ export class AgentSession {
     this.micBad = state;
     this.d.log?.({ evt: 'microphone', session: this.sessionId, state, note: 'the microphone delivers no usable audio: listening shown as off, buttons offered' });
     this.setListening('off');
-    if (!this.transport && this.textBrain === null && !this.clipPlaying) this.playClip('NO_VOICE');
+    // Digital silence alone is not proof (a quiet caller on a noise-gated phone): the chip and the log say so, but the spoken line is for a
+    // microphone the phone has muted, ended or refused.
+    if (state !== 'dead' && !this.transport && this.textBrain === null && !this.clipPlaying) this.playClip('NO_VOICE');
   }
 
   // ---------- the free-flowing middle (web coach, English and Hindi) ----------

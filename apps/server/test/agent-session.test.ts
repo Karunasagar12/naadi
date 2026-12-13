@@ -2715,12 +2715,21 @@ describe('listen-fix: the microphone report', () => {
   it('a muted or dead microphone shows listening off, says so once with a recorded line, and logs one line; ok restores it', async () => {
     await begin();
     s.onClipEnded('ASK_RESPONSIVE');
-    s.onMic('dead');
-    s.onMic('dead');
+    s.onMic('muted');
+    s.onMic('muted');
     expect(of('listening').at(-1)!.data.status).toBe('off');
     expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(1);
     expect(logs.filter((x) => x.evt === 'microphone')).toHaveLength(1);
     s.onMic('ok');
     expect(of('listening').at(-1)!.data.status).toBe('on');
+  });
+
+  it('digital silence alone shows listening off and is logged, but the spoken "I can\'t hear you" is not played (a quiet caller is not a dead microphone)', async () => {
+    await begin();
+    s.onClipEnded('ASK_RESPONSIVE');
+    s.onMic('dead');
+    expect(of('listening').at(-1)!.data.status).toBe('off');
+    expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(0);
+    expect(logs.filter((x) => x.evt === 'microphone')).toHaveLength(1);
   });
 });
