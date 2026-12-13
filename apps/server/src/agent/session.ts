@@ -33,7 +33,7 @@ import {
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor } from './prompts.js';
-import { guardClaims } from './claims.js';
+import { guardClaims, guardComfort } from './claims.js';
 import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
@@ -60,6 +60,9 @@ export const AGENT_TIMEOUT_MS = 5000;
 const ASK_JOIN_MS = 3000;
 const CONFIRM_HOLD_MS = 1500;
 const FLOW_TICK_MS = 4000;
+/** The written instruction clips (alert, position, start): once compressions run, only one plays, and the next waits this long after any clip ended. */
+const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START'];
+export const SPOKEN_COUNT_ALONE_MS = 8000;
 /**
  * A text session's confirm window (the machine's is 7 s, counted from when the question's clip ends). The caller's reply is
  * only seen once Scribe has finalised it, about 0.8 s after they stop; in the Tamil run a 3.3 s reply that began 2 s after the
@@ -336,6 +339,10 @@ export class AgentSession {
   private lastCallerDoneAt = 0;
   /** True while the opening START is applied: the first question is then a recorded clip (Live cannot speak first). */
   private clipOpening = false;
+  /** An instruction clip has played since compressions started, and when the last clip of any kind ended. */
+  private instrThisCpr = false;
+  private lastClipEndAt = 0;
+  private pacingH: unknown = null;
   /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
   private openingClipPending = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
@@ -465,6 +472,11 @@ export class AgentSession {
   /** Has a Live session been started at least once. */
   get isStarted(): boolean {
     return this.started;
+  }
+
+  /** Clips queued and not yet sent to the browser (for tests). */
+  get clipsWaiting(): number {
+    return this.clipQueue.length;
   }
 
   /** The clip the browser is playing now, for tests and the stream. */
@@ -782,7 +794,7 @@ export class AgentSession {
     this.gate?.dispose();
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.flowH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.flowH, this.pacingH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -1535,19 +1547,23 @@ export class AgentSession {
     if (text.trim() === '') return;
     if (this.readExactly(text)) return; // the server chose these words
     const v = guardSpeech(text.trim(), this.lang, phase);
-    if (v.ok) return;
+    // False comfort ("don't worry", "he will be fine") is muted and corrected in every phase, the opening included.
+    const comfort = v.ok ? guardComfort(text, this.lang) : null;
+    if (v.ok && !comfort) return;
     const now = this.d.now();
     if (now < this.guardUntil) return; // already corrected this stretch of speech
     this.guardUntil = now + GUARD_MUTE_MS;
     this.outBuf = '';
     this.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
     if (this.transport) this.muteCall(this.transport);
-    else this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
+    else if (guardedPhase(phase)) this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: STOP_NOW_INSTRUCTION });
     this.pushLedger({
       at: now, version: this.agent.version, tool: 'voice_guard', accepted: false,
       phaseBefore: phase, phaseAfter: this.agent.coach.phase,
-      summary: `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
+      summary: comfort
+        ? `voice said "${comfort}", which promises or comforts falsely: muted it${guardedPhase(phase) ? ' and told the caller to keep pushing' : ''}`
+        : `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
     });
   }
 
@@ -2233,7 +2249,23 @@ export class AgentSession {
   }
 
   private nextClip(): void {
+    // After compressions started the spoken count gets 8 s to itself between instruction clips. A confirming question
+    // (always first in the queue) and every other clip are never held.
+    const head = this.clipQueue[0];
+    if (head && head.confirmationId === undefined && INSTRUCTION_CLIPS.includes(head.line) && this.instrThisCpr && this.agent.coach.beatOn && this.freeFlow()) {
+      const wait = this.lastClipEndAt + SPOKEN_COUNT_ALONE_MS - this.d.now();
+      if (wait > 0) {
+        this.clipPlaying = null;
+        if (this.pacingH != null) this.d.timers.clear(this.pacingH);
+        this.pacingH = this.setT(() => {
+          this.pacingH = null;
+          if (!this.clipPlaying) this.nextClip();
+        }, wait + 20);
+        return;
+      }
+    }
     const c = this.clipQueue.shift();
+    if (c && INSTRUCTION_CLIPS.includes(c.line) && this.agent.coach.beatOn) this.instrThisCpr = true;
     if (!c) {
       this.clipPlaying = null;
       this.releaseWaiting();
@@ -2317,6 +2349,7 @@ export class AgentSession {
       if (this.silenced && this.clipPlaying.confirmationId !== undefined && !this.adoptedIds.has(this.clipPlaying.confirmationId)) this.extendSilence();
     }
     this.clipPlaying = null;
+    this.lastClipEndAt = this.d.now();
     this.nextClip();
   }
 
@@ -2404,6 +2437,7 @@ export class AgentSession {
       }
       if (!this.closed && this.started) this.armIdle();
       this.armFlow();
+      if (!this.agent.coach.beatOn) this.instrThisCpr = false;
       if (!guardedPhase(phase)) {
         // Words from before are not judged against the new phase.
         this.outBuf = '';
