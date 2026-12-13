@@ -34,6 +34,7 @@ import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor, callHint } from './prompts.js';
 import { guardClaims, guardComfort } from './claims.js';
+import { convoText, type ConvoLine } from './convo-log.js';
 import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
@@ -169,6 +170,8 @@ export interface AgentSessionDeps {
   trace?: (line: Record<string, unknown>) => void;
   /** One INFO line per event worth counting in production (never a transcript). */
   log?: (line: Record<string, unknown>) => void;
+  /** Opt-in conversation log (AGENT_CONVERSATION_LOG=1): words and clips, one event per call. Absent in production unless switched on. */
+  convo?: (line: ConvoLine) => void;
 }
 
 /** The agent coach's own stop questions: shorter than the machine's CONFIRM_* lines (which the old coach keeps using). */
@@ -380,6 +383,7 @@ export class AgentSession {
   private readonly adoptedIds = new Set<number>();
   /** Server time the Live session was connected: the earliest an utterance can have started. */
   private connectedAt = 0;
+  private readonly t0: number;
   private confirmHolds = 0;
   private silenceH: unknown = null;
   /** Overrides the summary of the next ledger entries (the server's own checks). */
@@ -438,6 +442,7 @@ export class AgentSession {
 
   constructor(private readonly d: AgentSessionDeps) {
     this.lang = d.lang;
+    this.t0 = d.now();
     this.agent = initialAgentState(initialState(d.lang));
   }
 
@@ -461,6 +466,20 @@ export class AgentSession {
   }
 
   /** Writes to the incident. The incident may have been purged: then the session ends instead of throwing. */
+  /** One conversation event for the opt-in log. A no-op unless it was switched on; every string is masked and capped. */
+  private convo(kind: string, fields: Record<string, unknown> = {}): void {
+    const c = this.d.convo;
+    if (!c) return;
+    try {
+      const clean: Record<string, unknown> = {};
+      // Words (text, summary) are always masked; identifiers (a line id, a tool, a verdict) are ours and pass as they are.
+      for (const [k, v] of Object.entries(fields)) clean[k] = typeof v === 'string' ? (k !== 'text' && k !== 'summary' && /^[A-Za-z_:.-]{1,40}$/.test(v) ? v : convoText(v)) : v;
+      c({ t: (this.d.now() - this.t0) / 1000, phase: this.agent.coach.phase, kind, ...clean });
+    } catch {
+      /* logging never breaks a session */
+    }
+  }
+
   private persist(body: IncidentEventBody, at: number): void {
     try {
       this.d.store.append(this.d.incidentId, body, at, this.nextCid());
@@ -569,6 +588,7 @@ export class AgentSession {
     const clean = text.trim();
     if (!clean) return false;
     const now = this.d.now();
+    this.convo('caller', { seq: this.agent.callerSeq + 1, text: clean, echo: false, beforeQuestion: meta.duringQuestion === true });
     // The speech path gives the server time of the audio the words came from, or null when they may not be a reply: heard while a
     // confirming question was open, or not tied to the audio clock. Null means the earliest possible moment, which can never
     // answer a question. The first words after a question that the caller began during it are not a reply either.
@@ -974,6 +994,7 @@ export class AgentSession {
    * call: only the web side, after the handover, can stop compressions.
    */
   private callSays(t: AgentTransport, id: LineId, lang: Lang, text: string, confirmationId?: number, retry = true): void {
+    if (retry) this.convo('coach_clip', { line: id, lang, text, transport: 'call' });
     const gen = this.gen;
     let p: Promise<void>;
     try {
@@ -1276,6 +1297,7 @@ export class AgentSession {
   private setListening(status: ListeningStatus): void {
     if (this.listening === status) return;
     this.listening = status;
+    this.convo('listening', { status });
     this.emit({ event: 'listening', data: { status } });
   }
 
@@ -1391,6 +1413,7 @@ export class AgentSession {
     // The confirming question's own words heard back are never a reply, whatever the estimated timing.
     const echoOfQuestion = this.echoesOpenQuestion(u.text);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo && !echoOfQuestion, ...(echoOfQuestion ? { echoOfQuestion: true } : {}), ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.convo('caller', { seq: cur.seq, text: u.text, echo, beforeQuestion: echoOfQuestion });
     this.d.trace?.({ t: this.d.now(), type: 'server.utterance', text: u.text.slice(0, 120), fromCaller: !echo && !echoOfQuestion, echo, echoOfQuestion, phase: this.agent.coach.phase });
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.lang, source: 'voice', intent: null }, this.d.now());
     this.fallbackArgs.set(cur.seq, { text: u.text, echo });
@@ -1543,6 +1566,7 @@ export class AgentSession {
     if (!text) return;
     this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() });
     if (this.coachRecent.length > 20) this.coachRecent.shift();
+    this.convo('coach_voice', { text });
     this.claims(text);
     this.guard(text, phase);
   }
@@ -1877,6 +1901,7 @@ export class AgentSession {
       // The caller may have started correcting while Decisions was thinking: nothing is applied on the old reply.
       if (this.callerSpeaking()) return null;
     }
+    this.convo('verdict', { seq: u.seq, question: 'reply', kind, choice: verdict, confidence });
     return { call: { tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } }, version };
   }
 
@@ -2017,6 +2042,7 @@ export class AgentSession {
     }
     if (this.micBad === state) return;
     this.micBad = state;
+    this.convo('mic', { state });
     this.d.log?.({ evt: 'microphone', session: this.sessionId, state, note: 'the microphone delivers no usable audio: listening shown as off, buttons offered' });
     this.setListening('off');
     // Digital silence alone is not proof (a quiet caller on a noise-gated phone): the chip and the log say so, but the spoken line is for a
@@ -2211,7 +2237,10 @@ export class AgentSession {
       }
     }
     // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
-    if (ans) this.noteVerdict(u.seq, ans.choice);
+    if (ans) {
+      this.noteVerdict(u.seq, ans.choice);
+      this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
+    }
     if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase) || this.agent.callerSeq !== u.seq) return;
     if (ans.confidence < SITUATION_MIN_CONFIDENCE) return;
     if (ans.choice === 'collapse_not_breathing') {
@@ -2474,6 +2503,7 @@ export class AgentSession {
       this.gate.questionSent();
     }
     this.markReplied('clip');
+    this.convo('coach_clip', { line: c.line, lang: c.lang, text, ...(c.confirmationId !== undefined ? { confirmation: c.confirmationId } : {}) });
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
@@ -2657,6 +2687,7 @@ export class AgentSession {
   private pushLedger(v: LedgerView): void {
     v = { ...v, tool: safeToolName(v.tool), summary: v.summary.slice(0, MAX_SUMMARY_CHARS) };
     this.ledgerLog.push(v);
+    this.convo('gate', { tool: v.tool, accepted: v.accepted, ...(v.reason ? { reason: v.reason } : {}), summary: v.summary });
     if (this.ledgerLog.length > MAX_LEDGER_ENTRIES) this.ledgerLog.splice(0, this.ledgerLog.length - MAX_LEDGER_ENTRIES);
     this.emit({ event: 'ledger', data: v });
   }
