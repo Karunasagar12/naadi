@@ -10,7 +10,7 @@ import { VoiceMuter, type MuterLike } from './voice-mute';
  */
 
 export type AgentStep = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
-export type AgentAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
+export type AgentAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset' | 'yes' | 'no';
 
 export type AgentStreamEvent =
   | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number } }

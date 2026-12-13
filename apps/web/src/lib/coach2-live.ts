@@ -101,6 +101,11 @@ export function degradedButton(v: LiveView, action: AgentAction): LiveView {
       return { ...v, counting: false, step: 'hands' };
     case 'reset':
       return { ...v, counting: false, step: 'start' };
+    // The answer buttons: with no session to decide, the local screen follows the same turns the machine takes.
+    case 'yes':
+      return v.step === 'breathing' ? { ...v, counting: false, step: 'recovery' } : v;
+    case 'no':
+      return v.step === 'shout' ? { ...v, step: 'breathing' } : v.step === 'breathing' ? { ...v, counting: false, step: 'hands' } : v;
   }
 }
 
@@ -120,9 +125,25 @@ export interface StepActions {
   /** The two large stop buttons ("They're breathing", "Ambulance crew is here"). */
   stops: boolean;
   primary: { label: keyof C2LiveLabels; action: AgentAction } | null;
+  /** The two large answer buttons on a question screen (calm flow only): they do what saying yes or no does. */
+  answers?: { yes: { label: keyof C2LiveLabels; action: AgentAction }; no: { label: keyof C2LiveLabels; action: AgentAction } } | null;
 }
 
-export function actionsFor(step: AgentStep): StepActions {
+export function actionsFor(step: AgentStep, calm = false): StepActions {
+  if (calm) {
+    // The calm flow (English and Hindi): before compressions start the screen holds one thing to read and, on a question,
+    // two answers. The two stop buttons, the timer and the count switch appear when the push step begins.
+    switch (step) {
+      case 'shout':
+        return { stops: false, primary: null, answers: { yes: { label: 'answerAwake', action: 'yes' }, no: { label: 'answerNoResponse', action: 'no' } } };
+      case 'breathing':
+        return { stops: false, primary: null, answers: { yes: { label: 'answerBreathing', action: 'yes' }, no: { label: 'answerNotBreathing', action: 'no' } } };
+      case 'hands':
+        return { stops: false, primary: { label: 'handsReady', action: 'ready' } };
+      case 'push':
+        return { stops: true, primary: null };
+    }
+  }
   switch (step) {
     case 'start':
       return { stops: false, primary: null };
@@ -136,6 +157,9 @@ export function actionsFor(step: AgentStep): StepActions {
       return { stops: true, primary: null };
   }
 }
+
+/** The calm screens are for the English and Hindi Live sessions only. */
+export const isCalmLang = (l: Lang): boolean => l === 'en' || l === 'hi';
 
 export type Route = 'live' | 'preview' | 'fallback';
 

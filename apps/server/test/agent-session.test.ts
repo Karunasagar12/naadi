@@ -2947,3 +2947,32 @@ describe('the opt-in conversation log', () => {
     expect(JSON.stringify(logs)).not.toMatch(/secret words|father|here with you/);
   });
 });
+
+
+describe('answer buttons on the question screens', () => {
+  it('"Yes, awake" and "No response" go through the machine like the spoken answers', async () => {
+    await begin();
+    s.onButton('yes');
+    expect(lastState().phase).toBe('CONSCIOUS');
+    make();
+    await begin();
+    s.onButton('no');
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    s.onButton('yes'); // "Yes, breathing"
+    expect(lastState().phase).toBe('RECOVERY');
+    make();
+    await begin();
+    s.onButton('no');
+    s.onButton('no'); // "Not breathing or not sure": CPR is the safe answer
+    expect(lastState().phase).toBe('POSITION');
+  });
+
+  it('the answer buttons do nothing once compressions have begun (a stray yes cannot start or stop anything)', async () => {
+    await toCpr();
+    const before = lastState();
+    s.onButton('yes');
+    s.onButton('no');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    expect(lastState().version).toBe(before.version);
+  });
+});
