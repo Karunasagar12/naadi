@@ -79,6 +79,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
 }
 
 beforeEach(() => {
+  playsBase = 0;
   dir = mkdtempSync(path.join(tmpdir(), 'naadi-agent-'));
   store = new Store(dir, 1e12);
   make();
@@ -90,7 +91,8 @@ afterEach(() => {
 
 const of = <T extends AgentStreamEvent['event']>(name: T) => events.filter((e) => e.event === name) as Extract<AgentStreamEvent, { event: T }>[];
 const lastState = () => of('state').at(-1)!.data;
-const plays = () => of('play').map((e) => e.data.line);
+let playsBase = 0;
+const plays = () => of('play').map((e) => e.data.line).slice(playsBase);
 const sent = () => fake.sideband.sent as any[];
 const sentTypes = () => sent().map((m) => m.type);
 const outputs = () => sent().filter((m) => m.type === 'response.item.create').map((m) => JSON.parse(m.item.output));
@@ -139,11 +141,21 @@ async function tool(name: string, args: object | string = {}, delegation = curre
   });
   await flush();
 }
-async function begin() {
+/** Start without playing out the opening clips (the calm line, then the first question as two short clips). */
+async function beginRaw() {
+  playsBase = 0;
   const answer = await s.start('OFFER_SDP');
   fake.sideband.emit({ type: 'session.started' });
   currentDelegation = 'item_1';
   delegationCreated('item_1');
+  return answer;
+}
+const OPENING = ['CALM_OPEN', 'CALM_TAP', 'CALM_ASK_RESPONSIVE'];
+/** Start, with the opening clips played out and not counted in plays(). */
+async function begin() {
+  const answer = await beginRaw();
+  for (let i = 0; i < 6 && s.playingClip && OPENING.includes(s.playingClip); i++) s.onClipEnded(s.playingClip);
+  playsBase = of('play').length;
   return answer;
 }
 /** Start, then the model starts compressions. Clips are played out. */
