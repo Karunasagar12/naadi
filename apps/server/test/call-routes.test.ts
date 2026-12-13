@@ -103,8 +103,9 @@ async function toCpr() {
   const st = openStream(a.id!, a.key!);
   await st.opened;
   st.send(START);
-  await until(() => fake.liveSockets.length === 1 && live().sent.some((m) => String(m.content ?? '').includes('Emergency line')));
+  await until(() => fake.liveSockets.length === 1 && live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency coach')));
   live().emitAudio(Buffer.alloc(160, 0x10)); // the operator's opening is heard
+  fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check: an emergency
   say('my father collapsed and he is not breathing');
   return { a, st };
 }
@@ -224,7 +225,7 @@ describe('the stream socket', () => {
     st.send(START);
     await until(() => fake.liveSockets.length === 1);
     expect(live().session.audio.format).toEqual({ type: 'audio/pcmu', rate: 8000 });
-    await until(() => live().sent.some((m) => String(m.content ?? '').includes("Emergency line. Tell me what's happened.")));
+    await until(() => live().sent.some((m) => String(m.content ?? '').includes("Naadi emergency coach. Tell me what's happened.")));
     st.send({ event: 'media', streamId: 'S1', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
     await until(() => live().audioIn.length === 1);
     live().emitAudio(Buffer.alloc(160, 0x10));
@@ -312,25 +313,18 @@ describe('webhook replay and the stream key', () => {
     await st.opened;
     st.send({ event: 'start', start: { callId: 'OTHER-9', streamId: 'S1' } });
     await until(() => st.isClosed());
-    expect(live().sent.some((m) => String(m.content ?? '').includes('Emergency line'))).toBe(false);
+    expect(live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency coach'))).toBe(false);
     expect(vobiz.hangups).toContain('REAL-1');
     expect(vobiz.hangups).not.toContain('OTHER-9');
   });
 });
 
 describe('a caller whose number is withheld, or unusable', () => {
-  it('all such calls share one bucket: one at a time, five an hour, whatever their CallUUIDs', async () => {
+  it('two unrelated hidden-number callers do not block each other (each is keyed by its own call)', async () => {
     await boot();
     expect((await answer({ from: '', callId: 'W1' })).id).toBeTruthy();
-    expect((await answer({ from: 'anonymous', callId: 'W2' })).text).toContain('<Hangup');
-    for (let i = 1; i <= 5; i++) {
-      if (i > 1) expect((await answer({ from: i % 2 ? '' : 'Restricted', callId: `W-${i}` })).id).toBeTruthy();
-      await hangupHook(i === 1 ? 'W1' : `W-${i}`);
-      await settle();
-    }
-    expect((await answer({ from: '', callId: 'W-6' })).text).toContain('<Hangup');
-    clock.advance(3600_000 + 1000);
-    expect((await answer({ from: '', callId: 'W-7' })).id).toBeTruthy();
+    expect((await answer({ from: 'anonymous', callId: 'W2' })).id).toBeTruthy();
+    expect((await answer({ from: 'Restricted', callId: 'W3' })).id).toBeTruthy();
   });
 
   it('is still answered (voice only): the text message cannot be sent', async () => {

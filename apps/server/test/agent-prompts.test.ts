@@ -102,7 +102,7 @@ describe('rehearsal 2 prompts', () => {
   it('the Decisions triggers ask the situation question as well as the reply question', () => {
     const q = cfg.triggers[0].decisions.questions as any[];
     expect(q.map((x) => x.name)).toEqual(['reply', 'situation']);
-    expect(q[1].choices.map((c: any) => c.value)).toEqual(['collapse_not_breathing', 'collapse_unclear', 'responsive_or_breathing', 'not_an_emergency', 'unclear']);
+    expect(q[1].choices.map((c: any) => c.value)).toEqual(['collapse_not_breathing', 'collapse_unclear', 'responsive_or_breathing', 'other_emergency', 'child', 'not_an_emergency', 'unclear']);
   });
 });
 
