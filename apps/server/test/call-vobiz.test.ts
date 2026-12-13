@@ -104,7 +104,7 @@ describe('vobiz webhook verification', () => {
     expect(v.verifyWebhook({ ...both(form, 'n-h'), 'x-vobiz-signature': 'a'.repeat(5000) }, form, URL_)).toBe(false);
     expect(v.verifyWebhook({ ...both(form, 'n-i'), 'x-vobiz-signature-v3': signV3('other-token', URL_, 'n-i') }, form, URL_)).toBe(false);
   });
-  it('a signed timestamp older than five minutes is refused (seconds, milliseconds and ISO forms), a fresh one is not', () => {
+  it('a signed timestamp outside the five minutes is accepted anyway (seconds, milliseconds and ISO forms): the zone of the Vobiz clock is not known, so signatures and the nonce decide', () => {
     const at = (ts: string, n: string) => {
       const f = { ...form, timestamp: ts };
       return v.verifyWebhook(both(f, n), f, URL_);
@@ -113,12 +113,12 @@ describe('vobiz webhook verification', () => {
     expect(at(String(sec - 60), 't1')).toBe(true);
     expect(at(String(t - 60_000), 't2')).toBe(true);
     expect(at(new Date(t - 60_000).toISOString(), 't3')).toBe(true);
-    expect(at(String(sec - 301), 't4')).toBe(false);
-    expect(at(String(t - 301_000), 't5')).toBe(false);
-    expect(at(new Date(t - 301_000).toISOString(), 't6')).toBe(false);
+    expect(at(String(sec - 301), 't4')).toBe(true);
+    expect(at(String(t - 301_000), 't5')).toBe(true);
+    expect(at(new Date(t - 301_000).toISOString(), 't6')).toBe(true);
     // an unreadable `timestamp` no longer decides on its own: with no other readable time field the signatures and the nonce do
     expect(at('not a time', 't7')).toBe(true);
-    expect(at(String(sec + 3600), 't8')).toBe(false);
+    expect(at(String(sec + 3600), 't8')).toBe(true);
   });
   describe('freshness from the fields Vobiz really sends (all covered by V1)', () => {
     const base = { CallUUID: 'abc-123', From: '919812345678', To: '918000000000', Event: 'StartApp' };
@@ -132,22 +132,22 @@ describe('vobiz webhook verification', () => {
     const fmt = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
     const ist = (ms: number) => fmt(ms + 5.5 * 3600_000);
 
-    it('an Answer needs a SessionStart within five minutes: seconds, millis, ISO, plain text in UTC or in IST', () => {
+    it('an Answer SessionStart is read (never refused on): seconds, millis, ISO, plain text in UTC or in IST', () => {
       for (const ss of [String(Math.floor(t / 1000) - 30), String(t - 30_000), new Date(t - 30_000).toISOString(), fmt(t - 30_000), fmt(t - 30_000) + '.123456', ist(t - 30_000)])
         expect(go(ANS, { ...base, SessionStart: ss })).toBe(true);
       for (const ss of [String(Math.floor(t / 1000) - 400), new Date(t - 400_000).toISOString(), fmt(t - 400_000), ist(t - 400_000)])
-        expect(go(ANS, { ...base, SessionStart: ss })).toBe(false);
+        expect(go(ANS, { ...base, SessionStart: ss })).toBe(true);
     });
-    it('a present timestamp keeps the five-minute rule and wins over SessionStart', () => {
-      expect(go(ANS, { ...base, timestamp: String(Math.floor(t / 1000) - 400), SessionStart: fmt(t) })).toBe(false);
+    it('a present timestamp is the field looked at, and stale is accepted', () => {
+      expect(go(ANS, { ...base, timestamp: String(Math.floor(t / 1000) - 400), SessionStart: fmt(t) })).toBe(true);
       expect(go(ANS, { ...base, timestamp: String(Math.floor(t / 1000) - 10), SessionStart: fmt(t - 3600_000) })).toBe(true);
     });
-    it('a hang-up is fresh by EndTime (five minutes) or by SessionStart (call length cap plus five minutes)', () => {
+    it('a hang-up reads EndTime or SessionStart, and none of it is a reason to refuse', () => {
       expect(go(HUP, { ...base, Event: 'Hangup', EndTime: fmt(t - 20_000) })).toBe(true);
       expect(go(HUP, { ...base, Event: 'Hangup', EndTime: fmt(t - 3600_000), SessionStart: fmt(t - 10 * 60_000) })).toBe(true);
       expect(go(HUP, { ...base, Event: 'Hangup', SessionStart: fmt(t - 24 * 60_000) })).toBe(true);
-      expect(go(HUP, { ...base, Event: 'Hangup', SessionStart: fmt(t - 26 * 60_000) })).toBe(false);
-      expect(go(HUP, { ...base, Event: 'Hangup', EndTime: fmt(t - 3600_000), SessionStart: fmt(t - 3700_000) })).toBe(false);
+      expect(go(HUP, { ...base, Event: 'Hangup', SessionStart: fmt(t - 26 * 60_000) })).toBe(true);
+      expect(go(HUP, { ...base, Event: 'Hangup', EndTime: fmt(t - 3600_000), SessionStart: fmt(t - 3700_000) })).toBe(true);
     });
     it('with no readable time field it accepts on the signatures and a fresh nonce, with one warning of shapes only', () => {
       const warn: string[] = [];
@@ -161,7 +161,7 @@ describe('vobiz webhook verification', () => {
       expect(info[0]).toBe('vobiz webhook accepted event=StartApp SessionStart=aaa aaa dd aaaaa dddd EndTime=absent StartTime=absent AnswerTime=absent');
     });
     it('it still refuses a replayed nonce, a wrong signature and a table that is full when no time field is readable', () => {
-      const f = { ...base, SessionStart: 'unseen shape' };
+      const f = { ...base };
       const h = (nn: string) => ({ 'x-vobiz-signature': signV1(TOKEN, ANS, f), 'x-vobiz-signature-v3': signV3(TOKEN, ANS, nn), 'x-vobiz-signature-v3-nonce': nn });
       expect(v.verifyWebhook(h('rp'), f, ANS)).toBe(true);
       expect(v.verifyWebhook(h('rp'), f, ANS)).toBe(false);
@@ -170,15 +170,25 @@ describe('vobiz webhook verification', () => {
       expect(go(ANS, f, undefined, small)).toBe(true);
       expect(go(ANS, f, undefined, small)).toBe(false);
     });
-    it('a request with no time field at all is refused (the format is known), on an Answer and on a hang-up', () => {
-      expect(go(ANS, { ...base })).toBe(false);
-      expect(go(HUP, { ...base, Event: 'Hangup' })).toBe(false);
-      expect(go(HUP, { ...base, Event: 'Hangup', EndTime: 'unseen shape' })).toBe(true);
+    it('an outside-the-window time field is accepted with one warning, and the accepted line carries both measured skews', () => {
+      const warn: string[] = [];
+      const info: string[] = [];
+      const ctx = { log: (l: string) => warn.push(l), info: (l: string) => info.push(l) };
+      // the clock read as IST is an hour old: read as UTC it is 5 h 30 min more
+      expect(go(ANS, { ...base, SessionStart: ist(t - 3600_000) + '.250000' }, ctx)).toBe(true);
+      expect(warn).toHaveLength(1);
+      expect(warn[0]).toContain('outside_window');
+      expect(info[0]).toMatch(/skew_field=SessionStart skew_utc_s=-?\d+ skew_ist_s=-?\d+$/);
+      const m = /skew_utc_s=(-?\d+) skew_ist_s=(-?\d+)/.exec(info[0]!)!;
+      expect(Number(m[2]) - Number(m[1])).toBe(19800);
+      expect(Math.abs(Number(m[2]) - 3600)).toBeLessThan(3);
+      for (const l of [...warn, ...info]) for (const secret of ['919812345678', '918000000000', 'abc-123', TOKEN]) expect(l).not.toContain(secret);
     });
-    it('Vobiz\'s real format "YYYY-MM-DD HH:MM:SS.ffffff" is enforced, in UTC or IST', () => {
-      const us = (ms: number) => fmt(ms) + '.123456';
-      expect(go(ANS, { ...base, SessionStart: us(t - 20_000) })).toBe(true);
-      expect(go(ANS, { ...base, SessionStart: us(t - 3600_000) })).toBe(false);
+    it('a missing or unreadable time field is accepted with a warning', () => {
+      const warn: string[] = [];
+      expect(go(ANS, { ...base }, { log: (l: string) => warn.push(l) })).toBe(true);
+      expect(go(HUP, { ...base, Event: 'Hangup', EndTime: 'unseen shape' }, { log: (l: string) => warn.push(l) })).toBe(true);
+      expect(warn.map((w) => /\((\w+);/.exec(w)![1])).toEqual(['missing', 'unreadable']);
     });
     it('the info line carries only a plain event name', () => {
       const info: string[] = [];

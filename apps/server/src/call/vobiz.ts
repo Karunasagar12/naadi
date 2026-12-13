@@ -218,6 +218,12 @@ export function parseTime(raw: string | undefined, nowMs: number): number {
   return Math.abs(nowMs - asIst) < Math.abs(nowMs - asUtc) ? asIst : asUtc;
 }
 
+/** A zone-less "YYYY-MM-DD HH:MM:SS[.ffffff]" read as UTC, in epoch ms. */
+function at0(raw: string): number {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d+))?$/.exec(raw.trim())!;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])) + (m[7] ? Math.floor(Number(`0.${m[7]}`) * 1000) : 0);
+}
+
 /** The SHAPE of a value, never the value: its digit count, or a pattern such as dddd-dd-dd dd:dd:dd. */
 export function shapeOf(raw: string | undefined): string {
   if (raw === undefined) return 'absent';
@@ -243,18 +249,21 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
   const maxNonces = o.maxNonces ?? 20_000;
   const nonces = new Map<string, number>();
 
-  /** Set by `check` when the webhook was accepted with no readable time field: the names of the fields tried. */
-  let noTime: string[] | null = null;
+  /** Set by `check` when the webhook was accepted although its time field was missing, unreadable or outside the window. */
+  let timeNote: { fields: string[]; why: 'missing' | 'unreadable' | 'outside_window' } | null = null;
+  /** The measured offsets of the time field the freshness rule looked at, for the accepted INFO line. */
+  let skew: { utc: number | null; ist: number | null; field: string } | null = null;
 
   /**
    * The decision: null when the webhook is accepted (and its nonce remembered), else the first step that failed.
-   * Freshness comes from what Vobiz really sends, all of it covered by V1: `timestamp` if present and readable (five
-   * minutes), else SessionStart (an Answer, five minutes) or EndTime / SessionStart (a hang-up). Vobiz's real format is
-   * known ("YYYY-MM-DD HH:MM:SS[.ffffff]"), so a request with no time field at all is refused; only a field that is
-   * present in a shape nobody has seen is let through, on the signatures and the fresh nonce, and `noTime` says so for one warning line.
+   * Both signatures and a fresh nonce are required. The time fields (`timestamp`, else SessionStart / EndTime) are NOT
+   * a reason to refuse: nobody has yet seen which zone Vobiz's clock is in, and a wrong guess would refuse every real
+   * call. A field that is missing, unreadable or outside the five-minute window is accepted with one warning, and the
+   * accepted line carries the measured offsets (read as UTC and as IST) so the next real call settles it.
    */
   function check(headers: Headers, form: Record<string, string>, url: string, t: number): RefusalStep | null {
-    noTime = null;
+    timeNote = null;
+    skew = null;
     if (!o.authToken) return 'no_token';
     const nonce = first(headers['x-vobiz-signature-v3-nonce']);
     if (!nonce || nonce.length > 100) return 'no_nonce';
@@ -262,22 +271,23 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
     if (!sameSig(first(headers['x-vobiz-signature-v3']), signV3(o.authToken, url, nonce))) return 'v3_mismatch';
     const FIVE = 5 * 60_000;
     const within = (at: number, ms: number) => Math.abs(t - at) <= ms;
-    const ts = parseTime(form.timestamp, t);
-    const ss = parseTime(form.SessionStart, t);
-    const end = parseTime(form.EndTime, t);
     const hangup = baseUrl(url).endsWith('/hangup');
-    if (Number.isFinite(ts)) {
-      if (!within(ts, FIVE)) return 'stale_timestamp';
-    } else if (hangup) {
-      if (Number.isFinite(end) || Number.isFinite(ss)) {
-        const ok = (Number.isFinite(end) && within(end, FIVE)) || (Number.isFinite(ss) && within(ss, (o.callMaxMs ?? 20 * 60_000) + FIVE));
-        if (!ok) return 'stale_timestamp';
-      } else if (form.EndTime === undefined && form.SessionStart === undefined) return 'no_timestamp';
-      else noTime = ['EndTime', 'SessionStart'].filter((k) => form[k] !== undefined);
-    } else if (Number.isFinite(ss)) {
-      if (!within(ss, FIVE)) return 'stale_timestamp';
-    } else if (form.SessionStart === undefined && form.timestamp === undefined) return 'no_timestamp';
-    else noTime = ['timestamp', 'SessionStart'].filter((k) => form[k] !== undefined);
+    const names = hangup ? ['timestamp', 'EndTime', 'SessionStart'] : ['timestamp', 'SessionStart'];
+    const present = names.filter((k) => form[k] !== undefined);
+    const field = present[0];
+    if (!field) timeNote = { fields: [], why: 'missing' };
+    else {
+      const at = parseTime(form[field], t);
+      if (!Number.isFinite(at)) timeNote = { fields: [field], why: 'unreadable' };
+      else {
+        const lim = hangup && field === 'SessionStart' ? (o.callMaxMs ?? 20 * 60_000) + FIVE : FIVE;
+        if (!within(at, lim)) timeNote = { fields: [field], why: 'outside_window' };
+        const clock = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?$/.test((form[field] ?? '').trim());
+        // The raw clock read as UTC, and as IST (+05:30).
+        const utc = clock ? at0(form[field]!) : at;
+        skew = { utc: Math.round((t - utc) / 1000), ist: clock ? Math.round((t - (utc - IST_MS)) / 1000) : null, field };
+      }
+    }
     for (const [k, seen] of nonces) if (t - seen > NONCE_MS) nonces.delete(k);
     if (nonces.has(nonce)) return 'replayed_nonce';
     if (nonces.size >= maxNonces) return 'nonce_table_full';
@@ -304,12 +314,12 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
       const step = check(headers, form, url, t);
       if (step === null) {
         try {
-          if (noTime && ctx?.log) {
+          if (timeNote && ctx?.log) {
             // Shapes only: which time fields arrived and what they look like, so the next round is not blind.
             const tried = ['timestamp', 'SessionStart', 'EndTime'].map((k) => `${k}=${shapeOf(form[k])}`).join(' ');
-            ctx.log(`vobiz webhook accepted without a readable time field (signatures and nonce decided): ${tried}`);
+            ctx.log(`vobiz webhook accepted despite its time field (${timeNote.why}; signatures and nonce decided): ${tried}`);
           }
-          ctx?.info?.(acceptedLine(form));
+          ctx?.info?.(acceptedLine(form) + (skew ? ` skew_field=${skew.field} skew_utc_s=${skew.utc} skew_ist_s=${skew.ist ?? 'n/a'}` : ''));
         } catch {
           /* logging never changes the decision */
         }

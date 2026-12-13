@@ -94,3 +94,38 @@ describe('the operator logs the text result without the number or the text', () 
     expect(events.join()).not.toMatch(/9198/);
   });
 });
+
+describe('the request log never carries the short code or the stream key', () => {
+  it('redactUrl', async () => {
+    const { redactUrl } = await import('../src/app.js');
+    expect(redactUrl('/c/AbCd1234')).toBe('/c/[code]');
+    expect(redactUrl('/c/AbCd1234?x=1')).toBe('/c/[code]?x=1');
+    expect(redactUrl('/api/call/stream?c=inc123&k=SECRETKEY_abc')).toBe('/api/call/stream?c=[redacted]&k=[redacted]');
+    expect(redactUrl('/api/health')).toBe('/api/health');
+  });
+
+  it('the serialized "incoming request" line has neither', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { buildApp } = await import('../src/app.js');
+    const { loadConfig } = await import('../src/config.js');
+    const { Store } = await import('../src/store.js');
+    const dir = mkdtempSync(path.join(tmpdir(), 'naadi-log-'));
+    const lines: string[] = [];
+    const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), PUBLIC_URL: 'https://naadi.test' });
+    const app = await buildApp({ config, store: new Store(dir, config.retentionMs), synth: null, logger: { level: 'info', stream: { write: (s: string) => void lines.push(s) } } });
+    try {
+      await app.inject({ method: 'GET', url: '/c/ZzYyXxWw' });
+      await app.inject({ method: 'GET', url: '/api/call/stream?c=incSECRET1&k=STREAMKEY99' });
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const all = lines.join('\n');
+    expect(all).toContain('/c/[code]');
+    expect(all).not.toContain('ZzYyXxWw');
+    expect(all).not.toContain('STREAMKEY99');
+    expect(all).not.toContain('incSECRET1');
+  });
+});
