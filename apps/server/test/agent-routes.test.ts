@@ -132,6 +132,18 @@ describe('agent routes', () => {
     await leash.stop();
   });
 
+  it('cprRunning on the offer starts the session with compressions already running (Start tapped before Live connected); anything else is refused', async () => {
+    const inc = await incident();
+    const bad = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', cprRunning: 'yes' });
+    expect(bad.status).toBe(400);
+    const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', cprRunning: true });
+    expect(r.status).toBe(201);
+    const stream = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => stream.frames.some((f) => f.event === 'state'));
+    expect(stream.frames.find((f) => f.event === 'state')!.data).toMatchObject({ phase: 'CPR', step: 'push', counting: true });
+    await stream.stop();
+  });
+
   it('every new stream connection starts with the current state, and a late leash replays the ledger from the start', async () => {
     const inc = await incident();
     await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'hi' });
