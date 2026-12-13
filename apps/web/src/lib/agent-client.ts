@@ -43,6 +43,8 @@ export class AgentConnectError extends Error {
 export interface AgentConnection {
   played(confirmationId: number): void;
   clipEnded(line: LineId): void;
+  /** The browser could not play this clip: the server has the Live voice say the line (never the confirming question). */
+  clipFailed?(line: LineId): void;
   button(action: AgentAction): void;
   muteVoice(ms: number): void;
   close(): void;
@@ -383,6 +385,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),
+    clipFailed: (line) => post('clip-failed', { line }),
     clipEnded: (line) => {
       post('clip-ended', { line });
       ready();

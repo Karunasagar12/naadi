@@ -54,7 +54,7 @@ let autoDelegate = true;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number; convo?: (l: any) => void } = {}) {
+function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number; convo?: (l: any) => void; liveVoice?: boolean } = {}) {
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
@@ -66,6 +66,8 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
   s = new AgentSession({
     incidentId,
     lang: opts.lang ?? 'en',
+    // The existing tests exercise the recorded-lines coach (the fallback); the Live-voice behaviour has its own tests below.
+    liveVoice: opts.liveVoice ?? false,
     ...(opts.convo ? { convo: opts.convo } : {}),
     openai: fake,
     store,
@@ -3067,7 +3069,7 @@ describe('the opt-in conversation log', () => {
     cn = 0;
     s = new AgentSession({
       incidentId, lang: 'en', openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers,
-      fixedLines: 'clip', agentTimeoutMs: 60_000, log: (l) => void logs.push(l),
+      fixedLines: 'clip', liveVoice: false, agentTimeoutMs: 60_000, log: (l) => void logs.push(l),
       ...(on ? { convo: (l: any) => void convo.push(l) } : {}),
     });
   };
@@ -3149,5 +3151,235 @@ describe('answer buttons on the question screens', () => {
     s.onButton('no');
     expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
     expect(lastState().version).toBe(before.version);
+  });
+});
+
+describe('connected Live session: the Live voice says everything, and a voice-asked confirming question needs two kinds of evidence', () => {
+  const instr = () => sent().filter((m) => m.type === 'session.instructions.append').map((m) => String(m.content));
+  const thinkingTexts = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+  const liveCollapse = async (lang: 'en' | 'hi' = 'en') => {
+    make({ liveVoice: true, lang });
+    await begin();
+    await say(lang === 'en' ? 'he collapsed and he is not breathing' : 'वो गिर गए हैं और साँस नहीं ले रहे');
+    await tool('start_compressions');
+    clock.advance(500);
+  };
+  it('no recorded clip plays at all in a connected session: opening, questions, hand placement, keep-going; and each line says which path spoke it', async () => {
+    const lines: string[] = [];
+    make({ liveVoice: true, convo: (l: any) => void lines.push(`${l.kind} ${JSON.stringify(l)}`) });
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    clock.advance(30_000);
+    expect(of('play')).toHaveLength(0);
+    expect(lines.some((l) => l.startsWith('coach_clip'))).toBe(false);
+    expect(thinkingTexts().some((t) => /Goal: find out whether the person responds/.test(t))).toBe(true);
+    expect(thinkingTexts().some((t) => /centre of the chest/.test(t))).toBe(true); // hand placement by the voice
+    expect(lines.some((l) => l.startsWith('spoke') && /"path":"live"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('spoke') && /"path":"clip"/.test(l))).toBe(false);
+  });
+
+  it('the opening goal is sent again if the voice has said nothing 2.5 s after connecting (the browser audio may not have been flowing yet)', async () => {
+    make({ liveVoice: true });
+    await begin();
+    const n = thinkingTexts().filter((t) => /Goal: find out whether the person responds/.test(t)).length;
+    clock.advance(2600);
+    expect(thinkingTexts().filter((t) => /Goal: find out whether the person responds/.test(t)).length).toBe(n + 1);
+  });
+
+  it('the 3 s recorded safety net is gone: the voice is given the goal again, once', async () => {
+    make({ liveVoice: true });
+    await begin();
+    await say("I don't know what to do");
+    const n = thinkingTexts().length;
+    clock.advance(3500);
+    expect(of('play')).toHaveLength(0);
+    expect(thinkingTexts().length).toBeGreaterThan(n);
+  });
+
+  describe('the confirming question, asked by the voice (server-side evidence only: the voice\'s words after the ask, then 700 ms quiet)', () => {
+    const Q = 'Keep pushing. Normal breathing? Say: breathing normally.'; // what the voice says for the instruction (the same words as the recorded line)
+    const playedAt = () => s.agentState.confirmation?.playedAt ?? null;
+    /** The voice has been quiet for a moment, the caller says breathing, the server asks the voice. */
+    const raiseQuiet = async () => {
+      clock.advance(1000);
+      await say('he is breathing now');
+      const id = s.agentState.confirmation!.id;
+      expect(instr().some((t) => /Read the following exactly/.test(t) && /breathing normally/.test(t))).toBe(true);
+      return id;
+    };
+
+    it('is asked with the required words and plays no clip', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      expect(of('play').filter((e) => e.data.confirmationId !== undefined)).toHaveLength(0);
+      expect(playedAt()).toBeNull();
+    });
+
+    it('played only when the words arrived after the ask AND the voice has been quiet 700 ms; then a clear reply stops the beat', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      voice(Q);
+      expect(playedAt()).toBeNull(); // deltas just arrived
+      clock.advance(800);
+      expect(playedAt()).not.toBeNull();
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      clock.advance(4500); // a person answers after the question, not on top of its last words
+      await say('yes he is breathing normally');
+      await flush();
+      expect(lastState().counting).toBe(false);
+    });
+
+    it('played is not set while deltas are still arriving', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      for (const w of Q.split(' ')) {
+        fake.sideband.emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `q${++dn}` });
+        clock.advance(500); // slower than 300 ms gaps but never 700 ms quiet
+        expect(playedAt()).toBeNull();
+      }
+      clock.advance(800);
+      expect(playedAt()).not.toBeNull();
+    });
+
+    it('words said before the ask do not count (encouragement containing "breathing normally" earlier)', async () => {
+      await liveCollapse();
+      voice('You are doing well, keep going, his breathing normally will come back.');
+      clock.advance(1000);
+      await say('he is breathing now');
+      clock.advance(2000);
+      expect(playedAt()).toBeNull();
+    });
+
+    it('speech already in progress at the ask is ignored until the voice has a gap', async () => {
+      await liveCollapse();
+      clock.advance(1000);
+      voice('Keep going, you are doing well'); // still speaking when the ask comes
+      s.onButton('crew'); // the machine raises the crew question at once
+      voice('and the ambulance is here soon'); // continuous with the earlier speech: no 300 ms gap
+      clock.advance(1000);
+      expect(playedAt()).toBeNull();
+    });
+
+    it('words split across two asks do not count', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      voice('Is it breathing');
+      clock.advance(6500); // not the question: asked once more, with a fresh collection
+      expect(instr().filter((t) => /breathing normally/.test(t) && /Read the following exactly/.test(t)).length).toBeGreaterThanOrEqual(2);
+      clock.advance(1000);
+      voice('normally?');
+      clock.advance(1000);
+      expect(playedAt()).toBeNull();
+    });
+
+    it('not said within 6 s: asked once more; then the recorded clip for this confirmation, with its own clip-ended evidence (ledgered)', async () => {
+      await liveCollapse();
+      const id = await raiseQuiet();
+      clock.advance(6100);
+      clock.advance(6100);
+      const q = of('play').find((e) => e.data.confirmationId === id);
+      expect(q).toBeDefined();
+      expect(s.ledgerLog.some((l) => /recorded clip used/.test(l.summary))).toBe(true);
+      expect(playedAt()).toBeNull();
+      s.onClipEnded(q!.data.line);
+      s.onPlayed(id);
+      expect(playedAt()).not.toBeNull();
+    });
+
+    it('/played for a voice-asked confirmation is refused (no clip was sent), and so is a made-up id', async () => {
+      await liveCollapse();
+      const id = await raiseQuiet();
+      s.onPlayed(id);
+      s.onPlayed(id + 5);
+      expect(playedAt()).toBeNull();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      expect(playedAt()).toBeNull();
+    });
+
+    it('a reply that starts before the voice finished asking does not stop the beat', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      voice(Q);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      await say('yes he is breathing normally'); // spoken while the voice is still asking (not yet played)
+      await flush();
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('a hedged reply after a played question is refused', async () => {
+      await liveCollapse();
+      await raiseQuiet();
+      voice(Q);
+      clock.advance(1500);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'unclear', confidence: 0.6 });
+      await say('maybe, I think so');
+      await flush();
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('the crew question needs ambulance and here', async () => {
+      await liveCollapse();
+      clock.advance(1000);
+      s.onButton('crew');
+      voice('Has the team arrived?');
+      clock.advance(1000);
+      expect(playedAt()).toBeNull();
+    });
+
+    it('Hindi: the required words are in Hindi', async () => {
+      await liveCollapse('hi');
+      clock.advance(1000);
+      await say('वो अब साँस ले रहे हैं');
+      voice('दबाते रहिए। क्या अब साँस ठीक चल रही है?');
+      clock.advance(800);
+      expect(playedAt()).not.toBeNull();
+    });
+  });
+
+  it('Live connected but silent: at 6 s the recorded opening question plays (marin), and the voice speaking again hands the lines back to it', async () => {
+    make({ liveVoice: true });
+    await begin();
+    clock.advance(6100);
+    expect(plays()).toContain('ASK_RESPONSIVE');
+    voice('Are they responding?');
+    await say('he is not moving');
+    expect(thinkingTexts().some((t) => /Goal:/.test(t))).toBe(true);
+  });
+
+  it('no Live audio 4 s after two caller sentences in a row: the recorded coach for the rest of the session', async () => {
+    const lines: string[] = [];
+    make({ liveVoice: true, convo: (l: any) => void lines.push(`${l.kind} ${JSON.stringify(l)}`) });
+    await begin();
+    voice('Hello.');
+    await say('I do not know what to do');
+    clock.advance(4100);
+    await say('please help me');
+    clock.advance(4100);
+    expect(lines.some((l) => l.startsWith('fallback') && /two caller sentences in a row/.test(l))).toBe(true);
+    expect((s as any).fallbackForever).toBe(true);
+  });
+
+  it('a clip that fails in the browser is replaced by the Live voice when it is not the confirming question; the confirming one is not', async () => {
+    await liveCollapse();
+    (s as any).liveSilent = true; // let a clip play
+    (s as any).playClip('KEEP_GOING');
+    (s as any).liveSilent = false;
+    s.onClipFailed('KEEP_GOING');
+    expect(thinkingTexts().some((t) => /keep pushing/i.test(t))).toBe(true);
+  });
+
+  it('with no Live connection the recorded coach is the fallback: clips play and no voice is asked', async () => {
+    make({ liveVoice: true });
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    (s as any).sbUp = false; // the connection is down
+    await say('he is breathing now');
+    expect(instr().some((t) => /Read the following exactly/.test(t) && /breathing normally/.test(t))).toBe(false); // no voice ask
+    expect(of('play').some((e) => e.data.confirmationId !== undefined)).toBe(true);
   });
 });

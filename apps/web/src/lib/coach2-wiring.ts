@@ -10,12 +10,14 @@ import { VoiceMuter, type MuteTarget } from './voice-mute';
 
 export interface ClipWiringDeps {
   audioEl: MuteTarget;
-  outbox: { clipEnded: (line: LineId) => void; played: (id: number) => void };
+  outbox: { clipEnded: (line: LineId) => void; played: (id: number) => void; clipFailed?: (line: LineId) => void };
   onBlocked: () => void;
   fetch: (url: string) => Promise<Response>;
   createAudio: (url: string) => ClipAudio;
   objectUrl: { create: (b: Blob) => string; revoke: (u: string) => void };
   speak?: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => void;
+  liveVoice?: boolean;
+  liveUp?: () => boolean;
 }
 
 export function createClipWiring(d: ClipWiringDeps) {
@@ -30,6 +32,9 @@ export function createClipWiring(d: ClipWiringDeps) {
     onClipEnded: (l) => d.outbox.clipEnded(l),
     onPlayed: (id) => d.outbox.played(id),
     onBlocked: d.onBlocked,
+    ...(d.liveVoice ? { liveVoice: true } : {}),
+    ...(d.liveUp ? { liveUp: d.liveUp } : {}),
+    ...(d.outbox.clipFailed ? { onClipFailed: (l: LineId) => d.outbox.clipFailed!(l) } : {}),
   });
   return { muter, clips };
 }

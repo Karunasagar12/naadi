@@ -65,6 +65,42 @@ export async function elevenSpeak(key: string, lang: Lang, text: string): Promis
   return Buffer.from(await res.arrayBuffer());
 }
 
+/**
+ * The Live voice's name. GPT-Live speaks in `marin` by default, and OpenAI's speech API accepts the same name (checked against the
+ * API: its error for an unknown voice lists marin among the supported ones). The web coach's recorded lines are spoken with this voice
+ * too, so clips and live speech are one person. It is set explicitly on the Live session so the two cannot drift apart.
+ */
+export const LIVE_VOICE = 'marin';
+export const OPENAI_TTS_MODEL = 'gpt-4o-mini-tts';
+const OPENAI_STYLE: Record<'en' | 'hi', string> = {
+  en: 'Calm, steady, warm and unhurried: a person at an emergency desk helping a frightened caller. Short sentences, natural pace.',
+  hi: 'Speak natural Hindi. Calm, steady, warm and unhurried: a person helping a frightened caller. Short sentences, natural pace.',
+};
+
+export async function openaiSpeak(key: string, lang: 'en' | 'hi', text: string): Promise<Buffer> {
+  let res: Response;
+  try {
+    res = await fetch('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: OPENAI_TTS_MODEL, voice: LIVE_VOICE, input: text, instructions: OPENAI_STYLE[lang], response_format: 'mp3' }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new Error(`openai tts ${lang} failed`);
+  }
+  if (!res.ok) throw new Error(`openai tts ${lang}: ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** English and Hindi only (the web coach's two Live languages); never the key in an error. */
+export function openaiSynth(key: string): Synth {
+  return async (lang, text) => {
+    if (lang !== 'en' && lang !== 'hi') throw new Error('openai voice is English and Hindi only');
+    return { bytes: await openaiSpeak(key, lang, text), type: 'audio/mpeg' };
+  };
+}
+
 /** Every language through ElevenLabs when its key is set; Sarvam only as a stand-in, or when it is the only key. */
 export function defaultSynth(sarvamKey: string | null, elevenKey: string | null): Synth | null {
   if (!sarvamKey && !elevenKey) return null;
@@ -97,14 +133,16 @@ export class VoiceCache {
     dataDir: string,
     private readonly synth: Synth,
     private readonly now: () => number = Date.now,
+    /** A second cache beside the first: another folder, and a tag that keeps its files apart from the ElevenLabs ones. */
+    private readonly engine: { subdir: string; tag: string } = { subdir: 'voice', tag: '' },
   ) {
-    this.dir = path.join(dataDir, 'voice');
+    this.dir = path.join(dataDir, engine.subdir);
   }
 
   /** The file name carries a hash of the words, voice and model, so editing a line or changing a voice never serves old audio. */
   private file(lang: Lang, id: LineId, type: VoiceAudio['type']) {
     const tag = createHash('sha1')
-      .update(`${line(lang, id)}|${type === 'audio/mpeg' ? `${elevenVoiceFor(lang)}|${elevenModel()}` : 'sarvam'}`)
+      .update(`${line(lang, id)}|${this.engine.tag ? this.engine.tag : type === 'audio/mpeg' ? `${elevenVoiceFor(lang)}|${elevenModel()}` : 'sarvam'}`)
       .digest('hex')
       .slice(0, 8);
     return path.join(this.dir, lang, `${id}.${tag}.${type === 'audio/mpeg' ? 'mp3' : 'wav'}`);

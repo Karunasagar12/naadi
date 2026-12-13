@@ -23,7 +23,7 @@ import {
 import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
 import { TextAudioPath } from './agent/text-path.js';
-import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
+import { LIVE_VOICE, OPENAI_TTS_MODEL, VoiceCache, defaultSynth, elevenErrors, openaiSynth, type Synth } from './voices.js';
 import { registerAgentRoutes, type AgentDeps } from './agent/routes.js';
 import { registerCallRoutes, type CallDeps } from './call/routes.js';
 import { Store, consoleView, reportTokenOf, reportView, summarize, type Incident, type IncidentEvent, type IncidentEventBody } from './store.js';
@@ -63,6 +63,8 @@ export interface AppDeps {
   synth?: Synth | null;
   /** Speak every line in the background at start (off in tests). */
   warmVoices?: boolean;
+  /** Tests: the Live-voice synth for the web coach's clips (null turns it off). Default: OpenAI speech when OPENAI_API_KEY is set. */
+  liveSynth?: Synth | null;
   logger?: boolean | { level?: string; stream?: { write(s: string): void } };
   /** Injected in tests so nothing calls OpenAI. Without `openai`, a key in the config turns the real client on. */
   agent?: AgentDeps;
@@ -96,6 +98,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const synth = deps.synth !== undefined ? deps.synth : defaultSynth(config.sarvamKey, config.elevenKey);
   const voices = synth ? new VoiceCache(config.dataDir, synth) : null;
+  // The web coach (English and Hindi) hears its recorded lines in the Live voice: a separate cache, generated on first use.
+  const liveVoices = deps.liveSynth !== undefined ? (deps.liveSynth ? new VoiceCache(config.dataDir, deps.liveSynth, Date.now, { subdir: 'voice-live', tag: `openai|${LIVE_VOICE}|${OPENAI_TTS_MODEL}` }) : null) : config.openaiKey ? new VoiceCache(config.dataDir, openaiSynth(config.openaiKey), Date.now, { subdir: 'voice-live', tag: `openai|${LIVE_VOICE}|${OPENAI_TTS_MODEL}` }) : null;
   const warmStop = new AbortController();
   const sim = new NetworkSim(store, config.netMinuteMs);
 
@@ -289,9 +293,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (limited(limits.voice, req, reply, 'voice')) return;
     const { lang } = req.params;
     const id = req.params.id.replace(/\.(mp3|wav)$/, '');
-    if (!voices || !isLang(lang) || !(LINE_IDS as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });
+    const wantLive = (req.query as { voice?: string }).voice === 'live' && (lang === 'en' || lang === 'hi') && liveVoices !== null;
+    if ((!voices && !wantLive) || !isLang(lang) || !(LINE_IDS as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });
     try {
-      const audio = await voices.get(lang, id as LineId);
+      let audio;
+      if (wantLive) {
+        try {
+          audio = await liveVoices!.get(lang as Lang, id as LineId);
+        } catch {
+          // The Live voice's speech service is down: the original voice, so the clip still plays (never the phone's own speech).
+          if (!voices) throw new Error('no voice');
+          audio = await voices.get(lang as Lang, id as LineId);
+        }
+      } else audio = await voices!.get(lang as Lang, id as LineId);
       return reply.type(audio.type).header('cache-control', 'public, max-age=86400').send(audio.bytes);
     } catch (err) {
       req.log.warn({ err: (err as Error).message, lang, id }, 'voice failed');

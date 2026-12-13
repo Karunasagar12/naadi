@@ -135,7 +135,7 @@ const langName = (lang: Lang): string => LANG_META[lang].name;
 export const SPEECH_RULES: readonly string[] = [
   'Never count aloud: the app counts. Never say numbers as a count.',
   'Never say that help is on the way, that an ambulance is coming or has been sent, or that the person will be fine or okay.',
-  'Never ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
+  'Never ask the stop questions (whether the person is breathing normally, whether the ambulance crew is here) on your own. Only when the app gives you the confirming question to read exactly, say exactly those words, in your own calm voice, and then stay completely silent until you are told you may speak again.',
   'While compressions run, say one short sentence at a time.',
   'If the caller has said they are alone, never tell them to ask someone to call 108: say to put the phone on speaker and call 108 if a second phone is within reach, otherwise keep pushing.',
 ];
@@ -155,7 +155,7 @@ const FREE_FLOW = [
   'If they ask whether they are doing it right: hard, fast, centre of the chest, let it come back up.',
   'If an AED is here: tell them to follow the AED\'s own voice and keep pushing.',
   'For a noise, vomit, or anything you are not sure about: acknowledge in a few words and say "keep pushing", nothing more.',
-  'Do not talk while the app plays a question: it plays the confirming questions itself.',
+  'You say everything yourself, in one voice: the opening, every question, how to place the hands, how to push, encouragement, answers. Nothing is played from a recording while you are connected. Do not count aloud: the count is on the screen.',
   'During compressions: one short sentence per reply, and never the same sentence twice in one reply.',
   'Ask whether 108 has been called at most once in the whole session, and never again once it is answered. Do not ask about taking over again within 90 seconds, and not at all once the caller says a second person is already helping.',
   'If the caller reports coughing, movement, eyes opening, or breathing they are not sure about, say "keep pushing" and nothing more: the app asks the confirming question itself.',
@@ -222,6 +222,8 @@ export function textBrainInput(a: { phase: string; counting: boolean; facts: rea
 export function buildSessionConfig(lang: Lang, model: string): object {
   return {
     model: 'gpt-live-1.1',
+    // The Live voice is named, and the web coach's recorded lines are spoken with the same name (see LIVE_VOICE in voices.ts).
+    audio: { output: { voice: 'marin' } },
     instructions: liveInstructions(lang),
     delegation: {
       type: 'responses',

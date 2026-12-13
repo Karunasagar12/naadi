@@ -17,6 +17,8 @@ export interface AgentDeps {
   timers?: AgentTimers;
   /** Tests: receives a function that finds the live session of an incident. */
   sessionLookup?: (find: (id: string) => AgentSession | null) => void;
+  /** Tests of the recorded fallback coach: false makes every web session use recorded lines even while Live is connected. */
+  liveVoice?: boolean;
 }
 
 /** What the phone line needs from the agent routes. */
@@ -187,6 +189,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     return new AgentSession({
       incidentId: inc.id,
       lang,
+      ...(ctx.deps.liveVoice === false ? { liveVoice: false } : {}),
       openai: openai!,
       store,
       emit: (ev) => {
@@ -372,6 +375,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     });
   }
   action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true, true);
+  action('clip-failed', ClipEndedZ, (s, b) => s.onClipFailed(b.line), false, true);
   action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false, true);
   action('mic', MicZ, (s, b) => s.onMic(b.state), false);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);

@@ -319,6 +319,9 @@ export class Outbox {
   clipEnded(line: Parameters<AgentConnection['clipEnded']>[0]) {
     this.run((c) => c.clipEnded(line));
   }
+  clipFailed(line: Parameters<AgentConnection['clipEnded']>[0]) {
+    this.run((c) => c.clipFailed?.(line));
+  }
   button(action: AgentAction) {
     this.run((c) => c.button(action));
   }
@@ -403,7 +406,7 @@ export async function whenIdle(
 
 /** How the Start tap behaves for one kind of page. English and Hindi on a plain /coach2 open Live at once with a 4 s limit; nothing else does. */
 export function startPolicy(a: { text: boolean; join: boolean }): { liveLimit: boolean; openingAtTap: boolean; countAtTap: boolean } {
-  return { liveLimit: !a.text && !a.join, openingAtTap: !a.text && !a.join, countAtTap: a.text && !a.join };
+  return { liveLimit: !a.text && !a.join, openingAtTap: false, countAtTap: a.text && !a.join };
 }
 
 /** The count's own clock: English and Hindi (Live) are one unbroken count; the six text languages are exactly as on main. */

@@ -268,7 +268,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter: a.muter,
-          opened: true,
+          // No recorded opening at the tap: the Live voice opens the conversation itself.
+          opened: false,
           downAfterMs: 3000,
           onSignal: (sg) => {
             if (sg.kind === 'pc') dispatchStart({ t: 'pc', id, state: sg.state });
@@ -330,6 +331,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       fetch: (u) => timedFetch(u),
       createAudio: (u) => new Audio(u),
       objectUrl: { create: (b) => URL.createObjectURL(b), revoke: (u) => URL.revokeObjectURL(u) },
+      // English and Hindi: recorded lines (the fallback coach) are in the Live voice, never the phone's own speech.
+      ...(lang === 'en' || lang === 'hi' ? { liveVoice: true, liveUp: () => connRef.current !== null } : {}),
     });
     muterRef.current = muter;
     clipRef.current = clips;

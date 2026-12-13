@@ -9,7 +9,7 @@ function store(): KV & { m: Map<string, string> } {
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 describe('count-aloud switch', () => {
-  it('is on by default', () => expect(COUNT_ALOUD_DEFAULT).toBe(true));
+  it('is on by default (the spoken count paces the compressions; the count words are in the Live voice)', () => expect(COUNT_ALOUD_DEFAULT).toBe(true));
   it('forgets a saved "off" from an older visit', () => {
     const s = store();
     s.setItem('naadi.coach2.countAloud', 'off');

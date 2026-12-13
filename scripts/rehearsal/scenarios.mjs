@@ -33,6 +33,10 @@ export const LINES = {
     ohGod: 'Oh god, what do I do?',
     dunno: "I don't know, I don't know, please help.",
     chestNo: 'No, his chest is not moving.',
+    // one-voice scenes
+    hedgedMaybe: 'Um, I think so, maybe, I am not sure.',
+    waitWhat: 'Wait, what? Say that again?',
+    breathingNormallyShort: 'Breathing normally.',
   },
   hi: {
     collapse: 'हेलो? मेरे पिताजी गिर गए हैं। वो जवाब नहीं दे रहे और साँस नहीं ले रहे।',

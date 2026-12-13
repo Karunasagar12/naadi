@@ -399,3 +399,34 @@ describe('caller speech wins', () => {
     expect([0.2, 0.2, 0.2].map((x) => d.read(x))).toEqual([false, false, true]);
   });
 });
+
+
+describe('the recorded line in the Live voice, and never the phone\'s own speech (English and Hindi, web coach)', () => {
+  it('fetches ?voice=live for English and Hindi when liveVoice is set', async () => {
+    const { deps } = clipDeps();
+    await new ClipPlayer({ ...deps, liveVoice: true }).play({ line: 'POSITION', lang: 'hi' });
+    expect(deps.fetch).toHaveBeenCalledWith('/api/voice/hi/POSITION?voice=live');
+  });
+  it('a failed non-confirming clip while Live is connected is handed to the Live voice (reported, not spoken by the phone)', async () => {
+    const { deps, spoken } = clipDeps({ fetchOk: false });
+    const onClipFailed = vi.fn();
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => true, onClipFailed }).play({ line: 'KEEP_GOING', lang: 'en' });
+    expect(spoken).toEqual([]);
+    expect(onClipFailed).toHaveBeenCalledWith('KEEP_GOING');
+    expect(deps.onClipEnded).toHaveBeenCalledWith('KEEP_GOING');
+  });
+  it('the confirming question clip that cannot be fetched is read by the phone as the last resort, and is played only when that ends cleanly', async () => {
+    const { deps, spoken, endSpeech } = clipDeps({ fetchOk: false });
+    const onClipFailed = vi.fn();
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => true, onClipFailed }).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 5 });
+    expect(spoken).toEqual(['text of CONFIRM_BREATHING']);
+    expect(onClipFailed).not.toHaveBeenCalled();
+    endSpeech(true);
+    expect(deps.onPlayed).toHaveBeenCalledWith(5);
+  });
+  it('with Live down (the fallback coach) a failed clip is read by the phone', async () => {
+    const { deps, spoken } = clipDeps({ fetchOk: false });
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => false }).play({ line: 'POSITION', lang: 'hi' });
+    expect(spoken).toEqual(['text of POSITION']);
+  });
+});

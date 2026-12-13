@@ -164,6 +164,11 @@ export interface ClipDeps {
   /** The browser refused to play (needs a tap): show the tap-to-resume prompt. */
   onBlocked?: () => void;
   lineText?: (lang: Lang, id: LineId) => string;
+  /** English and Hindi on the web coach: the recorded line is fetched in the Live voice (marin). */
+  liveVoice?: boolean;
+  /** Is the Live connection up right now? A failed non-confirming clip is then said by the Live voice instead (see `onClipFailed`). */
+  liveUp?: () => boolean;
+  onClipFailed?: (line: LineId) => void;
 }
 
 const BLOB_TIMEOUT_MS = 8000;
@@ -252,12 +257,18 @@ export class ClipPlayer {
       if (done || fellBack) return;
       fellBack = true;
       clearTimeout(watchdog);
+      // Live is connected and this is not the confirming question: ask the Live voice to say the line. The confirming question, and the
+      // fallback coach (Live down), keep the phone's own speech as the last resort: a robotic voice is better than silence there.
+      if (this.d.liveVoice && ev.confirmationId === undefined && this.d.liveUp?.()) {
+        this.d.onClipFailed?.(ev.line);
+        return finish(false);
+      }
       const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
       cancelSpeech = this.d.speak(text, ev.lang, (ok) => finish(ok));
       watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
     };
     try {
-      const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}`);
+      const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}${this.d.liveVoice && (ev.lang === 'en' || ev.lang === 'hi') ? '?voice=live' : ''}`);
       if (done) return;
       if (!res.ok) return fallback();
       const blob = await Promise.race([res.blob(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('blob timeout')), BLOB_TIMEOUT_MS))]);

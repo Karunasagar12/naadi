@@ -85,6 +85,23 @@ const isDirectYes = (t: string): boolean => /^\s*(?:(?:yes|yeah|yep|yup|yes plea
 /** The operator's last words asked whether someone has collapsed or is hurt. */
 const askedAboutCollapse = (t: string): boolean => /collaps|hurt|fallen|fell|unconscious|not (?:waking|responding)|गिर|घायल|बेहोश/i.test(t) && /\?\s*$/.test(t.trim());
 /** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
+/** Words that must be in what the Live voice said for it to count as the confirming question (compared after NFC normalisation and lower-casing; any one word of each group). */
+const REQUIRED_WORDS: Record<'en' | 'hi', Record<StopKind, string[][]>> = {
+  en: { breathing: [['breathing'], ['normally', 'normal']], crew: [['ambulance'], ['here']] },
+  hi: { breathing: [['साँस', 'सांस'], ['ठीक', 'सामान्य']], crew: [['एम्बुलेंस', 'एंबुलेंस', 'बचाव'], ['आ', 'पहुँच', 'पहुंच', 'यहाँ', 'यहां']] },
+};
+const normSpoken = (t: string): string[] => t.normalize('NFC').toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+export function hasRequiredWords(transcript: string, lang: 'en' | 'hi', kind: StopKind): boolean {
+  const toks = new Set(normSpoken(transcript));
+  return REQUIRED_WORDS[lang][kind].every((group) => group.some((w) => toks.has(w)));
+}
+/** A voice-asked confirming question: speech already in progress at the ask is ignored until a gap of this long in the voice's words; it is played when the voice has then been quiet this long. */
+export const VOICE_ASK_GAP_MS = 300;
+export const VOICE_ASK_QUIET_MS = 700;
+/** Not said within this long of the ask: asked once more (a fresh collection), then the recorded clip. */
+export const VOICE_ASK_GIVE_UP_MS = 6000;
+export const VOICE_ASK_MAX_TRIES = 2;
+
 /** Before compressions the voice is given ONE short question, never the long line (talk less, leave room to listen). */
 const SHORT_Q: Record<'en' | 'hi', Record<string, string>> = {
   en: { ASK_RESPONSIVE: 'Are they responding?', ASK_BREATHING: 'Are they breathing normally?' },
@@ -182,6 +199,8 @@ export interface AgentTimers {
 }
 
 export interface AgentSessionDeps {
+  /** False runs the recorded-lines coach even while Live is connected (tests of the fallback coach). Default: the Live voice says everything. */
+  liveVoice?: boolean;
   incidentId: string;
   /** English or Hindi for a Live session; any of the six other languages for a text session (`startText`). */
   lang: Lang;
@@ -389,6 +408,17 @@ export class AgentSession {
   private instrThisCpr = false;
   private readonly askCount = new Map<string, number>();
   private guidanceGiven = false;
+  /**
+   * The confirming question the Live voice was asked to say. One ask is one collection of the voice's own words (never joined across asks).
+   * This trusts the server's view of what the voice said and when it stopped, not proof that the caller's speaker played it.
+   */
+  private voiceAsk: { id: number; kind: StopKind; lang: 'en' | 'hi'; askAt: number; collecting: boolean; text: string; tries: number; quietH: unknown; giveUpH: unknown; entry: { text: string; at: number; end: number | null } } | null = null;
+  /** Confirming-question ids for which the server really sent a clip: a /played for any other id is refused. */
+  private readonly confirmClipSent = new Set<number>();
+  /** Live is connected but has said nothing: the recorded coach paces the session until the voice speaks (and for good after two misses in a row). */
+  private liveSilent = false;
+  private fallbackForever = false;
+  private silentMisses = 0;
   /** What this caller has told us (server-built, for the life of the session only: no learning across callers). */
   private mem: Memory = emptyMemory();
   private memRecent: string[] = [];
@@ -798,15 +828,34 @@ export class AgentSession {
       else if (first) {
         // Live's voice only speaks when it has a turn, so it cannot open a conversation by itself. The web coach opens with
         // recorded clips: the phone plays the calm line at the Start tap (`opened`), and the first question is a clip from here.
-        const clipOpening = opened && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
+        // The Live voice opens the conversation itself (the server gives it the goal the moment it is connected): no recorded opening.
+        const clipOpening = this.d.liveVoice === false && opened && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
         this.clipOpening = clipOpening;
-        this.skipLine = clipOpening ? 'REASSURE' : null;
+        this.skipLine = opened ? 'REASSURE' : null;
         try {
           this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
         } finally {
           this.openingClipPending = clipOpening && this.clipPlaying !== null;
           this.clipOpening = false;
           this.skipLine = null;
+        }
+        if (this.liveSpeaks()) {
+          // The voice opens the conversation: if it has said nothing 2.5 s and 5 s after connecting (the browser audio may not have been
+          // flowing yet when the goal arrived), it is given the goal again.
+          this.setT(() => {
+            if (this.closed || !this.liveSpeaks() || this.lastVoiceAt >= this.connectedAt || !PRE_CPR.includes(this.agent.coach.phase)) return;
+            // Connected but silent for 6 s: the recorded opening question (the fallback coach's pacing) until the voice speaks.
+            this.liveSilent = true;
+            this.convo('fallback', { reason: 'Live said nothing 6 s after connecting: the recorded opening question plays' });
+            this.playClip('ASK_RESPONSIVE');
+          }, 6000);
+          for (const wait of [2500, 5000]) {
+            this.setT(() => {
+              if (this.closed || !this.liveSpeaks() || this.lastVoiceAt >= this.connectedAt || !PRE_CPR.includes(this.agent.coach.phase)) return;
+              this.convo('spoke', { line: 'opening', path: 'live', again: 1 });
+              this.hint(this.goalHint(null, 0));
+            }, wait);
+          }
         }
       }
       if (this.limitH != null) this.d.timers.clear(this.limitH);
@@ -895,6 +944,7 @@ export class AgentSession {
     if (this.closed) return;
     if (this.voiceFloorH != null) this.d.timers.clear(this.voiceFloorH);
     this.voiceFloorH = null;
+    this.clearVoiceAsk();
     this.closed = true;
     this.gate?.dispose();
     this.expectedClose = true;
@@ -1384,6 +1434,11 @@ export class AgentSession {
     this.guarded(() => {
       // While a call holds the floor, only the call's own audio can say a question was heard.
       if (this.closed || !this.started || this.floorOf === 'call') return;
+      // Only a clip the server actually sent for this confirmation can have been played: any other id is refused.
+      if (!this.confirmClipSent.has(confirmationId)) {
+        this.convo('gate', { tool: 'played', accepted: false, reason: 'no_clip_sent', summary: 'played report refused: the server sent no clip for this confirmation' });
+        return;
+      }
       this.notePlayedNow(confirmationId);
     });
   }
@@ -1393,6 +1448,16 @@ export class AgentSession {
     this.agent = notePlayed(this.agent, confirmationId, this.d.now());
     const text = this.confirmText.get(confirmationId);
     if (text && this.agent !== before) this.lastConfirm = { text, at: this.d.now() };
+  }
+
+  /** The browser could not play this clip. A non-confirming clip is replaced by the Live voice saying the line; the confirming question is not (the browser falls back to the phone's own speech for it). */
+  onClipFailed(line: LineId): void {
+    this.guarded(() => {
+      if (this.closed || !this.started || this.floorOf === 'call' || this.clipPlaying?.line !== line) return;
+      const confirming = this.clipPlaying.confirmationId !== undefined;
+      this.finishClip(false);
+      if (!confirming && this.liveSpeaks() && (this.lang === 'en' || this.lang === 'hi')) this.speakByVoice(line, this.lang);
+    });
   }
 
   onClipEnded(line: LineId): void {
@@ -1730,7 +1795,14 @@ export class AgentSession {
     if (typeof ev.delta !== 'string') return;
     void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
+    const gapBefore = this.d.now() - this.lastVoiceAt;
     this.lastVoiceAt = this.d.now();
+    this.collectVoiceAsk(ev.delta, gapBefore);
+    this.silentMisses = 0;
+    if (this.liveSilent) {
+      this.liveSilent = false;
+      this.convo('fallback', { reason: 'the voice spoke: Live says the lines again' });
+    }
     this.voiceFloor();
     this.markReplied('live');
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
@@ -2271,6 +2343,17 @@ export class AgentSession {
     this.recentUtts.push({ seq, chars: u.text.trim().length, unclear: null });
     if (this.recentUtts.length > 6) this.recentUtts.shift();
     this.setT(() => this.logUtt(seq, this.utts.get(seq)?.via ?? 'none'), 8000);
+    const heardAt = now;
+    this.setT(() => {
+      if (this.closed || !this.liveSpeaks() || !PRE_CPR.includes(this.agent.coach.phase)) return;
+      if (this.lastVoiceAt >= heardAt) this.silentMisses = 0;
+      else if (++this.silentMisses >= 2) {
+        // Live produced no audio 4 s after two caller sentences in a row: the fallback coach for the rest of the session.
+        this.fallbackForever = true;
+        this.convo('fallback', { reason: 'no Live audio 4 s after two caller sentences in a row: recorded coach for the rest of the session' });
+        this.playClip(this.agent.coach.phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE');
+      }
+    }, 4000);
     if (phase !== 'LISTEN' && phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING') return;
     // The caller has the floor: a timer-driven re-ask starts counting again after this, so it cannot talk over the reply.
     if (this.timerH.has('answer') || this.waiting.has('answer')) this.startTimer('answer', this.lastAnswerMs || 8000, true);
@@ -2310,7 +2393,14 @@ export class AgentSession {
     if (this.closed || this.agent.coach.phase !== phase || this.agent.callerSeq !== seq) return;
     const r = this.utts.get(seq);
     const spoke = r?.via !== undefined || this.clipPlaying !== null || this.clipQueue.length > 0;
-    if (!spoke) this.playClip(phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE');
+    if (spoke) return;
+    if (this.liveSpeaks()) {
+      // Connected: no recorded safety net. The voice is given the goal again, once.
+      this.convo('spoke', { line: phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE', path: 'live', again: 1 });
+      this.hint(this.goalHint(this.lastUtt?.text ?? null, this.askCount.get(phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE') ?? 0));
+      return;
+    }
+    this.playClip(phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE');
   }
 
   /** The browser's microphone report (permission, muted track, ended track, digital silence for 10 s). */
@@ -2461,6 +2551,10 @@ export class AgentSession {
   /** A recorded clip played by the server, queued like any other, whatever the fixed-lines mode. */
   private playClip(line: LineId): void {
     if (REASK_CLIPS.includes(line) && this.reaskObsolete()) return;
+    if (this.liveSpeaks() && (this.lang === 'en' || this.lang === 'hi')) {
+      this.speakByVoice(line, this.lang);
+      return;
+    }
     if (this.transport) {
       // A call has no browser to play a clip: the Live voice reads the same line exactly, and it is never a confirming question.
       const text = lineText(this.lang, line);
@@ -2819,6 +2913,109 @@ export class AgentSession {
     }
   }
 
+  /** A connected Live session on the web coach (English or Hindi): the voice says everything. Recorded lines are only the fallback coach. */
+  private liveSpeaks(): boolean {
+    return this.d.liveVoice !== false && !this.liveSilent && !this.fallbackForever && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi') && this.sbUp && !this.liveEnded && !this.closed;
+  }
+
+  /** The Live voice says a recorded line's content in its own words (and the conversation log says which path spoke it). */
+  private speakByVoice(id: LineId, lang: Lang): void {
+    const text = lineText(lang, id);
+    this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+    this.convo('spoke', { line: id, path: 'live' });
+    this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
+  }
+
+  private kindOfLine(id: LineId): StopKind {
+    return id === 'ASK_STOP_CREW' || id === 'CONFIRM_AMBULANCE' ? 'crew' : 'breathing';
+  }
+
+  private clearVoiceAsk(): void {
+    const a = this.voiceAsk;
+    if (!a) return;
+    if (a.quietH != null) this.d.timers.clear(a.quietH);
+    if (a.giveUpH != null) this.d.timers.clear(a.giveUpH);
+    this.voiceAsk = null;
+  }
+
+  /** The Live voice is told to ask the confirming question now, in one short sentence with the required words. */
+  private askConfirmByVoice(id: number, line: LineId, lang: 'en' | 'hi', tries = 1): void {
+    this.clearVoiceAsk();
+    const kind = this.kindOfLine(line);
+    const text = lineText(lang, line);
+    const now = this.d.now();
+    // A voice that is already speaking at the ask: what it is saying belongs to something else and is ignored until it has a gap.
+    const silentAtAsk = now - this.lastVoiceAt >= VOICE_ASK_GAP_MS;
+    const giveUpH = this.setT(() => this.voiceAskGiveUp(id), VOICE_ASK_GIVE_UP_MS);
+    const entry: { text: string; at: number; end: number | null } = { text, at: now, end: now + SPOKEN_ESTIMATE_MS };
+    this.voiceAsk = { id, kind, lang, askAt: now, collecting: silentAtAsk, text: '', tries, quietH: null, giveUpH, entry };
+    this.confirmText.set(id, text);
+    this.exactTexts.push({ text, at: now });
+    if (this.exactTexts.length > 8) this.exactTexts.shift();
+    this.coachRecent.push(entry);
+    if (this.coachRecent.length > 20) this.coachRecent.shift();
+    this.spokenUntil = now + SPOKEN_ESTIMATE_MS;
+    this.convo('spoke', { line, path: 'live', confirmation: id, try: tries });
+    this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: `${readExactly(text)} Then stay completely silent until you are told you may speak again.` });
+  }
+
+  /** One output delta of the voice, while a question is being asked. */
+  private collectVoiceAsk(delta: string, gapBefore: number): void {
+    const a = this.voiceAsk;
+    if (!a) return;
+    if (!a.collecting && gapBefore >= VOICE_ASK_GAP_MS) a.collecting = true; // speech that began after the ask
+    if (!a.collecting) return;
+    if (a.text.length < 600) a.text += delta;
+    if (a.quietH != null) this.d.timers.clear(a.quietH);
+    const id = a.id;
+    a.quietH = this.setT(() => this.voiceAskQuiet(id), VOICE_ASK_QUIET_MS);
+  }
+
+  /** The voice has been quiet for 700 ms after words that arrived after the ask: if they hold the required words, the question was played. */
+  private voiceAskQuiet(id: number): void {
+    const a = this.voiceAsk;
+    if (!a || a.id !== id || this.closed || this.agent.confirmation?.id !== id) return;
+    if (!hasRequiredWords(a.text, a.lang, a.kind)) return; // not the question: the give-up timer re-asks
+    const said = a.text.trim();
+    // The voice's words are the echo to check against, and the echo window ends when it actually stopped (not at the estimate).
+    a.entry.text = said;
+    a.entry.end = this.d.now();
+    this.clearVoiceAsk();
+    this.confirmText.set(id, said); // an echo is checked against what the voice actually said
+    this.notePlayedNow(id);
+    this.convo('floor', { who: 'confirm-question', state: 'end', confirmation: id });
+    if (!this.silenced) {
+      this.silenced = true;
+      this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: SILENT_INSTRUCTION });
+    }
+    this.silenceUntil = 0;
+    this.extendSilence();
+    this.releaseWaiting();
+  }
+
+  private voiceAskGiveUp(id: number): void {
+    const a = this.voiceAsk;
+    if (!a || a.id !== id || this.closed) return;
+    if (this.agent.confirmation?.id !== id) {
+      this.clearVoiceAsk();
+      return;
+    }
+    if (a.tries < VOICE_ASK_MAX_TRIES && this.liveSpeaks()) {
+      this.askConfirmByVoice(id, a.kind === 'crew' ? 'ASK_STOP_CREW' : 'ASK_STOP_BREATHING', a.lang, a.tries + 1);
+      return;
+    }
+    // The recorded clip (its own evidence, the browser's clip-ended) for this confirmation: only one kind of evidence is ever live.
+    this.clearVoiceAsk();
+    const line: LineId = a.kind === 'crew' ? 'ASK_STOP_CREW' : 'ASK_STOP_BREATHING';
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'ask_stop_confirmation', accepted: true,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: `the voice did not say the confirming question (${a.tries} tries): recorded clip used`,
+    });
+    this.clipQueue.unshift({ line, lang: a.lang, confirmationId: id });
+    if (!this.clipPlaying) this.nextClip();
+  }
+
   private say(machineId: LineId, lang: Lang, confirmationId?: number): void {
     // The machine's long confirming lines are replaced by the agent coach's short ones, whoever raised the question.
     // (On a phone call the question is the call's own recorded line, unchanged.)
@@ -2831,6 +3028,19 @@ export class AgentSession {
     if (this.freeFlow() && id === 'ALERT_PRACTICE') return;
     // The opening questions are never asked again once compressions run (a re-asked "are they responding?" over the count).
     if ((this.transport || this.freeFlow()) && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
+    // Connected: the Live voice says everything. The confirming question is asked by the voice with its own evidence; every other
+    // recorded line is conveyed in the voice's words. Recorded clips are only the fallback coach (no Live connection).
+    if (this.liveSpeaks() && (lang === 'en' || lang === 'hi')) {
+      if (confirmationId !== undefined) {
+        this.askConfirmByVoice(confirmationId, id, lang);
+        return;
+      }
+      if (FIXED_LINES.includes(id)) {
+        if (id === 'START') return; // the voice already says how to push
+        this.speakByVoice(id, lang);
+        return;
+      }
+    }
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
       this.confirmText.set(confirmationId, text);
@@ -3000,6 +3210,11 @@ export class AgentSession {
     this.markReplied('clip');
     this.convo('coach_clip', { line: c.line, lang: c.lang, text, ...(c.confirmationId !== undefined ? { confirmation: c.confirmationId } : {}) });
     this.convo('floor', { who: c.line, state: 'start' });
+    this.convo('spoke', { line: c.line, path: 'clip' });
+    if (c.confirmationId !== undefined) {
+      this.confirmClipSent.add(c.confirmationId);
+      this.clearVoiceAsk(); // only one kind of evidence is ever live for a confirmation
+    }
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
@@ -3072,7 +3287,7 @@ export class AgentSession {
 
   private startTimer(id: TimerId, ms: number, afterSpeech: boolean): void {
     this.clearTimer(id);
-    if (afterSpeech && (this.clipPlaying || this.clipQueue.length)) {
+    if (afterSpeech && (this.clipPlaying || this.clipQueue.length || this.voiceAsk)) {
       this.waiting.set(id, ms);
       return;
     }
@@ -3160,6 +3375,7 @@ export class AgentSession {
     if (phase !== this.lastPhase) {
       const was = this.lastPhase;
       this.lastPhase = phase;
+      if (!isConfirmPhase(phase)) this.clearVoiceAsk();
       // What the voice was asked to say for the old phase is dropped: it is muted until that utterance would have ended or
       // 1.5 s, whichever is sooner, and nothing for the old phase is queued after this (the question lines are refused above).
       if (this.freeFlow() && was !== phase && (was === 'ASK_RESPONSIVE' || was === 'ASK_BREATHING' || was === 'CONSCIOUS' || was === 'POSITION') && !isConfirmPhase(phase)) {
