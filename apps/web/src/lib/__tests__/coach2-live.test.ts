@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -520,5 +520,20 @@ describe('playInOrder', () => {
     const log: string[] = [];
     await playInOrder({ playing: false, play: async (ev) => void log.push(ev.line) }, 'en', ['REASSURE', 'START'], { sleep: async () => undefined, stopped: () => log.length >= 1 });
     expect(log).toEqual(['REASSURE']);
+  });
+});
+
+describe('whenIdle', () => {
+  it('waits while a clip plays, then lets the next one start', async () => {
+    let n = 3;
+    const p = { get playing() { return n > 0; } };
+    await whenIdle(p, () => false, { sleep: async () => void n-- });
+    expect(n).toBe(0);
+  });
+  it('gives up after the cap and when the screen is gone', async () => {
+    const p = { playing: true };
+    await whenIdle(p, () => false, { sleep: async () => undefined, capMs: 300 });
+    await whenIdle(p, () => true, { sleep: async () => undefined });
+    await whenIdle(null);
   });
 });

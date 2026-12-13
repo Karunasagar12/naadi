@@ -116,6 +116,10 @@ await page.addInitScript(() => {
       an.getByteTimeDomainData(buf);
       let pk = 0; for (const b of buf) pk = Math.max(pk, Math.abs(b - 128));
       if (pk > 6 && !window.__firstAudio) { window.__firstAudio = Date.now(); log('first_live_audio', { peak: pk }); }
+      // transitions of "the Live voice is audible" (peak over the page's own threshold, held 500 ms like the page's ducking)
+      const loud = pk > 6 && !el.muted; if (loud) window.__liveHold = Date.now() + 500;
+      const on = Date.now() < (window.__liveHold || 0);
+      if (on !== !!window.__liveOn) { window.__liveOn = on; log(on ? 'live_on' : 'live_off', {}); }
     } catch { /* ignore */ }
   }, 50);
 });
@@ -147,6 +151,7 @@ const snap = async () => page.evaluate(() => ({
   status: document.querySelector('.c2-status')?.textContent ?? null,
   sound: !!document.querySelector('.c2-sound'),
 }));
+if (sc.blockLive) await page.route('**/api/agent/*/session', () => { /* Live never answers: the page's own 4 s limit must take over */ });
 await page.goto(`${base}/coach2?lang=${lang}`, { waitUntil: 'load' });
 await page.waitForSelector('.c2-start-btn', { timeout: 15000 });
 const want = new Set(sc.steps.filter((s) => s.say).map((s) => s.say));

@@ -2253,7 +2253,7 @@ describe('free flow: calm opening, a more agentic middle', () => {
   const ledgerTools = () => s.ledgerLog.map((l) => `${l.tool}:${l.accepted ? 'ok' : l.reason}`);
   const hasHint = (re: RegExp) => thinking().some((t) => re.test(t));
 
-  it('opens with the calm line, then the first question, in English', async () => {
+  it('a client that did not play the opening (an older page) gets it from the voice: the calm line, then the first question', async () => {
     await begin();
     const t = thinking();
     const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
@@ -2263,10 +2263,41 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
   });
 
-  it('opens with the Hindi calm line in Hindi', async () => {
+  it('the Hindi calm line', async () => {
     make({ lang: 'hi' });
     await begin();
     expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(true);
+  });
+
+  const beginOpened = async () => {
+    await s.start('OFFER_SDP', { opened: true });
+    fake.sideband.emit({ type: 'session.started' });
+    currentDelegation = 'item_1';
+    delegationCreated('item_1');
+  };
+
+  it('the phone played the calm line at the tap (opened): the server does not say it again, and the first question is a recorded clip (Live cannot speak first)', async () => {
+    await beginOpened();
+    expect(thinking().some((x) => x.includes("I'm here with you"))).toBe(false);
+    expect(thinking().some((x) => x.includes('Tap their shoulders'))).toBe(false);
+    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(lastState()).toMatchObject({ phase: 'ASK_RESPONSIVE', counting: false });
+  });
+
+  it('opened, in Hindi: the same, with the Hindi first question', async () => {
+    make({ lang: 'hi' });
+    await beginOpened();
+    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(false);
+  });
+
+  it('opened: nothing is counting and nothing started until the caller says so', async () => {
+    await beginOpened();
+    clock.advance(1000);
+    expect(lastState().counting).toBe(false);
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
   });
 
   it('a long quiet stretch: asks once whether 108 was called, and compressions carry on', async () => {
@@ -2372,11 +2403,20 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(lastState().counting).toBe(true);
   });
 
+  it('the reasoning model cannot ask about 108 in the first seconds of compressions (let them start pushing)', async () => {
+    await toCpr();
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'too_early_let_them_start_pushing' });
+    clock.advance(12_000);
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+  });
+
   it('coach_action is refused before compressions start (the gate) and says nothing', async () => {
     await begin();
-    await tool('coach_action', { action: 'ask_108' });
+    await tool('coach_action', { action: 'ask_swap' });
     expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'wrong_phase' });
-    expect(hasHint(/called 108/)).toBe(false);
+    expect(hasHint(/take over/)).toBe(false);
   });
 
   it('a genuine stop still works exactly as before with all of this running', async () => {

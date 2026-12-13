@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_TIMEOUT_MS, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { CONNECT_TIMEOUT_MS, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -44,6 +44,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const resume = useMemo(() => new AudioResume(), []);
   const liveAudible = useRef(false);
   const clipRef = useRef<ClipPlayer | null>(null);
+  /** The calm opening clip started at the Start tap: the first clip the server sends waits for it to end instead of cutting it off. */
+  const openingClip = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [countAloud, setCountAloud] = useState(readCountAloud);
@@ -90,7 +92,12 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const onEvent = useCallback(
     (ev: ClientEvent) => {
       setView((v) => reduceView(v, ev, performance.now()));
-      if (ev.event === 'play') void clipRef.current?.play(ev.data);
+      if (ev.event === 'play') {
+        if (openingClip.current) {
+          openingClip.current = false;
+          void whenIdle(clipRef.current, () => disposed.current).then(() => clipRef.current?.play(ev.data));
+        } else void clipRef.current?.play(ev.data);
+      }
       // The session ended. Before compressions started: today's coach. Once they have, nobody is sent back to
       // the beginning mid-CPR: this screen stays, with the local count and the buttons.
       if (ev.event === 'ended' && endedAction(viewRef.current) === 'fallback') toFallback();
@@ -144,9 +151,14 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     // buttons carry on (see onCarryOn). The six text languages keep what they had: the count and the first instruction begin now,
     // inside the tap, and the server is told compressions are running.
     const countAtTap = textCtx !== null && join === null;
+    // English and Hindi: Live's voice cannot speak before the caller does, so the calm opening is a recorded clip played right now.
+    const openingAtTap = textCtx === null && join === null;
     if (countAtTap) {
       setView((v) => startedView(v, performance.now()));
       void clips.play({ line: 'START', lang });
+    } else if (openingAtTap) {
+      openingClip.current = true;
+      void clips.play({ line: 'REASSURE', lang });
     }
     void runStart({
       mic,
@@ -181,6 +193,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          opened: openingAtTap,
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
@@ -200,7 +213,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         setConnecting(false);
         if (!viewRef.current.counting && join === null) {
           setView((v) => startedView(v, performance.now()));
-          void playInOrder(clips, lang, ['REASSURE', 'START'], { stopped: () => disposed.current });
+          void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
         }
         setView((v) => ({ ...v, ended: true, localStart: false }));
       },

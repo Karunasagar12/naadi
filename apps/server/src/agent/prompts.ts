@@ -181,7 +181,7 @@ export function backendInstructions(lang: Lang): string {
 export function webBackendInstructions(lang: Lang): string {
   return [
     backendInstructions(lang),
-    'During compressions you also look after the caller: call coach_action ask_swap when the caller says their arms hurt or sounds tired, or after about two minutes of compressions if no swap was asked; ask_108 once if it is not known whether 108 was called; aed_here when the caller says an AED is here. Call session_facts when you need to know who is there, whether 108 was called, or how long compressions have run. None of these can stop or pause compressions, and none replaces the stop rules above. If the caller asks you something, or says something unclear, the voice answers briefly; you do not need to call a tool.',
+    'During compressions you also look after the caller: call coach_action ask_swap when the caller says their arms hurt or sounds tired, or after about two minutes of compressions if no swap was asked; ask_108 once, not in the first ten seconds of compressions, if it is not known whether 108 was called; aed_here when the caller says an AED is here. Call session_facts when you need to know who is there, whether 108 was called, or how long compressions have run. None of these can stop or pause compressions, and none replaces the stop rules above. If the caller asks you something, or says something unclear, the voice answers briefly; you do not need to call a tool.',
     NO_FALSE_COMFORT,
   ].join('\n');
 }

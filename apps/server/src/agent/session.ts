@@ -34,7 +34,7 @@ import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor } from './prompts.js';
 import { guardClaims } from './claims.js';
-import { dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
+import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
@@ -334,6 +334,8 @@ export class AgentSession {
   private flowH: unknown = null;
   private lastVoiceAt = 0;
   private lastCallerDoneAt = 0;
+  /** True while the opening START is applied: the first question is then a recorded clip (Live cannot speak first). */
+  private clipOpening = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
   private quiet = false;
   private silenced = false;
@@ -485,11 +487,11 @@ export class AgentSession {
 
   // ---------- lifecycle ----------
 
-  async start(sdp: string, opts: { cprRunning?: boolean } = {}): Promise<string> {
+  async start(sdp: string, opts: { cprRunning?: boolean; opened?: boolean } = {}): Promise<string> {
     if (this.started) throw new Error('session already started');
     this.started = true;
     try {
-      return await this.connect(sdp, true, opts.cprRunning === true);
+      return await this.connect(sdp, true, opts.cprRunning === true, opts.opened === true);
     } catch (err) {
       if (!this.closed) this.started = false;
       throw err;
@@ -638,7 +640,7 @@ export class AgentSession {
     return this.connect(sdp, false);
   }
 
-  private async connect(sdp: string, first: boolean, cprRunning = false): Promise<string> {
+  private async connect(sdp: string, first: boolean, cprRunning = false, opened = false): Promise<string> {
     let created: { id: string; sdp: string };
     created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
     // Closed while the create request was outstanding: end the session as soon as its id is known.
@@ -675,7 +677,19 @@ export class AgentSession {
       this.listening = 'on';
       this.emit({ event: 'listening', data: { status: 'on' } });
       if (first && cprRunning) this.startRunning();
-      else if (first) this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+      else if (first) {
+        // Live's voice only speaks when it has a turn, so it cannot open a conversation by itself. The web coach opens with
+        // recorded clips: the phone plays the calm line at the Start tap (`opened`), and the first question is a clip from here.
+        const clipOpening = opened && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
+        this.clipOpening = clipOpening;
+        this.skipLine = clipOpening ? 'REASSURE' : null;
+        try {
+          this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+        } finally {
+          this.clipOpening = false;
+          this.skipLine = null;
+        }
+      }
       if (this.limitH != null) this.d.timers.clear(this.limitH);
       this.limitH = this.setT(() => this.endLive('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
       this.armIdle();
@@ -1911,7 +1925,7 @@ export class AgentSession {
 
   /** Why a coach action would not be spoken now, or null. The gate only checks the phase; this is the coach's own manners. */
   private actionBlocked(action: unknown): string | null {
-    if (action === 'ask_108') return this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : null;
+    if (action === 'ask_108') return this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : this.cprSecs() < ASK_108_AFTER_SECS / 2 ? 'too_early_let_them_start_pushing' : null;
     if (action === 'ask_swap') {
       if (this.scene.secondPerson === false) return 'caller_is_alone';
       return this.lastSwapAskAt !== null && this.d.now() - this.lastSwapAskAt < 60_000 ? 'asked_a_moment_ago' : null;
@@ -2176,13 +2190,14 @@ export class AgentSession {
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
     // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
-    const asClip = !this.transport && (this.textBrain !== null || FIXED_LINES.includes(id)) && (this.textBrain !== null || this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'ASK_STOP_BREATHING' || id === 'ASK_STOP_CREW');
+    const openingQuestion = this.clipOpening && id === 'ASK_RESPONSIVE';
+    const asClip = openingQuestion || (!this.transport && (this.textBrain !== null || FIXED_LINES.includes(id)) && (this.textBrain !== null || this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'ASK_STOP_BREATHING' || id === 'ASK_STOP_CREW'));
     if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
       if (this.coachRecent.length > 20) this.coachRecent.shift();
     }
-    if (!this.textBrain && !FIXED_LINES.includes(id)) {
+    if (!this.textBrain && !openingQuestion && !FIXED_LINES.includes(id)) {
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
       this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
       return;

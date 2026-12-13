@@ -526,6 +526,23 @@ describe('connectAgent', () => {
     expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ lang: 'en', cprRunning: true });
   });
 
+  it('opened is sent with the offer only when asked for (the phone already played the calm opening)', async () => {
+    const a = setup();
+    const pa = connectAgent({ ...a.deps, opened: true });
+    await vi.advanceTimersByTimeAsync(20);
+    await pa;
+    const [, init] = a.fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/session'))!;
+    const body = JSON.parse((init as RequestInit).body as string);
+    expect(body).toMatchObject({ lang: 'en', opened: true });
+    expect(body.cprRunning).toBeUndefined();
+    const b = setup();
+    const pb = connectAgent(b.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await pb;
+    const [, init2] = b.fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/session'))!;
+    expect(JSON.parse((init2 as RequestInit).body as string).opened).toBeUndefined();
+  });
+
   it('played, clipEnded and button post to the contract endpoints with the token', async () => {
     const { deps, fetchMock } = setup();
     const p = connectAgent(deps);

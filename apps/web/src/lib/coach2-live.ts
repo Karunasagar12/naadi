@@ -408,3 +408,14 @@ export async function playInOrder(
     while (player.playing && !opts.stopped?.()) await sleep(120);
   }
 }
+
+/** Resolves when the player is not playing (or after `capMs`, or when the screen is gone): a clip that is playing is not cut off. */
+export async function whenIdle(
+  player: { playing: boolean } | null,
+  stopped: () => boolean = () => false,
+  opts: { sleep?: (ms: number) => Promise<void>; capMs?: number } = {},
+): Promise<void> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const cap = opts.capMs ?? 6000;
+  for (let waited = 0; player?.playing && waited < cap && !stopped(); waited += 100) await sleep(100);
+}
