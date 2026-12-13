@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
+import { COUNT_WORDS, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../coach2-audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -293,5 +293,51 @@ describe('countWordsDue, continuous', () => {
   });
   it('the old shape (with rests) is the default', () => {
     expect(countWordsDue(20_100, 29_900, true)).toEqual([]);
+  });
+});
+
+describe('ClipPlayer: a play() that never settles does not keep the clip "playing" for ever', () => {
+  it('the watchdog is armed before play(): the clip ends, Live is unmuted, even if play() hangs', async () => {
+    vi.useFakeTimers();
+    const mutes: boolean[] = [];
+    const audio = { onended: null, onerror: null, pause: () => undefined, duration: NaN, play: () => new Promise<void>(() => undefined) };
+    const p = new ClipPlayer({
+      fetch: async () => ({ ok: true, blob: async () => new Blob(['x']) }) as Response,
+      createAudio: () => audio as never,
+      objectUrl: { create: () => 'blob:x', revoke: () => undefined },
+      speak: () => () => undefined,
+      muteLive: (m: boolean) => void mutes.push(m),
+      onClipEnded: () => undefined,
+      onPlayed: () => undefined,
+    } as never);
+    void p.play({ line: 'START', lang: 'en' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.playing).toBe(true);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(p.playing).toBe(false);
+    expect(mutes.at(-1)).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
+describe('ClipDuckCap: the spoken count is never silenced for longer than the clip plus 2 s (12 s when its length is unknown)', () => {
+  it('known length: capped at length + 2 s', () => {
+    const c = new ClipDuckCap();
+    expect(c.active(true, 1, 4000, 0)).toBe(true);
+    expect(c.active(true, 1, 4000, 5900)).toBe(true);
+    expect(c.active(true, 1, 4000, 6100)).toBe(false);
+  });
+  it('unknown length: 12 s', () => {
+    const c = new ClipDuckCap();
+    expect(c.active(true, 1, null, 0)).toBe(true);
+    expect(c.active(true, 1, null, 11_900)).toBe(true);
+    expect(c.active(true, 1, null, 12_100)).toBe(false);
+  });
+  it('a new clip (new key) starts a new allowance; nothing playing resets it', () => {
+    const c = new ClipDuckCap();
+    c.active(true, 1, null, 0);
+    expect(c.active(true, 2, null, 12_500)).toBe(true);
+    expect(c.active(false, 2, null, 13_000)).toBe(false);
+    expect(c.active(true, 2, null, 14_000)).toBe(true);
   });
 });

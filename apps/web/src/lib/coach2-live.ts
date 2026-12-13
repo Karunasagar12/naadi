@@ -419,3 +419,51 @@ export async function whenIdle(
   const cap = opts.capMs ?? 6000;
   for (let waited = 0; player?.playing && waited < cap && !stopped(); waited += 100) await sleep(100);
 }
+
+/** How the Start tap behaves for one kind of page. English and Hindi on a plain /coach2 open Live at once with a 4 s limit; nothing else does. */
+export function startPolicy(a: { text: boolean; join: boolean }): { liveLimit: boolean; openingAtTap: boolean; countAtTap: boolean } {
+  return { liveLimit: !a.text && !a.join, openingAtTap: !a.text && !a.join, countAtTap: a.text && !a.join };
+}
+
+/** The count's own clock: English and Hindi (Live) are one unbroken count; the six text languages are exactly as on main. */
+export function countClock(lang: Lang): { continuous: boolean } {
+  return { continuous: !isTextLang(lang) };
+}
+
+/**
+ * The fallback takes over (Live was too slow or failed): does it start the local count? Not once the caller has pressed a stop
+ * button (a press is final), and not when the count is already running or the screen is past the opening.
+ */
+export function carryOnStartsCount(v: LiveView, stopPressed: boolean, join: boolean): boolean {
+  if (join || stopPressed || v.counting || v.ended) return false;
+  return v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands';
+}
+
+/** The media path dropped (the page reported the agent down) before compressions started, on a page with the 4 s limit: fall back. */
+export function dropFallsBack(v: LiveView, liveLimit: boolean, stopPressed: boolean): boolean {
+  return liveLimit && !stopPressed && !v.counting && !v.ended && (v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands');
+}
+
+/**
+ * Exactly one source of state at any time: Live's events, until the local fallback takes over; then only the local count.
+ * After `takeOver`, every event from the Live session (a late `counting: false`, a late `play`) is dropped.
+ */
+export class SingleSource {
+  private fallback = false;
+  get tookOver(): boolean {
+    return this.fallback;
+  }
+  /** True the first time only: the caller of `takeOver` then starts the fallback. */
+  takeOver(): boolean {
+    if (this.fallback) return false;
+    this.fallback = true;
+    return true;
+  }
+  reset(): void {
+    this.fallback = false;
+  }
+  /** Should an event from the Live session be applied? */
+  accepts(): boolean {
+    return !this.fallback;
+  }
+}

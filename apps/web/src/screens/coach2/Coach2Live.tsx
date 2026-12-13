@@ -3,7 +3,7 @@ import { DEFAULT_BPM, type Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
 import { connectTextAgent, sttListener } from '../../lib/coach2-text';
-import { cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_TIMEOUT_MS, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, dropFallsBack, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, SingleSource, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -46,6 +46,13 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const clipRef = useRef<ClipPlayer | null>(null);
   /** The calm opening clip started at the Start tap: the first clip the server sends waits for it to end instead of cutting it off. */
   const openingClip = useRef(false);
+  /** The local fallback has taken over: the Live session (if it ever arrives) is ended and every event from it is ignored. One source of state. */
+  const source = useRef(new SingleSource());
+  /** The caller pressed a stop button: that is final, the fallback never starts a count after it. */
+  const stopPressed = useRef(false);
+  const liveLimit = useRef(false);
+  const endRef = useRef({ id: '', token: '' });
+  const fallBackNow = useRef<(() => void) | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [countAloud, setCountAloud] = useState(readCountAloud);
@@ -91,6 +98,12 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
 
   const onEvent = useCallback(
     (ev: ClientEvent) => {
+      if (!source.current.accepts()) return; // the local fallback is the only source of state now
+      // The media path dropped before compressions started: the same fallback as a connection that never came.
+      if (ev.event === 'listening' && ev.data.status === 'agent_down' && dropFallsBack(viewRef.current, liveLimit.current, stopPressed.current)) {
+        fallBackNow.current?.();
+        return;
+      }
       setView((v) => reduceView(v, ev, performance.now()));
       if (ev.event === 'play') {
         if (openingClip.current) {
@@ -150,9 +163,12 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     // state). If Live is not there within 4 s, or fails, the recorded opening and first instruction play and the local count and
     // buttons carry on (see onCarryOn). The six text languages keep what they had: the count and the first instruction begin now,
     // inside the tap, and the server is told compressions are running.
-    const countAtTap = textCtx !== null && join === null;
+    const policy = startPolicy({ text: textCtx !== null, join: join !== null });
+    const countAtTap = policy.countAtTap;
     // English and Hindi: Live's voice cannot speak before the caller does, so the calm opening is a recorded clip played right now.
-    const openingAtTap = textCtx === null && join === null;
+    const openingAtTap = policy.openingAtTap;
+    liveLimit.current = policy.liveLimit;
+    source.current.reset();
     if (countAtTap) {
       setView((v) => startedView(v, performance.now()));
       void clips.play({ line: 'START', lang });
@@ -160,6 +176,25 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       openingClip.current = true;
       void clips.play({ line: 'REASSURE', lang });
     }
+    const carryOn = () => {
+      // The agent never connected (or was too slow, or dropped): the recorded first instruction plays, and the count, the buttons and
+      // this screen carry on locally (nobody is left in silence, nobody is sent back to the start). Exactly one source of state from now.
+      if (!source.current.takeOver()) return;
+      connRef.current?.close();
+      setConnecting(false);
+      if (carryOnStartsCount(viewRef.current, stopPressed.current, join !== null)) {
+        setView((v) => startedView(v, performance.now()));
+        void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
+      }
+      setView((v) => ({ ...v, ended: true, localStart: false }));
+    };
+    fallBackNow.current = () => {
+      // Dropped media before compressions: end the server session too.
+      if (connRef.current) {
+        void timedFetch(`/api/agent/${encodeURIComponent(endRef.current.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': endRef.current.token }, body: '{}' }).catch(() => undefined);
+      }
+      carryOn();
+    };
     void runStart({
       mic,
       createIncident: () => incidentForStart(timedFetch, lang, join, { stopped: () => disposed.current }),
@@ -194,6 +229,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           onAudioBlocked: () => resume.markBlocked(),
           muter,
           opened: openingAtTap,
+          requireConnected: policy.liveLimit,
+          downAfterMs: policy.liveLimit ? 3000 : undefined,
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
@@ -201,23 +238,15 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         }),
       isDisposed: () => disposed.current,
       carryOn: () => join === null && (textCtx === null || viewRef.current.counting),
-      connectTimeoutMs: textCtx === null ? CONNECT_TIMEOUT_MS : undefined,
+      connectTimeoutMs: policy.liveLimit ? CONNECT_TIMEOUT_MS : undefined,
       onLate: (conn, inc) => {
         // Live arrived after the local fallback took over: it is ended, not used.
         conn.close();
         void timedFetch(`/api/agent/${encodeURIComponent(inc.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': inc.token }, body: '{}' }).catch(() => undefined);
       },
-      onCarryOn: () => {
-        // The agent never connected (or was too slow): the recorded opening and first instruction play, and the count, the buttons and
-        // this screen carry on locally (nobody is left in silence, nobody is sent back to the start).
-        setConnecting(false);
-        if (!viewRef.current.counting && join === null) {
-          setView((v) => startedView(v, performance.now()));
-          void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
-        }
-        setView((v) => ({ ...v, ended: true, localStart: false }));
-      },
+      onCarryOn: () => carryOn(),
       onConnected: (conn, inc) => {
+        endRef.current = { id: inc.id, token: inc.token };
         connRef.current = conn;
         outbox.current.attach(conn);
         setLeashToken(inc.leashToken || null);
@@ -240,8 +269,12 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     }
     const t0 = performance.now() + COUNT_LEAD_MS;
     let raf = 0;
-    const volume = () => countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current });
-    const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume, true) : null;
+    const cap = new ClipDuckCap();
+    const volume = () => {
+      const c = clipRef.current;
+      return countVolume({ clip: cap.active(c?.playing ?? false, c?.token ?? 0, c?.durationMs ?? null, performance.now()), live: liveAudible.current });
+    };
+    const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume, countClock(lang).continuous) : null;
     let driver: CountDriver | null = null;
     let scheduler: CountClipScheduler | null = null;
     let clipsState: 'wait' | 'ready' | 'none' = countAudio.current ? 'wait' : 'none';
@@ -251,7 +284,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       const a = countAudio.current;
       if (c && a) {
         const ctx = a.ctx as unknown as CountCtx;
-        scheduler = new CountClipScheduler(ctx, c, volume, () => aloudRef.current, DEFAULT_BPM, true);
+        scheduler = new CountClipScheduler(ctx, c, volume, () => aloudRef.current, DEFAULT_BPM, countClock(lang).continuous);
         driver = new CountDriver({
           ctx,
           scheduler,
@@ -265,7 +298,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     });
     const tick = () => {
       const ms = performance.now() - t0;
-      const next = countAt(ms, { continuous: true }); // one unbroken clock: speech ducks the sound, never the count
+      const next = countAt(ms, countClock(lang)); // one unbroken clock: speech ducks the sound, never the count
       setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
       if (clipsState === 'ready') driver?.tick(ms);
       else if (clipsState === 'none' && aloudRef.current) speaker?.tick(ms); // only the newest fresh word is ever spoken
@@ -336,6 +369,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
   // With the session gone the buttons still work: they act on the local count.
   const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
+    if (a === 'breathing' || a === 'crew') stopPressed.current = true;
     const plan = pressPlan(viewRef.current, connRef.current !== null);
     if (plan.local) setView((v) => degradedButton(v, a));
     if (plan.send) outbox.current.button(a);

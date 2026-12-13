@@ -181,6 +181,9 @@ const END_SLACK_MS = 3000;
  */
 export class ClipPlayer {
   playing = false;
+  /** Which play this is (changes with every clip), and the length of the one playing when it is known. */
+  token = 0;
+  durationMs: number | null = null;
   private current = 0;
   private abortActive: (() => void) | null = null;
   constructor(private readonly d: ClipDeps) {}
@@ -188,6 +191,8 @@ export class ClipPlayer {
   async play(ev: PlayEvent): Promise<void> {
     this.abortActive?.(); // a new play stops the previous clip
     const id = ++this.current;
+    this.token = id;
+    this.durationMs = null;
     this.playing = true;
     this.d.muteLive(true);
     let done = false;
@@ -238,6 +243,9 @@ export class ClipPlayer {
       audio = this.d.createAudio(url);
       audio.onended = () => finish(true);
       audio.onerror = fallback;
+      // The watchdog is armed BEFORE play(): a play() that never settles (a stalled load, a call banner) must not keep the clip
+      // "playing" (and the Live voice muted) for ever.
+      watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
       try {
         await audio.play();
       } catch {
@@ -247,9 +255,33 @@ export class ClipPlayer {
       }
       if (done) return;
       const ms = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : UNKNOWN_DURATION_MS;
+      if (id === this.current) this.durationMs = ms;
+      clearTimeout(watchdog);
       watchdog = setTimeout(abort, ms + END_SLACK_MS); // pauses the stalled clip first, then unmutes Live
     } catch {
       fallback();
     }
+  }
+}
+
+/** A duck's hard cap: a recorded clip is never allowed to silence the spoken count for longer than its known length plus 2 s (12 s if unknown). */
+export const DUCK_UNKNOWN_CAP_MS = 12_000;
+export const DUCK_SLACK_MS = 2000;
+
+export class ClipDuckCap {
+  private since: number | null = null;
+  private key = -1;
+  /** True while the clip may duck the count. Resets with every new clip (`key`) and when nothing plays. */
+  active(playing: boolean, key: number, durationMs: number | null, nowMs: number): boolean {
+    if (!playing) {
+      this.since = null;
+      return false;
+    }
+    if (this.since === null || key !== this.key) {
+      this.key = key;
+      this.since = nowMs;
+    }
+    const cap = durationMs !== null ? durationMs + DUCK_SLACK_MS : DUCK_UNKNOWN_CAP_MS;
+    return nowMs - this.since <= cap;
   }
 }
