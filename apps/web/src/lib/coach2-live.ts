@@ -103,6 +103,16 @@ export function degradedButton(v: LiveView, action: AgentAction): LiveView {
   }
 }
 
+/**
+ * What a button press does. With no connected session (the first connection is pending, or failed) it acts on the local
+ * count at once AND is kept for the server in case the session does connect; a failed connection can never leave it
+ * unapplied. With a connected session the server decides and its state wins. After the session ended it is local only.
+ */
+export function pressPlan(v: Pick<LiveView, 'ended'>, connected: boolean): { local: boolean; send: boolean } {
+  if (v.ended) return { local: true, send: false };
+  return { local: !connected, send: true };
+}
+
 export const screenFor = (v: LiveView): Screen => v.step;
 
 export interface StepActions {

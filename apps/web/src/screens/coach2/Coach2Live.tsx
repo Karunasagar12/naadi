@@ -11,7 +11,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, Outbox, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, Outbox, pressPlan, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -282,8 +282,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
   // With the session gone the buttons still work: they act on the local count.
   const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
-    if (viewRef.current.ended) setView((v) => degradedButton(v, a));
-    else outbox.current.button(a);
+    const plan = pressPlan(viewRef.current, connRef.current !== null);
+    if (plan.local) setView((v) => degradedButton(v, a));
+    if (plan.send) outbox.current.button(a);
   };
 
   return (

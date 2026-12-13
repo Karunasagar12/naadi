@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, startedView, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -406,5 +406,22 @@ describe('the link from the phone line: the parts of its address', () => {
     const f = vi.fn(async () => res(201, { id: 'n3', token: 't', reportUrl: 'https://x/r/rep7' }));
     expect((await incidentForStart(f as unknown as typeof fetch, 'en', null)).id).toBe('n3');
     expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a button press always takes effect', () => {
+  it('with no connected session it acts on the local count at once and is also kept for the server', () => {
+    expect(pressPlan({ ended: false }, false)).toEqual({ local: true, send: true });
+  });
+  it('with a connected session only the server acts (its state wins)', () => {
+    expect(pressPlan({ ended: false }, true)).toEqual({ local: false, send: true });
+  });
+  it('after the session ended it acts locally and is not sent', () => {
+    expect(pressPlan({ ended: true }, false)).toEqual({ local: true, send: false });
+    expect(pressPlan({ ended: true }, true)).toEqual({ local: true, send: false });
+  });
+  it('the local effect of a stop press while the connection is pending stops the local count', () => {
+    const v = degradedButton(startedView(initialView, 0), 'crew');
+    expect(v).toMatchObject({ counting: false, step: 'handover' });
   });
 });

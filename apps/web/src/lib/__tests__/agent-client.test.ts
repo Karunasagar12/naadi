@@ -417,6 +417,35 @@ describe('connectAgent', () => {
     expect(FakePC.last.closed).toBe(true);
   });
 
+  it('a failure after the server created the session tells the server to end it', async () => {
+    const { deps, fetchMock } = setup();
+    const orig = FakePC.prototype.setRemoteDescription;
+    FakePC.prototype.setRemoteDescription = async () => {
+      throw new Error('bad answer');
+    };
+    try {
+      const p = connectAgent({ ...deps, cprRunning: true });
+      const assertion = expect(p).rejects.toMatchObject({ reason: 'connect_failed' });
+      await vi.advanceTimersByTimeAsync(50);
+      await assertion;
+    } finally {
+      FakePC.prototype.setRemoteDescription = orig;
+    }
+    const ends = fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/end'));
+    expect(ends).toHaveLength(1);
+    expect((ends[0]![1] as RequestInit).method).toBe('POST');
+    expect(((ends[0]![1] as RequestInit).headers as Record<string, string>)['x-incident-token']).toBe('tok1');
+  });
+
+  it('a failure before the session exists (503, 409) sends no end', async () => {
+    const { deps, fetchMock } = setup({ status: 503 });
+    const p = connectAgent(deps);
+    const assertion = expect(p).rejects.toMatchObject({ reason: 'agent_unavailable' });
+    await vi.advanceTimersByTimeAsync(50);
+    await assertion;
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/end'))).toHaveLength(0);
+  });
+
   it('a 409 rejects too (a session is already live)', async () => {
     const { deps } = setup({ status: 409 });
     const p = connectAgent(deps);

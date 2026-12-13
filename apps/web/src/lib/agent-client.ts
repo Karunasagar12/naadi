@@ -254,6 +254,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   const muteVoice = (ms: number) => muter.muteFor(ms);
 
+  let sessionCreated = false;
   let mic: MediaStream;
   try {
     mic = await d.getUserMedia({ audio: true });
@@ -319,6 +320,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
+    sessionCreated = true;
     const answer = (await res.json()) as { sdp: string; handoverId?: unknown };
     const sdp = answer.sdp;
     if (typeof answer.handoverId === 'string') handoverId = answer.handoverId;
@@ -327,6 +329,15 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     stream = openStream();
     await pc.setRemoteDescription({ type: 'answer', sdp });
   } catch (err) {
+    // The server may already hold a session (and may have started CPR) for a client that is giving up: end it, so it does
+    // not hold a session slot until the time limit. Best effort; the local screen carries on regardless.
+    if (sessionCreated) {
+      try {
+        void d.fetch(`${base}/end`, { method: 'POST', headers, body: '{}' }).catch(() => undefined);
+      } catch {
+        /* nothing more to do */
+      }
+    }
     release();
     throw err instanceof AgentConnectError ? err : new AgentConnectError('connect_failed');
   }
