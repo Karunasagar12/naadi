@@ -70,6 +70,12 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
 | `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
 | `AGENT_TIMEOUT_MS` | How long the agent has to answer a caller utterance before the keyword coach takes the turn | 5000 |
+| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN` | Phone line (agent-coach branch): the Vobiz account id and auth token. The token verifies Vobiz's signed webhooks (Answer and Hangup) and ends a call through Vobiz's REST API. Held on the server only | Every call webhook is refused (`403`): the phone line is off |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM` | Phone line: the Twilio account, an API key pair and the sending number, for the text message with the link. Held on the server only | The text message fails and the operator coaches by voice only |
+| `CALL_LINK_TIMEOUT_MS` | Phone line: after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
+| `CALL_MAX_MINUTES` | Phone line: the longest one call may last | 20 |
+| `CALL_MAX_PER_HOUR` | Phone line: calls accepted an hour across all callers (a caller number is also limited to 5 an hour and one at a time; all withheld numbers share one bucket) | 30 |
+| `SMS_MAX_PER_HOUR` | Phone line: text messages sent an hour across all calls. Only Indian mobile numbers are texted | 30 |
 | `RATE_SESSIONS_PER_MIN` | New sessions one address may start per minute | 10 |
 | `RATE_EVENTS_PER_MIN` | Session event uploads, demo script steps and console staff actions per minute per address | 240 |
 | `RATE_TTS_PER_MIN` | Server text-to-speech requests per minute per address | 10 |

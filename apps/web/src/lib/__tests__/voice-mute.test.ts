@@ -92,3 +92,30 @@ describe('VoiceMuter: one owner of audioEl.muted', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('VoiceMuter.hold: the voice of a page opened from a call link', () => {
+  it('a held voice is muted whatever else happens, until it is released', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.hold(true);
+    expect(el.muted).toBe(true);
+    m.muteFor(1000);
+    vi.advanceTimersByTime(2000);
+    expect(el.muted).toBe(true);
+    m.setClip(true);
+    m.setClip(false);
+    expect(el.muted).toBe(true);
+    m.hold(false);
+    expect(el.muted).toBe(false);
+  });
+  it('releasing the hold does not cut short a mute window or a clip', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.hold(true);
+    m.muteFor(2000);
+    m.hold(false);
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(2100);
+    expect(el.muted).toBe(false);
+  });
+});

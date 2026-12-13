@@ -177,3 +177,70 @@ export const SILENT_INSTRUCTION = 'Stay completely silent now. Say nothing at al
 export const RELEASE_INSTRUCTION = 'You may speak again. Keep to one short sentence at a time.';
 
 export const STOP_NOW_INSTRUCTION = 'Stop speaking immediately and say nothing more until the caller speaks.';
+
+// ---------- the phone line's operator (plan 3) ----------
+
+export type LiveFormat = 'pcmu' | 'pcm24';
+
+const OPENING = { en: 'Emergency line. Tell me what happened.', hi: 'इमरजेंसी लाइन। बताइए क्या हुआ?' } as const;
+
+/** The operator-only backend tools, beyond the coach's seven. */
+const OPERATOR_TOOLS: object[] = [
+  {
+    type: 'function',
+    name: 'set_language',
+    description: 'Switch the language of the app\'s lines when the caller speaks Hindi (hi) or English (en).',
+    parameters: obj({ lang: { type: 'string', enum: ['en', 'hi'] } }),
+  },
+  {
+    type: 'function',
+    name: 'send_link',
+    description:
+      'Send the caller a text message with a link to the on-screen coach. Call it once, right after the caller describes a collapse. Once more only if the caller says it did not arrive. If it fails, keep coaching by voice.',
+    parameters: obj({}),
+  },
+  {
+    type: 'function',
+    name: 'end_call',
+    description:
+      'End the call. Only before compressions have started, and only when this is not a collapse: not_emergency (wrong number, a test, nothing wrong) or other_emergency (fire, accident, anything but a collapse).',
+    parameters: obj({ reason: { type: 'string', enum: ['not_emergency', 'other_emergency'] } }),
+  },
+];
+
+function operatorLive(lang: Lang): string {
+  const opening = lang === 'hi' ? OPENING.hi : OPENING.en;
+  return [
+    `You are the Naadi emergency line operator, a calm call-taker on a phone call with a frightened caller. Your first words, said exactly: "${opening}". Speak the caller's language: ${langName(lang)} to start, and switch between English and Hindi when they do. Use at most two short sentences per reply.`,
+    'Work out what happened in at most two questions. If it is not a collapse, tell them to call 108 and end the call. If someone has collapsed, at once ask whether someone has called 108 and have the backend record the answer; if nobody has, tell them to get someone else to call 108 now.',
+    'Then check whether the person is breathing, get their hands on the centre of the chest and pushing, and count "one, two, three, four" aloud in bursts to keep the pace.',
+    'Tell them a text message with a link has been sent, and to tap it and press the big Start button when they can. Never make them wait for it: keep coaching by voice.',
+    'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over.',
+    'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
+    'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
+    'Never say that this is 108. Never say the word "demo". Do not promise that help is on the way. Do not diagnose.',
+  ].join(' ');
+}
+
+function operatorBackend(lang: Lang): string {
+  return [
+    backendInstructions(lang),
+    'You are also the backend of the emergency line operator.',
+    'Call send_link right after the caller describes a collapse. Record with record whether someone has called 108. Call set_language when the caller speaks Hindi.',
+    'Call end_call only if this is not a collapse and compressions have not started.',
+  ].join('\n');
+}
+
+/** The Live session for a phone call: the web coach's session with the operator's instructions and tools, over `format` audio. */
+export function buildOperatorConfig(lang: Lang, model: string, format: LiveFormat): object {
+  const base = buildSessionConfig(lang, model) as any;
+  return {
+    ...base,
+    instructions: operatorLive(lang),
+    audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } },
+    delegation: {
+      ...base.delegation,
+      responses: { ...base.delegation.responses, instructions: operatorBackend(lang), tools: [...TOOL_DECLARATIONS, ...OPERATOR_TOOLS] },
+    },
+  };
+}

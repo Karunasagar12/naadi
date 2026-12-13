@@ -37,6 +37,8 @@ export interface Incident {
   updatedAt: number;
   mode: Mode;
   lang: Lang | null;
+  /** Created by a phone call: its words are a real caller's, so the public-PIN console never shows it. */
+  origin?: 'call';
   phase: string;
   location: (GeoPoint & { at: number }) | null;
   ended: boolean;
@@ -148,11 +150,11 @@ export class Store {
     }
   }
 
-  create(mode: Mode, lang: Lang | null): Incident {
+  create(mode: Mode, lang: Lang | null, origin?: 'call'): Incident {
     const id = randomBytes(6).toString('base64url');
     const token = randomBytes(24).toString('base64url');
     const createdAt = this.now();
-    const base = { id, token, createdAt, mode, lang };
+    const base = { id, token, createdAt, mode, lang, ...(origin ? { origin } : {}) };
     this.write({ op: 'create', incident: base });
     const inc: Incident = { ...base, updatedAt: createdAt, seenAt: createdAt, phase: 'IDLE', location: null, ended: false, events: [] };
     this.index(inc);
@@ -207,8 +209,8 @@ export class Store {
     const tmp = this.file + '.tmp';
     const lines: string[] = [];
     for (const inc of this.incidents.values()) {
-      const { id, token, createdAt, mode, lang } = inc;
-      lines.push(JSON.stringify({ op: 'create', incident: { id, token, createdAt, mode, lang } }));
+      const { id, token, createdAt, mode, lang, origin } = inc;
+      lines.push(JSON.stringify({ op: 'create', incident: { id, token, createdAt, mode, lang, ...(origin ? { origin } : {}) } }));
       for (const ev of inc.events) lines.push(JSON.stringify({ op: 'event', id, event: ev }));
     }
     writeFileSync(tmp, lines.length ? lines.join('\n') + '\n' : '');

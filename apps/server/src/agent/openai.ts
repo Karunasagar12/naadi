@@ -15,6 +15,14 @@ export interface LiveSideband {
   onClose(cb: () => void): void;
 }
 
+/** A Live session a phone call opened over WebSocket: the socket carries events and the call's audio both ways. */
+export interface LiveCallSocket extends LiveSideband {
+  /** Resolves with the session id once the session started; rejects if it could not (refused format, error, closed). */
+  ready: Promise<string>;
+  sendAudio(audio: Buffer): void;
+  onAudio(cb: (audio: Buffer) => void): void;
+}
+
 export interface DecisionAnswer {
   name: string;
   choice: string;
@@ -26,6 +34,8 @@ export interface OpenAIClient {
   createWebrtcSession(session: object, sdp: string): Promise<{ id: string; sdp: string }>;
   /** wss://api.openai.com/v1/live/sessions/{id}/attach */
   attach(sessionId: string): LiveSideband;
+  /** wss://api.openai.com/v1/live/sessions: opens a Live session for a phone call and starts it with `session`. */
+  connectLive(session: object): LiveCallSocket;
   /** End a paid session with a fresh sideband (used when ours was lost, or never attached). Never throws. */
   closeSession(sessionId: string): void;
   /** POST /v1/decisions */
@@ -134,7 +144,78 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
     };
   }
 
+  function connectLive(session: object): LiveCallSocket {
+    const ws = new WebSocket(`${wsBase}/v1/live/sessions`, { headers: { authorization: `Bearer ${key}` } });
+    const eventCbs: Array<(ev: any) => void> = [];
+    const audioCbs: Array<(a: Buffer) => void> = [];
+    const closeCbs: Array<() => void> = [];
+    const pending: string[] = [];
+    let started = false;
+    let closed = false;
+    let closing = false;
+    let settle: { ok: (id: string) => void; fail: () => void } | null = null;
+    const ready = new Promise<string>((ok, fail) => (settle = { ok, fail: () => fail(new OpenAIError('live start')) }));
+    ready.catch(() => {});
+    const fireClose = () => {
+      if (closed) return;
+      closed = true;
+      settle?.fail();
+      for (const cb of closeCbs) cb();
+    };
+    ws.on('open', () => {
+      ws.send(JSON.stringify({ type: 'session.start', session }));
+      for (const m of pending.splice(0)) ws.send(m);
+      if (closing) ws.close();
+    });
+    ws.on('message', (data) => {
+      let ev: any;
+      try {
+        ev = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+      const type = ev && typeof ev === 'object' ? ev.type : null;
+      if (type === 'session.output_audio.delta') {
+        if (typeof ev.delta === 'string') for (const cb of audioCbs) cb(Buffer.from(ev.delta, 'base64'));
+        return;
+      }
+      if (!started && type === 'session.started') {
+        started = true;
+        const id = ev?.session?.id;
+        if (typeof id === 'string') settle?.ok(id);
+        else settle?.fail();
+      }
+      // An error before the session started (a format it will not take) fails `ready`. No message of ours carries its text.
+      if (!started && type === 'error') settle?.fail();
+      for (const cb of eventCbs) cb(ev);
+    });
+    ws.on('close', fireClose);
+    ws.on('error', () => fireClose());
+    const out = (m: string) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(m);
+      else if (ws.readyState === WebSocket.CONNECTING && pending.length < 500) pending.push(m);
+    };
+    return {
+      ready,
+      send: (ev) => out(JSON.stringify(ev)),
+      sendAudio: (a) => out(JSON.stringify({ type: 'session.input_audio.append', audio: a.toString('base64') })),
+      close() {
+        closing = true;
+        if (ws.readyState === WebSocket.OPEN) ws.close();
+        const cut = setTimeout(() => {
+          if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
+        }, 3000);
+        cut.unref?.();
+        fireClose();
+      },
+      onEvent: (cb) => void eventCbs.push(cb),
+      onClose: (cb) => void closeCbs.push(cb),
+      onAudio: (cb) => void audioCbs.push(cb),
+    };
+  }
+
   return {
+    connectLive,
     async createWebrtcSession(session, sdp) {
       const r = await post('session create', '/v1/live/sessions', { session, transport: { type: 'webrtc', sdp } });
       const id = r?.session?.id;
@@ -176,7 +257,26 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
   };
 }
 
+export interface FakeLiveSocket {
+  session: any;
+  sent: any[];
+  audioIn: Buffer[];
+  closed: boolean;
+  emit(ev: object): void;
+  emitAudio(a: Buffer): void;
+  /** The connection dropped. */
+  drop(): void;
+}
+
 export interface FakeOpenAI extends OpenAIClient {
+  /** Sockets handed out by `connectLive`, in order. */
+  liveSockets: FakeLiveSocket[];
+  /** Make the next N `connectLive` calls fail to start (`ready` rejects). */
+  failLive: number;
+  /** When set, a started Live session stays "starting" (`ready` pending) until it resolves. */
+  holdLive: Promise<void> | null;
+  /** Make a `connectLive` call fail only when it asks for this audio format type. */
+  rejectFormat: string | null;
   sideband: { emit(ev: object): void; sent: object[] };
   /** What `decide` returns next. Push to it before the call. */
   decisions: DecisionAnswer[];
@@ -201,7 +301,45 @@ export function fakeOpenAI(): FakeOpenAI {
   const closeCbs: Array<() => void> = [];
   const sent: object[] = [];
   let n = 0;
+  let ln = 0;
   const f: FakeOpenAI = {
+    liveSockets: [],
+    failLive: 0,
+    holdLive: null,
+    rejectFormat: null,
+    connectLive(session: any) {
+      const evCbs: Array<(e: any) => void> = [];
+      const auCbs: Array<(a: Buffer) => void> = [];
+      const clCbs: Array<() => void> = [];
+      const fs: FakeLiveSocket = {
+        session,
+        sent: [],
+        audioIn: [],
+        closed: false,
+        emit: (ev) => evCbs.forEach((cb) => cb(ev)),
+        emitAudio: (a) => auCbs.forEach((cb) => cb(a)),
+        drop() {
+          if (fs.closed) return;
+          fs.closed = true;
+          clCbs.forEach((cb) => cb());
+        },
+      };
+      f.liveSockets.push(fs);
+      const refused = f.failLive > 0 || (f.rejectFormat !== null && session?.audio?.format?.type === f.rejectFormat);
+      if (f.failLive > 0) f.failLive--;
+      const id = `live_call_${++ln}`;
+      const ready = refused ? Promise.reject(new OpenAIError('live start')) : f.holdLive ? f.holdLive.then(() => id) : Promise.resolve(id);
+      ready.catch(() => {});
+      return {
+        ready,
+        send: (ev) => void (fs.closed || fs.sent.push(ev)),
+        sendAudio: (a) => void (fs.closed || fs.audioIn.push(a)),
+        close: () => fs.drop(),
+        onEvent: (cb) => void evCbs.push(cb),
+        onAudio: (cb) => void auCbs.push(cb),
+        onClose: (cb) => void clCbs.push(cb),
+      };
+    },
     sideband: {
       emit(ev) {
         for (const cb of eventCbs) cb(ev);
