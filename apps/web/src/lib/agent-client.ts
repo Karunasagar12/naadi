@@ -17,13 +17,17 @@ export type AgentStreamEvent =
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
   | { event: 'listening'; data: { status: 'on' | 'off' | 'agent_down' } }
+  | { event: 'floor'; data: { holder: 'call' | 'web' } }
   | { event: 'ledger'; data: LedgerEntry & { summary: string } }
   | { event: 'ended'; data: { reason: string } };
 
 /** What `onEvent` receives: the server's events plus one the client adds when a stream (re)connects. */
 export type ClientEvent = AgentStreamEvent | { event: 'stream_open' };
 
-const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'ledger', 'ended']);
+const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'floor', 'ledger', 'ended']);
+
+/** A page opened from a call link has this long, after it connects, to be handed the floor; then it closes and stays silent. */
+export const FLOOR_WAIT_MS = 20_000;
 
 export type AgentFailure = 'agent_unavailable' | 'session_live' | 'mic_denied' | 'connect_failed';
 
@@ -70,6 +74,10 @@ export interface ConnectDeps {
   onButtonFailed?: (action: AgentAction) => void;
   /** The single owner of the Live element's `muted`. Pass the same one to the clip player. */
   muter?: MuterLike;
+  /** The page was opened from a call link: the Live voice starts muted and is unmuted only by `floor` with holder `web`. */
+  fromCall?: boolean;
+  /** (fromCall) The floor was not handed over (ready refused, or no floor in time): the connection is closed, the page is silent. */
+  onFloorFailed?: () => void;
 }
 
 const ICE_TIMEOUT_MS = 10_000;
@@ -191,6 +199,57 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     run();
   };
 
+  /**
+   * Tells the server the screen can speak and hear: the Live voice element is playing, or a clip has played. When a
+   * phone call holds the incident this is what hands the floor to the screen; otherwise the server ignores it.
+   */
+  let readySent = false;
+  let mediaTimer: ReturnType<typeof setInterval> | undefined;
+  /**
+   * `ready` means media is really flowing, not that play() resolved: the element's own clock must have moved at
+   * least 300 ms. (The Live voice is silent while a call holds the floor, so this watches flow, not loudness.)
+   */
+  const watchMedia = () => {
+    if (mediaTimer !== undefined || readySent) return;
+    const t0 = Number(d.audioEl.currentTime) || 0;
+    const started = Date.now();
+    mediaTimer = setInterval(() => {
+      if (closed || Date.now() - started > 30_000) return void clearInterval(mediaTimer);
+      if ((Number(d.audioEl.currentTime) || 0) - t0 >= 0.3) {
+        clearInterval(mediaTimer);
+        ready();
+      }
+    }, 100);
+  };
+  let floorTimer: ReturnType<typeof setTimeout> | undefined;
+  let floorFailed = false;
+  /** The floor was handed to this page. It can arrive before the answer is applied, so it is state, not a timer's business. */
+  let floorGranted = false;
+  /** The id the server returned with the prepared session: `ready` carries it, so a stale page cannot take the floor. */
+  let handoverId: string | undefined;
+  const failFloor = () => {
+    if (floorFailed || floorGranted || closed) return;
+    floorFailed = true;
+    release(); // closes the stream, the media path and the microphone; the voice stays muted: the call goes on
+    d.onFloorFailed?.();
+  };
+  const ready = () => {
+    if (readySent || closed) return;
+    readySent = true;
+    const body = handoverId ? { handoverId } : {};
+    if (!d.fromCall) return post('ready', body);
+    // From a call link, a refused ready (the server did not take the screen) means this page must stay silent.
+    void attempt('ready', body).then((r) => {
+      if (r.kind === 'ok') return;
+      if (r.kind === 'final') return failFloor();
+      setTimeout(() => {
+        if (!closed) void attempt('ready', body).then((r2) => r2.kind === 'final' && failFloor());
+      }, r.afterMs);
+    });
+  };
+
+  const muteVoice = (ms: number) => muter.muteFor(ms);
+
   let mic: MediaStream;
   try {
     mic = await d.getUserMedia({ audio: true });
@@ -201,6 +260,8 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const pc = new d.RTCPeerConnection();
   let stream: StreamHandle | null = null;
   const muter = d.muter ?? new VoiceMuter(d.audioEl);
+  // A page opened from a call link is silent from the first moment: the call is still coaching.
+  if (d.fromCall) muter.hold?.(true);
   let downTimer: ReturnType<typeof setTimeout> | undefined;
   let reportedDown = false;
   let channel: RTCDataChannel | null = null;
@@ -208,6 +269,8 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     stream?.close();
     closed = true;
     clearTimeout(downTimer);
+    clearTimeout(floorTimer);
+    clearInterval(mediaTimer);
     muter.dispose();
     mic.getTracks().forEach((t) => t.stop());
     channel?.close();
@@ -217,7 +280,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   try {
     pc.ontrack = (e) => {
       d.audioEl.srcObject = e.streams?.[0] ?? new MediaStream([e.track]);
-      d.audioEl.play().catch(() => d.onAudioBlocked?.());
+      d.audioEl.play().then(watchMedia, () => d.onAudioBlocked?.());
     };
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));
@@ -252,16 +315,32 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
-    const { sdp } = (await res.json()) as { sdp: string };
+    const answer = (await res.json()) as { sdp: string; handoverId?: unknown };
+    const sdp = answer.sdp;
+    if (typeof answer.handoverId === 'string') handoverId = answer.handoverId;
+    // Subscribe before the answer is applied: the stream's first events (the floor, and the mute while the screen
+    // waits) must not be missed, and the media path cannot make sound before it has the answer.
+    stream = openStream();
     await pc.setRemoteDescription({ type: 'answer', sdp });
   } catch (err) {
     release();
     throw err instanceof AgentConnectError ? err : new AgentConnectError('connect_failed');
   }
+  if (d.fromCall && !floorGranted) floorTimer = setTimeout(failFloor, FLOOR_WAIT_MS);
 
-  const muteVoice = (ms: number) => muter.muteFor(ms);
+  return {
+    played: (confirmationId) => post('played', { confirmationId }),
+    clipEnded: (line) => {
+      post('clip-ended', { line });
+      ready();
+    },
+    button: press,
+    muteVoice,
+    close: release,
+  };
 
-  stream = d.EventSource(
+  function openStream(): StreamHandle {
+    return d.EventSource(
     `${base}/stream`,
     { headers: { 'x-incident-token': d.token } },
     (name, data) => {
@@ -274,6 +353,11 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     }
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
+    if (ev.event === 'floor' && ev.data?.holder === 'web') {
+      floorGranted = true;
+      clearTimeout(floorTimer);
+      muter.hold?.(false); // the only thing that lifts a call link's silence
+    }
     d.onEvent(ev);
     },
     {
@@ -281,12 +365,5 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
       onFatal: (status) => d.onEvent({ event: 'ended', data: { reason: `stream_${status}` } }),
     },
   );
-
-  return {
-    played: (confirmationId) => post('played', { confirmationId }),
-    clipEnded: (line) => post('clip-ended', { line }),
-    button: press,
-    muteVoice,
-    close: release,
-  };
+  }
 }
