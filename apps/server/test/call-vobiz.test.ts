@@ -14,6 +14,17 @@ describe('vobiz answer xml', () => {
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-mulaw;rate=8000">wss://naadi.example/api/call/stream?c=inc1&amp;k=key1</Stream>\n</Response>',
     );
   });
+  it('with a status callback it asks for three retries and the callback; the XML parses and the stream url round-trips', () => {
+    const url = 'wss://naadi.example/api/call/stream?c=inc1&k=key1';
+    const xml = v.answerXml(url, 'https://naadi.example/api/call/stream-status');
+    expect(xml).toContain('maxRetries="3" statusCallbackUrl="https://naadi.example/api/call/stream-status" statusCallbackMethod="POST"');
+    const body = />([^<]+)<\/Stream>/.exec(xml)![1]!;
+    expect(body.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')).toBe(url);
+    // well formed: every tag opens and closes, no bare ampersand anywhere
+    expect(xml.replace(/&(amp|lt|gt|quot|apos);/g, '')).not.toContain('&');
+    expect(xml.match(/<(\w+)[^>]*[^/]>/g)!.map((t) => /<(\w+)/.exec(t)![1])).toEqual(['Response', 'Stream']);
+    expect(xml.endsWith('</Response>')).toBe(true);
+  });
   it('escapes anything odd in the stream url', () => {
     expect(v.answerXml('wss://h/x?a=<b>&c="d"')).not.toMatch(/<b>|"d"/);
   });

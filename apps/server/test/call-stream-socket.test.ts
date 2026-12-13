@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { decodeBinary, upgradeSummary, watchStreamSocket, PROBE_PING_MS, SILENT_STREAM_MS } from '../src/call/stream-socket.js';
+import { decodeBinary, upgradeSummary, watchStreamSocket, KEEPALIVE_PING_MS, SILENT_STREAM_MS } from '../src/call/stream-socket.js';
 import { makeClock } from './clock-util.js';
 
 function rig(headers: Record<string, unknown> = { host: 'x', 'user-agent': 'vobiz-stream/1', 'sec-websocket-protocol': 'audio', 'authorization': 'secret-value' }) {
@@ -78,17 +78,19 @@ describe('binary frames are accepted', () => {
 });
 
 describe('a silent socket', () => {
-  it('gets one ws ping after 2 s of nothing, and never audio', () => {
+  it('is sent nothing at all before a start: no ping, no audio', () => {
     const r = rig();
-    r.clock.advance(PROBE_PING_MS + 50);
-    expect(r.socket.pings).toBe(1);
-    expect(names(r)).toContain('probe_ping');
-  });
-  it('no ping if anything has arrived', () => {
-    const r = rig();
-    r.socket.emit('ping', Buffer.alloc(0));
-    r.clock.advance(PROBE_PING_MS + 50);
+    r.clock.advance(SILENT_STREAM_MS - 100);
     expect(r.socket.pings).toBe(0);
+    expect(names(r)).not.toContain('probe_ping');
+  });
+  it('once frames have come, a keepalive ping goes out every 20 s', () => {
+    const r = rig();
+    r.socket.emit('message', Buffer.from('{"event":"start"}'), false);
+    r.clock.advance(KEEPALIVE_PING_MS + 50);
+    expect(r.socket.pings).toBe(1);
+    r.clock.advance(KEEPALIVE_PING_MS);
+    expect(r.socket.pings).toBe(2);
   });
   it('after 10 s of nothing it logs silent_stream with the remote address', () => {
     const r = rig();

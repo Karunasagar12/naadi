@@ -37,7 +37,7 @@ export type RefusalStep =
 
 export interface VobizClient {
   /** The Answer reply: a two-way mu-law 8 kHz stream that keeps the call alive. */
-  answerXml(streamUrl: string): string;
+  answerXml(streamUrl: string, statusUrl?: string): string;
   /** The Answer reply that refuses the call. */
   hangupXml(): string;
   /** `form` is the decoded form body; `url` is the callback URL exactly as configured at Vobiz. */
@@ -323,8 +323,10 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
   }
 
   return {
-    answerXml(streamUrl) {
-      return `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-mulaw;rate=8000">${xmlEscape(streamUrl)}</Stream>\n</Response>`;
+    answerXml(streamUrl, statusUrl) {
+      // maxRetries: each retry is a NEW websocket (and a new streamId). statusCallbackUrl: Vobiz reports why a stream sent nothing.
+      const status = statusUrl ? ` maxRetries="3" statusCallbackUrl="${xmlEscape(statusUrl)}" statusCallbackMethod="POST"` : '';
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Stream bidirectional="true" keepCallAlive="true"${status} contentType="audio/x-mulaw;rate=8000">${xmlEscape(streamUrl)}</Stream>\n</Response>`;
     },
     hangupXml() {
       return '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Hangup reason="rejected"/>\n</Response>';

@@ -325,6 +325,20 @@ export class CallBridge implements AgentTransport {
     }
   }
 
+  /**
+   * Vobiz retried the stream: a NEW socket (and a new streamId) for the same call. The session and the Live connection stay;
+   * playAudio goes to the new socket and the next start event is accepted.
+   */
+  adoptSocket(send: (text: string) => void, end: () => void, attempt: number): boolean {
+    if (this.finished) return false;
+    this.d.sendToVobiz = send;
+    this.d.endVobiz = end;
+    this.streamId = null;
+    this.msgSeen = 0;
+    this.event('stream_reconnected', { attempt });
+    return true;
+  }
+
   /** Raw audio that arrived as a binary frame of a known frame size: media in the default format, on the ids we issued. */
   onVobizAudio(audio: Buffer): void {
     try {
