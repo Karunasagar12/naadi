@@ -1646,6 +1646,8 @@ export class AgentSession {
 
   /** The caller began speaking. Before anything else uses it: the version moves on, earlier replies are superseded. */
   private onUtteranceStart(at: number): void {
+    // In the answer window the voice must not talk over the caller: told again to stay silent each time they begin to speak.
+    if (this.silenced && isConfirmPhase(this.agent.coach.phase)) this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: SILENT_INSTRUCTION });
     this.convo('caller_audio', { state: 'start', src: 'transcript' });
     // On a call the machine does not start here: a greeting is not an emergency (see callGate).
     if (this.callStartPending) this.transcriptSeen = true;
@@ -2001,7 +2003,14 @@ export class AgentSession {
         break;
       case 'report_responsive': call = { tool: name, answer: args.answer }; break;
       case 'report_breathing': call = { tool: name, answer: args.answer }; break;
-      case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
+      case 'ask_stop_confirmation':
+        // The server already asked (and a voice ask is the server's alone): the model's own call is superseded, not asked again.
+        if (this.freeFlow() && (this.voiceAsk !== null || this.agent.confirmation !== null)) {
+          this.refuseHere(callId, name, 'stale', 'stop question superseded by the server\'s own ask', gen);
+          return;
+        }
+        call = { tool: name, kind: args.kind };
+        break;
       case 'coach_action': {
         const blocked = this.freeFlow() ? this.actionBlocked(args.action) : 'not_in_this_session';
         if (blocked) {
@@ -3043,7 +3052,9 @@ export class AgentSession {
     const a = this.voiceAsk;
     if (!a || a.id !== id || this.closed || this.agent.confirmation?.id !== id) return;
     if (!hasRequiredWords(a.text, a.lang, a.kind)) return; // not the question: the give-up timer re-asks
-    const said = a.text.trim();
+    // The question as said: the sentences up to the one that completes the required words. What the voice said after that (encouragement,
+    // the start of something else) is not part of the question, for the reply check or for the echo check.
+    const said = this.questionAsSaid(a.text, a.lang, a.kind);
     // The voice's words are the echo to check against, and the echo window ends when it actually stopped (not at the estimate).
     a.entry.text = said;
     a.entry.end = this.d.now();
@@ -3058,6 +3069,16 @@ export class AgentSession {
     this.silenceUntil = 0;
     this.extendSilence();
     this.releaseWaiting();
+  }
+
+  private questionAsSaid(text: string, lang: 'en' | 'hi', kind: StopKind): string {
+    const parts = text.trim().split(/(?<=[.?!।])\s+/);
+    let acc = '';
+    for (const p of parts) {
+      acc = acc ? `${acc} ${p}` : p;
+      if (hasRequiredWords(acc, lang, kind)) return acc.trim();
+    }
+    return text.trim();
   }
 
   private voiceAskGiveUp(id: number): void {
