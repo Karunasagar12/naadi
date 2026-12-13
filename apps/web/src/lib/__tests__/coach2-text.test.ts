@@ -53,6 +53,29 @@ describe('connectTextAgent', () => {
     await expect(connectTextAgent(off.deps)).rejects.toBeInstanceOf(TextConnectError);
   });
 
+  it('tells the server the Start tap already began the count (cprRunning), only when it did', async () => {
+    const a = setup();
+    await connectTextAgent({ ...a.deps, cprRunning: true });
+    expect(a.calls[0]!.body).toEqual({ lang: 'ta', cprRunning: true });
+    const b = setup();
+    await connectTextAgent(b.deps);
+    expect(b.calls[0]!.body).toEqual({ lang: 'ta' });
+  });
+
+  it('asks the server to end the session it created if setting up listening fails (POST /end)', async () => {
+    const t = setup();
+    const deps = { ...t.deps, listen: () => { throw new Error('mic'); } };
+    await expect(connectTextAgent(deps)).rejects.toMatchObject({ reason: 'connect_failed' });
+    expect(t.calls.some((c) => c.url.endsWith('/end'))).toBe(true);
+    expect(t.streamHandle.close).toHaveBeenCalled();
+  });
+
+  it('does not ask for /end when the session was never created', async () => {
+    const t = setup({ status: 503 });
+    await expect(connectTextAgent(t.deps)).rejects.toBeInstanceOf(TextConnectError);
+    expect(t.calls.some((c) => c.url.endsWith('/end'))).toBe(false);
+  });
+
   it('posts each finished transcript as an utterance with how long ago the caller began', async () => {
     const t = setup();
     await connectTextAgent(t.deps);

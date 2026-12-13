@@ -20,6 +20,8 @@ export interface C2Labels {
   stopAmbulance: string;
   toastPreview: string;
   countAloud: string;
+  /** Shown on the push screen where the language has no recorded count: the count is on screen only. */
+  countOnScreen: string;
   summaryUnavailable: string;
   cprTime: string;
   reportLink: string;
@@ -45,6 +47,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'Preview',
     next: 'Next',
     countAloud: 'Count aloud',
+    countOnScreen: 'The count is shown on the screen only, not spoken.',
     summaryUnavailable: 'The full summary is on the report link.',
     cprTime: 'CPR time',
     reportLink: 'Full report',
@@ -66,6 +69,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'प्रीव्यू',
     next: 'आगे',
     countAloud: 'गिनती बोलें',
+    countOnScreen: 'गिनती सिर्फ़ स्क्रीन पर है, बोली नहीं जाएगी।',
     summaryUnavailable: 'पूरा सारांश रिपोर्ट लिंक पर है।',
     cprTime: 'सीपीआर का समय',
     reportLink: 'पूरी रिपोर्ट',
@@ -87,6 +91,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'முன்னோட்டம்',
     next: 'அடுத்து',
     countAloud: 'சத்தமாக எண்ணவும்',
+    countOnScreen: 'எண்ணிக்கை திரையில் மட்டும் தெரியும்; சொல்லப்படாது.',
     summaryUnavailable: 'முழு சுருக்கம் அறிக்கை இணைப்பில் உள்ளது.',
     cprTime: 'சிபிஆர் நேரம்',
     reportLink: 'முழு அறிக்கை',
@@ -108,6 +113,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'ప్రివ్యూ',
     next: 'తదుపరి',
     countAloud: 'బిగ్గరగా లెక్కించండి',
+    countOnScreen: 'లెక్క స్క్రీన్‌పై మాత్రమే కనిపిస్తుంది; చెప్పబడదు.',
     summaryUnavailable: 'పూర్తి సారాంశం రిపోర్ట్ లింక్‌లో ఉంది.',
     cprTime: 'సీపీఆర్ సమయం',
     reportLink: 'పూర్తి రిపోర్ట్',
@@ -129,6 +135,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'ಪ್ರಿವ್ಯೂ',
     next: 'ಮುಂದೆ',
     countAloud: 'ಜೋರಾಗಿ ಎಣಿಸಿ',
+    countOnScreen: 'ಎಣಿಕೆ ಪರದೆಯ ಮೇಲೆ ಮಾತ್ರ ಕಾಣಿಸುತ್ತದೆ; ಹೇಳಲಾಗುವುದಿಲ್ಲ.',
     summaryUnavailable: 'ಪೂರ್ಣ ಸಾರಾಂಶ ವರದಿಯ ಲಿಂಕ್‌ನಲ್ಲಿದೆ.',
     cprTime: 'ಸಿಪಿಆರ್ ಸಮಯ',
     reportLink: 'ಪೂರ್ಣ ವರದಿ',
@@ -150,6 +157,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'പ്രിവ്യൂ',
     next: 'അടുത്തത്',
     countAloud: 'ഉറക്കെ എണ്ണുക',
+    countOnScreen: 'എണ്ണം സ്ക്രീനിൽ മാത്രം കാണിക്കും; പറയില്ല.',
     summaryUnavailable: 'പൂർണ്ണ സംഗ്രഹം റിപ്പോർട്ട് ലിങ്കിലുണ്ട്.',
     cprTime: 'സിപിആർ സമയം',
     reportLink: 'പൂർണ്ണ റിപ്പോർട്ട്',
@@ -171,6 +179,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'প্রিভিউ',
     next: 'পরের',
     countAloud: 'জোরে গুনুন',
+    countOnScreen: 'গণনা শুধু স্ক্রিনে দেখা যাবে, বলা হবে না।',
     summaryUnavailable: 'পুরো সারাংশ রিপোর্ট লিঙ্কে আছে।',
     cprTime: 'সিপিআর সময়',
     reportLink: 'পূর্ণ রিপোর্ট',
@@ -192,6 +201,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'प्रीव्ह्यू',
     next: 'पुढे',
     countAloud: 'मोठ्याने मोजा',
+    countOnScreen: 'मोजणी फक्त स्क्रीनवर दिसेल, बोलली जाणार नाही.',
     summaryUnavailable: 'संपूर्ण सारांश रिपोर्ट लिंकवर आहे.',
     cprTime: 'सीपीआर वेळ',
     reportLink: 'संपूर्ण रिपोर्ट',

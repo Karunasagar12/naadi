@@ -16,6 +16,8 @@ export type AgentStreamEvent =
   | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
+  /** The server accepted a stop: the voice may speak again at once (the mute window is released). */
+  | { event: 'unmute'; data: Record<string, never> }
   | { event: 'listening'; data: { status: 'on' | 'off' | 'agent_down' } }
   | { event: 'floor'; data: { holder: 'call' | 'web' } }
   | { event: 'ledger'; data: LedgerEntry & { summary: string } }
@@ -24,7 +26,7 @@ export type AgentStreamEvent =
 /** What `onEvent` receives: the server's events plus one the client adds when a stream (re)connects. */
 export type ClientEvent = AgentStreamEvent | { event: 'stream_open' };
 
-const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'floor', 'ledger', 'ended']);
+const EVENT_NAMES = new Set(['state', 'play', 'mute', 'unmute', 'listening', 'floor', 'ledger', 'ended']);
 
 /** A page opened from a call link has this long, after it connects, to be handed the floor; then it closes and stays silent. */
 export const FLOOR_WAIT_MS = 20_000;
@@ -74,6 +76,8 @@ export interface ConnectDeps {
   onButtonFailed?: (action: AgentAction) => void;
   /** The single owner of the Live element's `muted`. Pass the same one to the clip player. */
   muter?: MuterLike;
+  /** The phone already began the count and the first instruction (Start was tapped): the server starts with compressions running. */
+  cprRunning?: boolean;
   /** The page was opened from a call link: the Live voice starts muted and is unmuted only by `floor` with holder `web`. */
   fromCall?: boolean;
   /** (fromCall) The floor was not handed over (ready refused, or no floor in time): the connection is closed, the page is silent. */
@@ -250,6 +254,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   const muteVoice = (ms: number) => muter.muteFor(ms);
 
+  let sessionCreated = false;
   let mic: MediaStream;
   try {
     mic = await d.getUserMedia({ audio: true });
@@ -311,10 +316,11 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const res = await d.fetch(`${base}/session`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang }),
+      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang, ...(d.cprRunning ? { cprRunning: true } : {}) }),
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
+    sessionCreated = true;
     const answer = (await res.json()) as { sdp: string; handoverId?: unknown };
     const sdp = answer.sdp;
     if (typeof answer.handoverId === 'string') handoverId = answer.handoverId;
@@ -323,6 +329,15 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     stream = openStream();
     await pc.setRemoteDescription({ type: 'answer', sdp });
   } catch (err) {
+    // The server may already hold a session (and may have started CPR) for a client that is giving up: end it, so it does
+    // not hold a session slot until the time limit. Best effort; the local screen carries on regardless.
+    if (sessionCreated) {
+      try {
+        void d.fetch(`${base}/end`, { method: 'POST', headers, body: '{}' }).catch(() => undefined);
+      } catch {
+        /* nothing more to do */
+      }
+    }
     release();
     throw err instanceof AgentConnectError ? err : new AgentConnectError('connect_failed');
   }
@@ -353,6 +368,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     }
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
+    if (ev.event === 'unmute') muter.release();
     if (ev.event === 'floor' && ev.data?.holder === 'web') {
       floorGranted = true;
       clearTimeout(floorTimer);

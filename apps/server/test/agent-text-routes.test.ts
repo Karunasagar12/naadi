@@ -116,6 +116,23 @@ describe('text session routes', () => {
     expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'he collapsed' })).status).toBe(409);
   });
 
+  it('accepts cprRunning (the Start tap began the count): the session starts with compressions running', async () => {
+    await boot();
+    const inc = await incident();
+    expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta', cprRunning: true })).status).toBe(201);
+    expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta', cprRunning: 'yes' })).status).toBe(400);
+  });
+
+  it('/end closes a text session like a Live one, so a failed page does not hold a slot, and a new one may then start', async () => {
+    await boot();
+    const inc = await incident();
+    await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' });
+    expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(204);
+    expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'ஐயோ' })).status).toBe(410);
+    expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' })).status).toBe(201);
+    expect((await post(`/api/agent/${inc.id}/end`, null, {})).status).toBe(404);
+  });
+
   it('shares nothing of the key in what it answers', async () => {
     await boot();
     const inc = await incident();

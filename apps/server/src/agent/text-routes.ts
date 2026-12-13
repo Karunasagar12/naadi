@@ -28,7 +28,7 @@ export interface TextRouteDeps {
   build: (inc: Incident, lang: Lang) => AgentSession;
 }
 
-const TextSessionZ = z.object({ lang: z.enum(TEXT_LANGS) });
+const TextSessionZ = z.object({ lang: z.enum(TEXT_LANGS), cprRunning: z.boolean().optional() });
 /** `agoMs`: how long ago the caller began speaking, as the browser measured it. */
 const UtteranceZ = z.object({ text: z.string().min(1).max(500), agoMs: z.number().min(0).max(30_000).optional() });
 
@@ -53,7 +53,7 @@ export function registerTextRoutes(d: TextRouteDeps): void {
     hub.session = session;
     hub.addr = ctx.address(req);
     try {
-      session.startText(reasoningBrain(d.openai, ctx.config.agentBrainModel));
+      session.startText(reasoningBrain(d.openai, ctx.config.agentBrainModel), { cprRunning: body.data.cprRunning === true });
       return reply.code(201).send({ ok: true });
     } catch {
       session.close('start_failed');

@@ -41,3 +41,10 @@ describe('coach2 live label table', () => {
     expect(c2live('ta', 'handsReady')).not.toBe(C2_LIVE.en.handsReady);
   });
 });
+
+describe('the on-screen count note (no recorded count in the six other languages)', () => {
+  it('exists in all 8 languages and is not English where the language is not English', () => {
+    for (const l of LANGS) expect(C2[l].countOnScreen.length).toBeGreaterThan(0);
+    for (const l of LANGS.filter((x) => x !== 'en')) expect(C2[l].countOnScreen).not.toBe(C2.en.countOnScreen);
+  });
+});

@@ -31,6 +31,8 @@ export interface TextConnectDeps {
   incidentId: string;
   token: string;
   lang: Lang;
+  /** The phone already began the count at the Start tap: the server starts with compressions running and speaks no opening line. */
+  cprRunning?: boolean;
   onEvent: (e: ClientEvent) => void;
   fetch: typeof fetch;
   EventSource: OpenStream;
@@ -153,11 +155,30 @@ export async function connectTextAgent(d: TextConnectDeps): Promise<AgentConnect
     run();
   };
 
-  const res = await d.fetch(`${base}/text-session`, { method: 'POST', headers, body: JSON.stringify({ lang: d.lang }) }).catch(() => null);
+  const res = await d.fetch(`${base}/text-session`, { method: 'POST', headers, body: JSON.stringify({ lang: d.lang, ...(d.cprRunning ? { cprRunning: true } : {}) }) }).catch(() => null);
   if (!res) throw new TextConnectError('connect_failed');
   if (res.status === 409) throw new TextConnectError('session_live');
   if (!res.ok) throw new TextConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
 
+  // The session exists: if anything below fails, ask the server to end it, so it does not hold a slot until its time limit.
+  const endSession = () => {
+    try {
+      void d.fetch(`${base}/end`, { method: 'POST', headers, body: '{}' }).catch(() => undefined);
+    } catch {
+      /* best effort; the local screen carries on regardless */
+    }
+  };
+  try {
+    return await wire();
+  } catch (err) {
+    closed = true;
+    (listener as ListenerHandle | null)?.stop();
+    (stream as StreamHandle | null)?.close();
+    endSession();
+    throw err instanceof TextConnectError ? err : new TextConnectError('connect_failed');
+  }
+
+  async function wire(): Promise<AgentConnection> {
   // Subscribe before listening: the first events (state, the opening lines) must not be missed.
   stream = d.EventSource(
     `${base}/stream`,
@@ -197,4 +218,5 @@ export async function connectTextAgent(d: TextConnectDeps): Promise<AgentConnect
       stream?.close();
     },
   };
+  }
 }

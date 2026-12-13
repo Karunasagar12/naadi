@@ -27,6 +27,8 @@ export interface ViewProps {
   count: CountState | null;
   /** The "Count aloud" switch on the push screen. Absent when the language has no spoken count. */
   countAloud?: { on: boolean; onChange: (on: boolean) => void } | null;
+  /** The language has no recorded count: say that the count is on screen only (never English numbers). */
+  countNote?: boolean;
   /** The handover screen: the real summary, 'loading' until it arrives. */
   summary?: SummaryResult | 'loading' | null;
   reportUrl?: string | null;
@@ -93,6 +95,7 @@ export function Coach2View(p: ViewProps) {
         <p className={`c2-instruction${step === 'push' ? ' c2-instruction-push' : ''}`}>{instruction[step]}</p>
 
         {step === 'push' && p.count && <Count count={p.count} lang={lang} />}
+        {step === 'push' && p.countNote && <p className="c2-count-note">{c2(lang, 'countOnScreen')}</p>}
         {step === 'push' && p.countAloud && (
           <button type="button" role="switch" aria-checked={p.countAloud.on} className="c2-aloud" onClick={() => p.countAloud!.onChange(!p.countAloud!.on)}>
             <span className="c2-aloud-track" aria-hidden>

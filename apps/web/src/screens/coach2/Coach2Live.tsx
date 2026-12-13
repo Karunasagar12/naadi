@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, reduceView, runStart, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, pressPlan, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -139,6 +139,14 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       void textCtx.resume().catch(() => undefined);
       resume.watch(textCtx);
     }
+    // The count and the first instruction begin now, inside the tap, before the agent has connected. In English and Hindi the
+    // count is spoken; in the six other languages there are no recorded count clips, so it is shown only (the screen says so)
+    // and the first instruction is the recorded line in that language. (A page opened from a call link joins a call that is
+    // already under way: nothing starts here.)
+    if (join === null) {
+      setView((v) => startedView(v, performance.now()));
+      void clips.play({ line: 'START', lang });
+    }
     void runStart({
       mic,
       createIncident: () => incidentForStart(timedFetch, lang, join, { stopped: () => disposed.current }),
@@ -148,6 +156,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
               incidentId: inc.id,
               token: inc.token,
               lang,
+              cprRunning: join === null,
               onEvent,
               fetch: timedFetch,
               EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
@@ -171,12 +180,19 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          cprRunning: join === null,
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
+      countRuns: () => join === null && viewRef.current.counting,
+      onCarryOn: () => {
+        // The agent never connected: the count, the buttons and this screen carry on locally (nobody is sent back to the start).
+        setConnecting(false);
+        setView((v) => ({ ...v, ended: true, localStart: false }));
+      },
       onConnected: (conn, inc) => {
         connRef.current = conn;
         outbox.current.attach(conn);
@@ -296,8 +312,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
   // With the session gone the buttons still work: they act on the local count.
   const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
-    if (viewRef.current.ended) setView((v) => degradedButton(v, a));
-    else outbox.current.button(a);
+    const plan = pressPlan(viewRef.current, connRef.current !== null);
+    if (plan.local) setView((v) => degradedButton(v, a));
+    if (plan.send) outbox.current.button(a);
   };
 
   return (
@@ -310,6 +327,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         status={status}
         elapsed={elapsed}
         count={count}
+        countNote={!isClipLang(lang)}
         countAloud={isClipLang(lang) ? { on: countAloud, onChange: (v) => { setCountAloud(v); writeCountAloud(v); if (!v) cancelAllSpeech(); } } : null}
         summary={summary}
         reportUrl={leashToken ? `${window.location.origin}/r/${leashToken}` : null}

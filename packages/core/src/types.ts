@@ -80,6 +80,9 @@ export type LineId =
   | 'SCARED'
   | 'CONFIRM_BREATHING'
   | 'CONFIRM_AMBULANCE'
+  /** The agent coach's own, shorter stop questions (en and hi; the other languages reuse the CONFIRM_* text). */
+  | 'ASK_STOP_BREATHING'
+  | 'ASK_STOP_CREW'
   | 'KEEP_GOING'
   | 'RECOVERY'
   | 'CONSCIOUS'
@@ -109,6 +112,8 @@ export const LINE_IDS: LineId[] = [
   'SCARED',
   'CONFIRM_BREATHING',
   'CONFIRM_AMBULANCE',
+  'ASK_STOP_BREATHING',
+  'ASK_STOP_CREW',
   'KEEP_GOING',
   'RECOVERY',
   'CONSCIOUS',

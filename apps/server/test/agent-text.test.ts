@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { line, type Lang } from '@naadi/core';
 import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
-import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
+import { AgentSession, TEXT_CONFIRM_MS, type AgentStreamEvent } from '../src/agent/session.js';
+import { CONFIRM_TTL_MS } from '@naadi/core';
 import { TEXT_LANGS, reasoningBrain } from '../src/agent/text-transport.js';
 import { Store } from '../src/store.js';
 import { flush, makeClock } from './clock-util.js';
@@ -127,7 +128,7 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     await says(P.collapse);
     fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
     await says(P.breathing, 0, 100);
-    expect(lastPlay()).toMatchObject({ line: 'CONFIRM_BREATHING', lang });
+    expect(lastPlay()).toMatchObject({ line: 'ASK_STOP_BREATHING', lang });
     expect(state().counting).toBe(true);
     played();
     // The caller answers a moment after the question ended (words repeated straight after it ends are the question heard back).
@@ -146,12 +147,12 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     await says(P.breathing, 0, 100);
     played();
     clock.advance(600);
-    const asked = plays().filter((p) => p.line === 'CONFIRM_BREATHING').length;
+    const asked = plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length;
     fake.decisions = [REPLY('clear_yes', 1)];
     await says(P.hedged, 100, 100);
     expect(state().counting).toBe(true);
     expect(ledger().some((l) => l.tool === 'stop_cpr' && !l.accepted && l.reason === 'reply_is_hedged')).toBe(true);
-    expect(plays().filter((p) => p.line === 'CONFIRM_BREATHING').length).toBe(asked + 1);
+    expect(plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length).toBe(asked + 1);
   });
 
   it('never takes the confirming question heard back as the reply', async () => {
@@ -163,7 +164,7 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     clock.advance(1500);
     const before = fake.decideCalls.length;
     fake.decisions = [REPLY('clear_yes')];
-    await says(line(lang, 'CONFIRM_BREATHING'), 100, 100);
+    await says(line(lang, 'ASK_STOP_BREATHING'), 100, 100);
     expect(state().counting).toBe(true);
     expect(s.ledgerLog.some((l) => /echo_of_question/.test(l.summary))).toBe(true);
     expect(fake.decideCalls.length).toBe(before);
@@ -172,6 +173,74 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
 
 describe('a text session', () => {
   beforeEach(() => make('ta'));
+
+  it('asks the short stop question (the server raises it), not the long one, in every one of the six languages', () => {
+    for (const l of TEXT_LANGS) {
+      expect(line(l, 'ASK_STOP_BREATHING').length).toBeLessThan(line(l, 'CONFIRM_BREATHING').length * 0.75);
+      expect(line(l, 'ASK_STOP_CREW').length).toBeLessThan(line(l, 'CONFIRM_AMBULANCE').length * 0.75);
+    }
+  });
+
+  it('the server-raised crew question is the short crew line, and its own words heard back are an echo, not a reply', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"crew"}' }]];
+    await says(PHRASES.ta.crew, 0, 100);
+    expect(lastPlay()).toMatchObject({ line: 'ASK_STOP_CREW', lang: 'ta' });
+    played();
+    clock.advance(1500);
+    const before = fake.decideCalls.length;
+    fake.decisions = [REPLY('clear_yes')];
+    await says(line('ta', 'ASK_STOP_CREW'), 100, 100);
+    expect(state().counting).toBe(true);
+    expect(fake.decideCalls.length).toBe(before);
+    expect(s.ledgerLog.some((l) => /echo_of_question/.test(l.summary))).toBe(true);
+  });
+
+  it('the Start tap already began the count (cprRunning): compressions run at once and no opening line is queued', () => {
+    s.close();
+    make('ta');
+    s.close();
+    clock = makeClock();
+    events = [];
+    const inc = store.create('practice', 'ta');
+    s = new AgentSession({ incidentId: inc.id, lang: 'ta', openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers, fixedLines: 'clip', agentTimeoutMs: 2500 });
+    s.startText(reasoningBrain(fake, 'm'), { cprRunning: true });
+    expect(state().counting).toBe(true);
+    expect(plays().map((p) => p.line)).not.toContain('GREETING');
+    expect(plays().map((p) => p.line)).not.toContain('ASK_RESPONSIVE');
+    expect(ledger().some((l) => l.tool === 'start_compressions' && l.accepted)).toBe(true);
+  });
+
+  it('a text session\'s confirm window is longer than the machine\'s 7 s but ends before the confirmation expires', async () => {
+    expect(TEXT_CONFIRM_MS).toBeGreaterThan(7000);
+    expect(TEXT_CONFIRM_MS).toBeLessThan(CONFIRM_TTL_MS);
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing, 0, 100);
+    played();
+    endClips();
+    clock.advance(8500); // past the machine's 7 s
+    await flush();
+    expect(s.agentState.coach.phase).toBe('CONFIRM_BREATHING');
+    fake.decisions = [REPLY('clear_yes')];
+    await says(PHRASES.ta.breathing, 100, 100); // the slow reply is still heard
+    expect(state().counting).toBe(false);
+  });
+
+  it('the longer window still closes: with no reply the question lapses at the text window and compressions go on', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing, 0, 100);
+    played();
+    endClips();
+    clock.advance(TEXT_CONFIRM_MS + 100);
+    await flush();
+    expect(s.agentState.coach.phase).toBe('CPR');
+    expect(state().counting).toBe(true);
+  });
 
   it('speaks only recorded lines: what the brain writes is never played, said or sent anywhere', async () => {
     fake.decisions = [SIT('collapse_not_breathing')];
