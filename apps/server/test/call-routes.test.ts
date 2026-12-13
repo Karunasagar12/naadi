@@ -234,6 +234,23 @@ describe('the stream socket', () => {
     expect(fake.created).toHaveLength(0); // no WebRTC session: the call used its own socket
   });
 
+  it('frames sent the instant the socket opens (before the route has built the bridge) still reach it: the 07:46 call shape, start then media', async () => {
+    const a = await answer();
+    const ws = new WebSocket(`${wsBase}/api/call/stream?c=${a.id}&k=${a.key}`);
+    sockets.push(ws);
+    const got: string[] = [];
+    ws.on('message', (d) => got.push(d.toString()));
+    ws.on('open', () => {
+      // the start event with every field the real one carried, then media frames, all in the same tick as the open
+      ws.send(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { accountId: 'A1', callId: 'CALL-1', streamId: 'S1', tracks: ['inbound'], mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 }, extra_headers: '' } }));
+      for (let i = 1; i <= 3; i++) ws.send(JSON.stringify({ event: 'media', sequenceNumber: i, streamId: 'S1', media: { chunk: i, payload: Buffer.alloc(160, 0xaa).toString('base64'), timestamp: String(i * 20), track: 'inbound' } }));
+    });
+    await until(() => fake.liveSockets.length === 1);
+    await until(() => live().audioIn.length >= 1);
+    live().emitAudio(Buffer.alloc(160, 0x10));
+    await until(() => got.some((g) => JSON.parse(g).event === 'playAudio'));
+  });
+
   it('malformed frames from Vobiz never end the call', async () => {
     const a = await answer();
     const st = openStream(a.id!, a.key!);

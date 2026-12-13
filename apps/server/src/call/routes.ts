@@ -1,3 +1,4 @@
+import { watchStreamSocket } from './stream-socket.js';
 import { convoSink } from '../agent/convo-log.js';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -196,6 +197,8 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   });
 
   app.get<{ Querystring: { c?: string; k?: string } }>('/api/call/stream', { websocket: true }, (socket: WebSocket, req) => {
+    // First statement: frames that arrive while the rest of this handler builds the session and the bridge are held, then replayed.
+    const early = watchStreamSocket(socket, req, timers);
     const c = typeof req.query.c === 'string' ? byIncident.get(req.query.c) : undefined;
     const k = typeof req.query.k === 'string' ? req.query.k : '';
     // The handshake is not signed by Vobiz: the one-time key in the URL is the check. Nothing opens before it passes.
@@ -258,7 +261,15 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       },
       endVobiz: () => {
         try {
-          socket.close();
+          socket.close(1000, 'done');
+          // A clean hangup: if the peer does not answer the close, drop the socket.
+          timers.set(() => {
+            try {
+              if (socket.readyState !== 3) (socket as unknown as { terminate(): void }).terminate();
+            } catch {
+              /* gone */
+            }
+          }, 3000);
         } catch {
           /* already closed */
         }
@@ -268,14 +279,13 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       maxMs: config.callMaxMinutes * 60_000,
       onEnded: () => finish(c),
       log: (line) => app.log.info(line),
+      socketState: () => `ready:${socket.readyState}.frames:${early.frames()}.bytes:${(socket as unknown as { _socket?: { bytesRead?: number } })._socket?.bytesRead ?? -1}`,
       tag: createHash('sha256').update(c.callId).digest('hex').slice(0, 8),
     });
     bridgeRef = bridge;
     c.bridge = bridge;
     agent.setHandover(inc.id, () => bridge.closeWithLine(operatorLines(session.language).handoverClose, CLOSING_LINE_MS));
-    socket.on('message', (d) => bridge.onVobizMessage(d.toString()));
-    socket.on('close', () => bridge.onVobizClosed());
-    socket.on('error', () => bridge.onVobizClosed());
+    early.attach(bridge);
     void bridge.start().then((ok) => {
       if (!ok) bridge.end('live_unavailable');
     });
