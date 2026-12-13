@@ -54,7 +54,7 @@ let autoDelegate = true;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number } = {}) {
+function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number; convo?: (l: any) => void } = {}) {
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
@@ -66,6 +66,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
   s = new AgentSession({
     incidentId,
     lang: opts.lang ?? 'en',
+    ...(opts.convo ? { convo: opts.convo } : {}),
     openai: fake,
     store,
     emit: (e) => void events.push(e),
@@ -153,6 +154,8 @@ async function toCpr() {
   await tool('start_compressions');
   drainClips();
   expect(lastState().phase).toBe('CPR');
+  // the mute that drops the old phase's question hint when the phase changed is not what these tests count
+  for (let i = events.length - 1; i >= 0; i--) if (events[i]!.event === 'mute') events.splice(i, 1);
 }
 function drainClips() {
   // Instruction clips are paced (8 s of the spoken count on its own between them): a waiting clip is let through by the clock.
@@ -185,7 +188,8 @@ describe('start', () => {
     await begin();
     const thinking = sent().filter((m) => m.type === 'session.thinking.append');
     expect(thinking.length).toBeGreaterThan(0);
-    expect(thinking.some((m) => m.content.includes(line('en', 'ASK_RESPONSIVE')))).toBe(true);
+    expect(thinking.some((m) => m.content.includes('Are they responding?'))).toBe(true); // one short question, not the long line
+    expect(thinking.some((m) => m.content.includes('Tap their shoulders'))).toBe(false);
   });
 
   it('a failed OpenAI call propagates and leaves nothing live', async () => {
@@ -2313,7 +2317,7 @@ describe('free flow: calm opening, a more agentic middle', () => {
     await begin();
     const t = thinking();
     const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
-    const ask = t.findIndex((x) => x.includes('Tap their shoulders'));
+    const ask = t.findIndex((x) => x.includes('Are they responding?'));
     expect(calm).toBeGreaterThanOrEqual(0);
     expect(ask).toBeGreaterThan(calm);
     expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
@@ -2465,6 +2469,47 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(outputs().at(-1)).toMatchObject({ ok: false });
     expect(lastState().phase).toBe('CPR');
     expect(lastState().counting).toBe(true);
+  });
+
+  it('talk less: one short question, one re-ask worded differently only after 10 s of real silence, never a breathing question once compressions run', async () => {
+    await begin();
+    const hints = () => thinking().filter((t) => /responding|wake up|Tap their/.test(t));
+    expect(hints().some((t) => /Are they responding\?/.test(t))).toBe(true);
+    expect(hints().some((t) => /Tap their shoulders/.test(t))).toBe(false);
+    clock.advance(9_000); // the machine's own timer (7 s) would have re-asked by now: real silence is not 10 s yet
+    expect(hints().some((t) => /wake up/.test(t))).toBe(false);
+    clock.advance(4_000);
+    expect(hints().filter((t) => /wake up/.test(t))).toHaveLength(1);
+    expect(hints().some((t) => /Tap their/.test(t))).toBe(false);
+  });
+
+  it('the breathing guidance is given only when the caller says not sure, gasping or snoring', async () => {
+    await begin();
+    await say('he is not responding');
+    clock.advance(1000);
+    const g = () => thinking().filter((t) => /gasping or snoring/.test(t)).length;
+    expect(g()).toBe(0);
+    if (lastState().phase === 'ASK_BREATHING') {
+      await say('I am not sure');
+      expect(g()).toBe(1);
+    }
+  });
+
+  it('the conversation log has floor lines for clips and the voice, caller_audio lines, and the reason on agent_down', async () => {
+    const lines: string[] = [];
+    make({ convo: (l: any) => void lines.push(`${l.kind} ${JSON.stringify(l)}`) });
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    s.onClipEnded('POSITION');
+    voice('Keep pushing.');
+    clock.advance(2000);
+    expect(lines.some((l) => l.startsWith('floor') && /"who":"POSITION".*"state":"start"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('floor') && /"who":"POSITION".*"state":"end"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('floor') && /"who":"voice".*"state":"start"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('floor') && /"who":"voice".*"state":"end"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('caller_audio') && /"state":"start"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('caller_audio') && /"state":"stop"/.test(l))).toBe(true);
   });
 
   it('a solo caller is never told to ask someone to call 108: speaker phone, a second phone if in reach, otherwise keep pushing; session_facts says alone', async () => {

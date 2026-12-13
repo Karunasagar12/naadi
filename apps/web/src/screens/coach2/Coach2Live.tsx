@@ -3,7 +3,7 @@ import { DEFAULT_BPM, type Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
 import { connectTextAgent, sttListener } from '../../lib/coach2-text';
-import { ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { CallerDuck, ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
@@ -203,6 +203,20 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
             for (const v of buf) mx = Math.max(mx, Math.abs(v));
             monitor.energy(mx, performance.now());
           }, 500);
+          // Caller speech always wins: a clip (but never the confirming question) is cut off and the Live voice muted for a moment,
+          // so the phone's echo canceller releases the microphone. The microphone track itself is never touched.
+          const duck = new CallerDuck();
+          const dbuf = new Float32Array(an.fftSize);
+          const iv2 = window.setInterval(() => {
+            if (disposed.current) return clearInterval(iv2);
+            an.getFloatTimeDomainData(dbuf);
+            let mx = 0;
+            for (const v of dbuf) mx = Math.max(mx, Math.abs(v));
+            if (duck.read(mx)) {
+              clipRef.current?.duck();
+              muterRef.current?.muteFor(2000);
+            }
+          }, 100);
         } catch {
           /* no analyser: the track events still work */
         }
