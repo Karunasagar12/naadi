@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -52,12 +52,25 @@ describe('buttons per step', () => {
 });
 
 describe('where /coach2 goes', () => {
-  it('live only when the server has an agent and the language is en or hi', () => {
+  it('English and Hindi are live whenever the server has an agent', () => {
     expect(liveRoute({ agent: true }, 'en', false)).toBe('live');
     expect(liveRoute({ agent: true }, 'hi', false)).toBe('live');
-    expect(liveRoute({ agent: true }, 'ta', false)).toBe('fallback');
     expect(liveRoute({ agent: false }, 'en', false)).toBe('fallback');
     expect(liveRoute({}, 'en', false)).toBe('fallback');
+  });
+  it('the six other languages are live only with an agent, a listening service (the speech proxy) and the recorded voices; otherwise today\'s coach', () => {
+    for (const l of ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const) {
+      expect(liveRoute({ agent: true, stt: true, voices: true }, l, false), l).toBe('live');
+      expect(liveRoute({ agent: true, stt: false, voices: true }, l, false), l).toBe('fallback');
+      expect(liveRoute({ agent: true, stt: true, voices: false }, l, false), l).toBe('fallback');
+      expect(liveRoute({ agent: true, stt: true }, l, false), l).toBe('fallback');
+      expect(liveRoute({ agent: true }, l, false), l).toBe('fallback');
+      expect(liveRoute({ agent: false, stt: true, voices: true }, l, false), l).toBe('fallback');
+    }
+  });
+  it('which languages use the text transport', () => {
+    for (const l of ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const) expect(isTextLang(l)).toBe(true);
+    for (const l of ['en', 'hi'] as const) expect(isTextLang(l)).toBe(false);
   });
   it('?preview=1 keeps the scripted preview whatever the server says', () => {
     expect(liveRoute({ agent: true }, 'en', true)).toBe('preview');

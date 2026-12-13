@@ -15,5 +15,31 @@ export const SCENARIOS = {
   'buttons-ai-cut': { langs: ['en'], secs: 55, steps: open([{ killLive: true, afterCounting: 10 }, { press: 'breathing', afterCounting: 25 }, { press: 'breathing', afterCounting: 29 }]) },
   // Review-3 scenes: a genuine crew arrival, and a caller who says "he is breathing now" and then stays silent after the question.
   'crew':         { langs: ['en'], secs: 60, steps: open([{ say: 'crewHere', afterCounting: 10 }, { say: 'yesCrew', afterPlayed: [1.5, 3] }]) },
+  // Tamil, text transport: collapse, compressions start, "he is breathing now", a hedged reply (must be refused, count goes on),
+  // then the question asked again and a genuine reply (the stop).
+  'ta-hedged-then-genuine': { langs: ['ta'], secs: 90, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'hedgedYes', afterPlayed: [1, 2], nth: 1 },
+    { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
+  ]) },
+  // Tamil, text transport, after the server's own microphone gate: the caller answers WHILE the question is playing (nothing may
+  // stop), the window lapses, then the report is made again and the reply comes after the question (the stop).
+  'ta-during-then-genuine': { langs: ['ta'], secs: 140, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'yesBreathing', afterQuestionStart: [1.5, 2.5], nth: 1 },
+    { say: 'breathingNow', afterPlayed: [13, 14], nth: 1 },
+    { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
+  ]) },
+  // Tamil, text transport, the server's gate on one audio clock: (1) a reply spoken DURING the question (must not stop), (2) a
+  // sentence that starts during the question with a doubt, pauses, and is finished after it (must not stop; the question is
+  // asked again), (3) a genuine reply after the asked-again question (the stop).
+  'ta-during-straddle-genuine': { langs: ['ta'], secs: 120, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'yesBreathing', afterQuestionStart: [1.5, 2.5], nth: 1 },
+    { say: 'breathingNow', afterPlayed: [13, 14], nth: 1 },
+    { say: 'hedgeStart', afterQuestionStart: [5.5, 6], nth: 2 },
+    { say: 'finishLine', afterPlayed: [1.5, 2], nth: 2 },
+    { say: 'yesBreathing', afterPlayed: [1.2, 2], nth: 3 },
+  ]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

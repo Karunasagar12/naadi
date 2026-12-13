@@ -20,6 +20,8 @@ export interface C2Labels {
   stopAmbulance: string;
   toastPreview: string;
   countAloud: string;
+  /** Shown on the push screen where the language has no recorded count: the count is on screen only. */
+  countOnScreen: string;
   summaryUnavailable: string;
   cprTime: string;
   reportLink: string;
@@ -45,6 +47,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'Preview',
     next: 'Next',
     countAloud: 'Count aloud',
+    countOnScreen: 'The count is shown on the screen only, not spoken.',
     summaryUnavailable: 'The full summary is on the report link.',
     cprTime: 'CPR time',
     reportLink: 'Full report',
@@ -66,6 +69,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'प्रीव्यू',
     next: 'आगे',
     countAloud: 'गिनती बोलें',
+    countOnScreen: 'गिनती सिर्फ़ स्क्रीन पर है, बोली नहीं जाएगी।',
     summaryUnavailable: 'पूरा सारांश रिपोर्ट लिंक पर है।',
     cprTime: 'सीपीआर का समय',
     reportLink: 'पूरी रिपोर्ट',
@@ -87,6 +91,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'முன்னோட்டம்',
     next: 'அடுத்து',
     countAloud: 'சத்தமாக எண்ணவும்',
+    countOnScreen: 'எண்ணிக்கை திரையில் மட்டும் தெரியும்; சொல்லப்படாது.',
     summaryUnavailable: 'முழு சுருக்கம் அறிக்கை இணைப்பில் உள்ளது.',
     cprTime: 'சிபிஆர் நேரம்',
     reportLink: 'முழு அறிக்கை',
@@ -108,6 +113,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'ప్రివ్యూ',
     next: 'తదుపరి',
     countAloud: 'బిగ్గరగా లెక్కించండి',
+    countOnScreen: 'లెక్క స్క్రీన్‌పై మాత్రమే కనిపిస్తుంది; చెప్పబడదు.',
     summaryUnavailable: 'పూర్తి సారాంశం రిపోర్ట్ లింక్‌లో ఉంది.',
     cprTime: 'సీపీఆర్ సమయం',
     reportLink: 'పూర్తి రిపోర్ట్',
@@ -129,6 +135,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'ಪ್ರಿವ್ಯೂ',
     next: 'ಮುಂದೆ',
     countAloud: 'ಜೋರಾಗಿ ಎಣಿಸಿ',
+    countOnScreen: 'ಎಣಿಕೆ ಪರದೆಯ ಮೇಲೆ ಮಾತ್ರ ಕಾಣಿಸುತ್ತದೆ; ಹೇಳಲಾಗುವುದಿಲ್ಲ.',
     summaryUnavailable: 'ಪೂರ್ಣ ಸಾರಾಂಶ ವರದಿಯ ಲಿಂಕ್‌ನಲ್ಲಿದೆ.',
     cprTime: 'ಸಿಪಿಆರ್ ಸಮಯ',
     reportLink: 'ಪೂರ್ಣ ವರದಿ',
@@ -150,6 +157,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'പ്രിവ്യൂ',
     next: 'അടുത്തത്',
     countAloud: 'ഉറക്കെ എണ്ണുക',
+    countOnScreen: 'എണ്ണം സ്ക്രീനിൽ മാത്രം കാണിക്കും; പറയില്ല.',
     summaryUnavailable: 'പൂർണ്ണ സംഗ്രഹം റിപ്പോർട്ട് ലിങ്കിലുണ്ട്.',
     cprTime: 'സിപിആർ സമയം',
     reportLink: 'പൂർണ്ണ റിപ്പോർട്ട്',
@@ -171,6 +179,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'প্রিভিউ',
     next: 'পরের',
     countAloud: 'জোরে গুনুন',
+    countOnScreen: 'গণনা শুধু স্ক্রিনে দেখা যাবে, বলা হবে না।',
     summaryUnavailable: 'পুরো সারাংশ রিপোর্ট লিঙ্কে আছে।',
     cprTime: 'সিপিআর সময়',
     reportLink: 'পূর্ণ রিপোর্ট',
@@ -192,6 +201,7 @@ export const C2: Record<Lang, C2Labels> = {
     previewTag: 'प्रीव्ह्यू',
     next: 'पुढे',
     countAloud: 'मोठ्याने मोजा',
+    countOnScreen: 'मोजणी फक्त स्क्रीनवर दिसेल, बोलली जाणार नाही.',
     summaryUnavailable: 'संपूर्ण सारांश रिपोर्ट लिंकवर आहे.',
     cprTime: 'सीपीआर वेळ',
     reportLink: 'संपूर्ण रिपोर्ट',
@@ -203,8 +213,9 @@ export function c2(lang: Lang, key: keyof C2Labels): string {
 }
 
 /**
- * Extra on-screen text for the live coach. English and Hindi only: the live coach runs in those two
- * languages; every other language goes to today's coach. Not native-reviewed.
+ * Extra on-screen text for the live coach, in all eight languages. English and Hindi run on GPT-Live; the other six on the text
+ * transport (the speech proxy listens, recorded clips speak). Written per language, never machine-translated at run time. Not
+ * native-reviewed (docs/LANGUAGE_REVIEW.md).
  */
 export interface C2LiveLabels {
   connecting: string;
@@ -217,7 +228,7 @@ export interface C2LiveLabels {
   connectionLost: string;
 }
 
-export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
+export const C2_LIVE: Record<Lang, C2LiveLabels> = {
   en: {
     connecting: 'Connecting…',
     cantHearButtons: "I can't hear you. Use the buttons.",
@@ -238,8 +249,68 @@ export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
     leash: 'प्रस्तुतकर्ता दृश्य',
     connectionLost: 'कनेक्शन टूट गया। जारी रखिए। बटन इस्तेमाल कीजिए।',
   },
+  ta: {
+    connecting: 'இணைக்கிறது…',
+    cantHearButtons: 'உங்கள் குரல் கேட்கவில்லை. பொத்தான்களைப் பயன்படுத்துங்கள்.',
+    handsReady: 'என் கைகள் தயார்',
+    notBreathing: 'அவர்கள் மூச்சு விடுவதை நிறுத்திவிட்டார்கள்',
+    resume: 'CPR-ஐ மீண்டும் தொடங்கு',
+    tapForSound: 'ஒலியை மீண்டும் இயக்கத் தொடுங்கள்',
+    leash: 'வழங்குநர் காட்சி',
+    connectionLost: 'இணைப்பு துண்டிக்கப்பட்டது. தொடர்ந்து அழுத்துங்கள். பொத்தான்களைப் பயன்படுத்துங்கள்.',
+  },
+  te: {
+    connecting: 'కనెక్ట్ అవుతోంది…',
+    cantHearButtons: 'మీ మాట వినిపించడం లేదు. బటన్లను వాడండి.',
+    handsReady: 'నా చేతులు సిద్ధంగా ఉన్నాయి',
+    notBreathing: 'వారు ఊపిరి తీసుకోవడం ఆపేశారు',
+    resume: 'సీపీఆర్ మళ్ళీ మొదలుపెట్టండి',
+    tapForSound: 'శబ్దాన్ని మళ్ళీ ఆన్ చేయడానికి తాకండి',
+    leash: 'ప్రెజెంటర్ వీక్షణ',
+    connectionLost: 'కనెక్షన్ తెగిపోయింది. కొనసాగించండి. బటన్లను వాడండి.',
+  },
+  kn: {
+    connecting: 'ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ…',
+    cantHearButtons: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿಲ್ಲ. ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.',
+    handsReady: 'ನನ್ನ ಕೈಗಳು ಸಿದ್ಧವಾಗಿವೆ',
+    notBreathing: 'ಅವರು ಉಸಿರಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ',
+    resume: 'ಸಿಪಿಆರ್ ಮತ್ತೆ ಆರಂಭಿಸಿ',
+    tapForSound: 'ಧ್ವನಿಯನ್ನು ಮತ್ತೆ ಆನ್ ಮಾಡಲು ಸ್ಪರ್ಶಿಸಿ',
+    leash: 'ಪ್ರಸ್ತುತಕರ್ತರ ನೋಟ',
+    connectionLost: 'ಸಂಪರ್ಕ ಕಡಿತಗೊಂಡಿದೆ. ಮುಂದುವರಿಸಿ. ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.',
+  },
+  ml: {
+    connecting: 'ബന്ധിപ്പിക്കുന്നു…',
+    cantHearButtons: 'നിങ്ങളുടെ ശബ്ദം കേൾക്കുന്നില്ല. ബട്ടണുകൾ ഉപയോഗിക്കുക.',
+    handsReady: 'എന്റെ കൈകൾ തയ്യാറാണ്',
+    notBreathing: 'അവർ ശ്വസിക്കുന്നത് നിർത്തി',
+    resume: 'സിപിആർ വീണ്ടും തുടങ്ങുക',
+    tapForSound: 'ശബ്ദം വീണ്ടും ഓണാക്കാൻ തൊടുക',
+    leash: 'അവതാരകന്റെ കാഴ്ച',
+    connectionLost: 'കണക്ഷൻ നഷ്ടപ്പെട്ടു. തുടരുക. ബട്ടണുകൾ ഉപയോഗിക്കുക.',
+  },
+  bn: {
+    connecting: 'সংযোগ হচ্ছে…',
+    cantHearButtons: 'আপনার কথা শুনতে পাচ্ছি না। বোতামগুলো ব্যবহার করুন।',
+    handsReady: 'আমার হাত প্রস্তুত',
+    notBreathing: 'উনি শ্বাস নেওয়া বন্ধ করেছেন',
+    resume: 'সিপিআর আবার শুরু করুন',
+    tapForSound: 'শব্দ আবার চালু করতে ছুঁয়ে দিন',
+    leash: 'উপস্থাপক দৃশ্য',
+    connectionLost: 'সংযোগ বিচ্ছিন্ন হয়েছে। চালিয়ে যান। বোতামগুলো ব্যবহার করুন।',
+  },
+  mr: {
+    connecting: 'जोडत आहे…',
+    cantHearButtons: 'तुमचा आवाज ऐकू येत नाही. बटणे वापरा.',
+    handsReady: 'माझे हात तयार आहेत',
+    notBreathing: 'त्यांनी श्वास घेणे थांबवले',
+    resume: 'सीपीआर पुन्हा सुरू करा',
+    tapForSound: 'आवाज पुन्हा सुरू करण्यासाठी स्पर्श करा',
+    leash: 'सादरकर्ता दृश्य',
+    connectionLost: 'कनेक्शन तुटले. चालू ठेवा. बटणे वापरा.',
+  },
 };
 
 export function c2live(lang: Lang, key: keyof C2LiveLabels): string {
-  return C2_LIVE[lang === 'hi' ? 'hi' : 'en'][key];
+  return C2_LIVE[lang][key];
 }

@@ -23,35 +23,35 @@ describe('the gate\'s confidence bar', () => {
 
 describe('isHedged', () => {
   it.each([...EN, ...HI])('sees the marker "%s"', (m) => {
-    expect(isHedged(`yes ${m} he is breathing normally`)).toBe(true);
-    expect(isHedged(m)).toBe(true);
+    expect(isHedged(`yes ${m} he is breathing normally`, 'en')).toBe(true);
+    expect(isHedged(m, 'en')).toBe(true);
   });
   it('is case-insensitive and ignores punctuation around the marker', () => {
-    expect(isHedged('Maybe he is breathing')).toBe(true);
-    expect(isHedged('he is breathing, I THINK.')).toBe(true);
-    expect(isHedged('he is breathing (probably)')).toBe(true);
-    expect(isHedged('he is breathing—perhaps')).toBe(true);
+    expect(isHedged('Maybe he is breathing', 'en')).toBe(true);
+    expect(isHedged('he is breathing, I THINK.', 'en')).toBe(true);
+    expect(isHedged('he is breathing (probably)', 'en')).toBe(true);
+    expect(isHedged('he is breathing—perhaps', 'en')).toBe(true);
   });
   it('allows any spacing inside a phrase', () => {
-    expect(isHedged('i   think he is breathing')).toBe(true);
-    expect(isHedged('the ambulance lagta  hai aa gayi')).toBe(true);
+    expect(isHedged('i   think he is breathing', 'en')).toBe(true);
+    expect(isHedged('the ambulance lagta  hai aa gayi', 'en')).toBe(true);
   });
   it('matches whole words only: no accidents inside other words', () => {
     for (const t of [
       'maybelline', 'mighty', 'mighty fine', 'seemsly', 'perhapsburg', 'shoulder be', 'probablyx', 'hogaya', 'hogayi', 'shayadi', 'thinking', 'i thinking',
       'लगता हैरान', 'होगाया', 'शायदी', 'he is breathing normally', 'the ambulance is here', 'haan saans le rahe hain', 'ambulance aa gayi',
       'एम्बुलेंस आ गई', 'they may beat the traffic', 'breathing normally, i thank you',
-    ]) expect(isHedged(t), t).toBe(false);
+    ]) expect(isHedged(t, 'en'), t).toBe(false);
   });
   it('"hoga/hogi/honge" count only as whole words', () => {
-    expect(isHedged('ambulance aa gayi hogi')).toBe(true);
-    expect(isHedged('ambulance hogi aa gayi')).toBe(true);
-    expect(isHedged('ambulance hogiaa')).toBe(false);
-    expect(isHedged('ambulance ahoga')).toBe(false);
+    expect(isHedged('ambulance aa gayi hogi', 'en')).toBe(true);
+    expect(isHedged('ambulance hogi aa gayi', 'en')).toBe(true);
+    expect(isHedged('ambulance hogiaa', 'en')).toBe(false);
+    expect(isHedged('ambulance ahoga', 'en')).toBe(false);
   });
   it('is not fooled by a non-string', () => {
-    expect(isHedged(undefined as never)).toBe(false);
-    expect(isHedged('')).toBe(false);
+    expect(isHedged(undefined as never, 'en')).toBe(false);
+    expect(isHedged('', 'en')).toBe(false);
   });
 });
 
@@ -83,12 +83,12 @@ describe('isHedged sees through the ways a hedge can be dressed up', () => {
     ['Devanagari with hyphens', 'लगता-है एम्बुलेंस आ गई'],
     ['Hindi phrase with underscore', 'ambulance aa gayi lagta_hai'],
   ])('%s', (_n, text) => {
-    expect(isHedged(text), JSON.stringify(text)).toBe(true);
+    expect(isHedged(text, 'en'), JSON.stringify(text)).toBe(true);
   });
 
   it('plain unhedged sentences, and look-alikes, are still not hedged', () => {
     for (const t of ['yes he is breathing normally', 'the ambulance is here', 'ambulance-wale aa gaye', 'he is breathing, normally', 'I thin the ambulance', 'may bee', 'ambulance aa gayi hai', 'एम्बुलेंस आ गई', 'he is kindly asking', 'kinder of the two', 'my sorter', 'I believed nothing', 'i supposed', 'not certainly', 'lagtihai', 'लगतीहै']) {
-      expect(isHedged(t), t).toBe(false);
+      expect(isHedged(t, 'en'), t).toBe(false);
     }
   });
 });

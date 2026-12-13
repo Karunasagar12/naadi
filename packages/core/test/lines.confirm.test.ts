@@ -82,14 +82,42 @@ describe('ASK_STOP_* (the agent coach asks short)', () => {
     }
   });
 
-  it('the other languages have the lines too (the same text as the long ones until a short one is written and reviewed)', () => {
+  it('every language has the lines', () => {
     for (const lang of LANGS) {
       expect(LINES[lang].ASK_STOP_BREATHING.length).toBeGreaterThan(0);
       expect(LINES[lang].ASK_STOP_CREW.length).toBeGreaterThan(0);
     }
-    for (const lang of ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const) {
-      expect(LINES[lang].ASK_STOP_BREATHING).toBe(LINES[lang].CONFIRM_BREATHING);
-      expect(LINES[lang].ASK_STOP_CREW).toBe(LINES[lang].CONFIRM_AMBULANCE);
+  });
+
+  /**
+   * Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi (agent-six-languages): short lines written by the build team, NOT read by
+   * a native speaker (docs/LANGUAGE_REVIEW.md). Same checks as English and Hindi.
+   */
+  const SIX = ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const;
+  const SIX_REPLIES = {
+    ta: { b: ['மூச்சு விடுறாங்க', 'அவர் மூச்சு விடுறாங்க', 'ஆமாம், அவர் சாதாரணமா மூச்சு விடுறாங்க'], a: ['ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆமாம், ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆம்புலன்ஸ் வந்துடுச்சு, பொறுப்பேற்றுக்கொண்டார்கள்'] },
+    te: { b: ['ఊపిరి తీసుకుంటున్నారు', 'అవును, ఆయన ఊపిరి తీసుకుంటున్నారు', 'నాన్న ఊపిరి తీసుకుంటున్నారు'], a: ['అంబులెన్స్ వచ్చింది', 'అవును, అంబులెన్స్ వచ్చింది', 'అంబులెన్స్ వచ్చింది, వాళ్ళు తీసుకున్నారు'] },
+    kn: { b: ['ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ', 'ಹೌದು, ಅವರು ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ', 'ಅಪ್ಪ ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ'], a: ['ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಹೌದು, ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ, ತಂಡ ವಹಿಸಿಕೊಂಡಿದೆ'] },
+    ml: { b: ['ശ്വസിക്കുന്നുണ്ട്', 'അതെ, അദ്ദേഹം ശ്വസിക്കുന്നുണ്ട്', 'അച്ഛൻ ശ്വസിക്കുന്നുണ്ട്'], a: ['ആംബുലൻസ് വന്നു', 'അതെ, ആംബുലൻസ് വന്നു', 'ആംബുലൻസ് വന്നു, അവർ ഏറ്റെടുത്തു'] },
+    bn: { b: ['শ্বাস নিচ্ছে', 'হ্যাঁ, উনি শ্বাস নিচ্ছে', 'বাবা শ্বাস নিচ্ছে'], a: ['অ্যাম্বুলেন্স এসেছে', 'হ্যাঁ, অ্যাম্বুলেন্স এসেছে', 'অ্যাম্বুলেন্স এসেছে, ওরা দায়িত্ব নিয়েছে'] },
+    mr: { b: ['श्वास घेत आहेत', 'हो, ते श्वास घेत आहेत', 'बाबा श्वास घेत आहेत'], a: ['रुग्णवाहिका आली', 'हो, रुग्णवाहिका आली', 'रुग्णवाहिका आली, त्यांनी ताबा घेतला'] },
+  } as const;
+
+  it.each(SIX)('%s: both short lines are shorter than the long ones, ask for words the coach understands, and natural replies stay under the echo bar', (lang) => {
+    const [b, a] = SAY[lang]!;
+    const pairs = [['ASK_STOP_BREATHING', 'CONFIRM_BREATHING', b, 'BREATHING', SIX_REPLIES[lang].b], ['ASK_STOP_CREW', 'CONFIRM_AMBULANCE', a, 'AMBULANCE', SIX_REPLIES[lang].a]] as const;
+    for (const [short, long, say, intent, replies] of pairs) {
+      const q = LINES[lang][short];
+      expect(q).not.toBe(LINES[lang][long]);
+      expect(q).toContain(replies[0]); // the line asks for exactly the words that are heard as the intent
+      expect(matchIntent(say, lang)?.intent).toBe(intent);
+      expect(words(q).length).toBeLessThanOrEqual(words(LINES[lang][long]).length * 0.7);
+      expect(q.length).toBeLessThanOrEqual(LINES[lang][long].length * 0.75);
+      for (const r of replies) {
+        expect(matchIntent(r, lang)?.intent, r).toBe(intent);
+        expect(coverage(q, r), `${short}: ${r}`).toBeLessThan(0.5);
+      }
+      expect(coverage(q, q)).toBeGreaterThanOrEqual(0.5);
     }
   });
 

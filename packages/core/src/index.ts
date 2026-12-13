@@ -9,3 +9,4 @@ export * from './demo.js';
 export * from './nomatch.js';
 export * from './agent.js';
 export * from './voiceguard.js';
+export * from './stopwords.js';

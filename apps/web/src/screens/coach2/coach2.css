@@ -198,3 +198,4 @@
   .c2-summary-lines { gap: 2px; }
   .c2-report .qr-img { width: 68px; height: 68px; }
 }
+.c2-count-note { margin: 4px 0 0; font-size: 0.95rem; opacity: 0.8; text-align: center; }

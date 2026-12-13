@@ -138,10 +138,19 @@ export function actionsFor(step: AgentStep): StepActions {
 
 export type Route = 'live' | 'preview' | 'fallback';
 
-/** Live only with a server agent and en/hi; `?preview=1` keeps the scripted preview; otherwise today's coach. */
-export function liveRoute(cfg: { agent?: boolean }, lang: Lang, preview: boolean): Route {
+/** The six languages that reach the agent as text (the speech proxy listens, recorded clips speak); English and Hindi use GPT-Live. */
+export const TEXT_LANGS: readonly Lang[] = ['ta', 'te', 'kn', 'ml', 'bn', 'mr'];
+export const isTextLang = (l: Lang): boolean => TEXT_LANGS.includes(l);
+
+/**
+ * Live with a server agent: English and Hindi on GPT-Live, and the six other languages when the server can also listen for them
+ * (`stt`: the speech proxy) and speak for them (`voices`: the recorded clips; without them a confirming question is silent and no stop could ever be accepted). `?preview=1` keeps the scripted preview; in every other case today's coach.
+ */
+export function liveRoute(cfg: { agent?: boolean; stt?: boolean; voices?: boolean }, lang: Lang, preview: boolean): Route {
   if (preview) return 'preview';
-  return cfg.agent === true && (lang === 'en' || lang === 'hi') ? 'live' : 'fallback';
+  if (cfg.agent !== true) return 'fallback';
+  if (lang === 'en' || lang === 'hi') return 'live';
+  return isTextLang(lang) && cfg.stt === true && cfg.voices === true ? 'live' : 'fallback';
 }
 
 export function fallbackPath(lang: Lang): string {
