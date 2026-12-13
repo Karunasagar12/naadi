@@ -227,7 +227,7 @@ describe('a text session', () => {
 
     it('the session has a gate; it drops when the confirming question clip is sent, not when it is only queued', async () => {
       const gate = s.micGate!;
-      expect(gate.dropping).toBe(false);
+      expect(gate.open).toBe(false);
       fake.decisions = [SIT('collapse_not_breathing')];
       await says(PHRASES.ta.collapse);
       fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
@@ -235,27 +235,27 @@ describe('a text session', () => {
       await flush();
       // The question is accepted but waits behind the position line that is playing: the microphone is still forwarded.
       expect(s.playingClip).not.toBe('ASK_STOP_BREATHING');
-      expect(gate.dropping).toBe(false);
+      expect(gate.open).toBe(false);
       untilQuestion();
       expect(s.playingClip).toBe('ASK_STOP_BREATHING');
-      expect(gate.dropping).toBe(true);
+      expect(gate.open).toBe(true);
     });
 
     it('resumes 700 ms after the clip is reported ended, and ledgers the period', async () => {
       await asked();
       untilQuestion();
       const gate = s.micGate!;
-      expect(gate.dropping).toBe(true);
+      expect(gate.open).toBe(true);
       clock.advance(6000);
       s.onClipEnded('ASK_STOP_BREATHING');
       clock.advance(MIC_GUARD_MS - 1);
-      expect(gate.dropping).toBe(true);
+      expect(gate.open).toBe(true);
       clock.advance(1);
-      expect(gate.dropping).toBe(false);
+      expect(gate.open).toBe(false);
       const row = ledger().find((l) => l.tool === 'mic_gate');
       expect(row).toBeDefined();
       expect(row!.accepted).toBe(true);
-      expect(row!.summary).toMatch(/listening paused 6\.\d s while the confirming question played/);
+      expect(row!.summary).toMatch(/confirming question open 6\.\d s \(question ended\): speech in it is not a reply/);
     });
 
     it('a clip that is never reported ended: dropped until the session gives the clip up, then resumed, and the ledger says so', async () => {
@@ -263,9 +263,9 @@ describe('a text session', () => {
       untilQuestion();
       const gate = s.micGate!;
       clock.advance(14_000);
-      expect(gate.dropping).toBe(true);
+      expect(gate.open).toBe(true);
       clock.advance(2000); // the clip fallback (15 s) plus the guard
-      expect(gate.dropping).toBe(false);
+      expect(gate.open).toBe(false);
       expect(ledger().find((l) => l.tool === 'mic_gate')!.summary).toMatch(/clip never reported ended/);
     });
 
@@ -274,7 +274,7 @@ describe('a text session', () => {
       fake.decisions = [SIT('collapse_not_breathing')];
       await says(PHRASES.ta.collapse);
       for (let i = 0; i < 6; i++) {
-        expect(gate.dropping).toBe(false);
+        expect(gate.open).toBe(false);
         endClips();
       }
       expect(ledger().some((l) => l.tool === 'mic_gate')).toBe(false);
@@ -288,7 +288,7 @@ describe('a text session', () => {
       clock.advance(MIC_GUARD_MS + 200);
       fake.decisions = [REPLY('clear_yes', 1)];
       const before = fake.decideCalls.length;
-      expect(s.textUtterance(PHRASES.ta.breathing, null, { beforeQuestion: true })).toBe(true);
+      expect(s.textUtterance(PHRASES.ta.breathing, null, { duringQuestion: true, qEnd: null, lastWordMs: null })).toBe(true);
       await flush();
       clock.advance(300);
       await flush();
@@ -305,7 +305,7 @@ describe('a text session', () => {
       s.onClipEnded('ASK_STOP_BREATHING');
       clock.advance(MIC_GUARD_MS + 200);
       fake.decisions = [REPLY('clear_yes', 1)];
-      expect(s.textUtterance('மூச்சு விடுறாங்க', null, { beforeQuestion: true })).toBe(true);
+      expect(s.textUtterance('மூச்சு விடுறாங்க', null, { duringQuestion: true, qEnd: null, lastWordMs: null })).toBe(true);
       await flush();
       clock.advance(300);
       await flush();
@@ -326,13 +326,139 @@ describe('a text session', () => {
       expect(state().counting).toBe(false);
     });
 
+    /** A reply spoken at server time `at`, after a question whose period ended at `qEnd`; `d` says when its words were heard. */
+    async function askedAndClosed() {
+      await asked();
+      untilQuestion();
+      clock.advance(6000);
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS);
+      return s.micGate!.periods().at(-1)!.end!;
+    }
+    const during = (qEnd: number, lastWordAgo: number, over: object = {}) => ({ duringQuestion: true, straddles: false, qEnd, lastWordMs: qEnd - lastWordAgo, ...over });
+
+    it('FINDING 2: speech during the question near its end, then the rest after it: the rest is not a reply, the ledger says spoke_during_question, and the question is asked again once', async () => {
+      const qEnd = await askedAndClosed();
+      fake.decisions = [REPLY('clear_yes', 1)];
+      // "I don't think..." heard in the last second of the question (words earlier than the guard), delivered after it ended
+      expect(s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 800))).toBe(true);
+      await flush();
+      const asks = plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length;
+      clock.advance(1500);
+      // ...then "he is breathing normally" after the guard: bound by the path, but not a reply
+      const before = fake.decideCalls.length;
+      expect(s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd })).toBe(true);
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(true);
+      expect(fake.decideCalls.slice(before).some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
+      expect(ledger().some((l) => l.tool === 'mic_gate' && /^spoke_during_question/.test(l.summary))).toBe(true);
+      expect(plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length).toBe(asks + 1);
+    });
+
+    it('...and the answer to the asked-again question is a fresh reply that can stop', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd });
+      await flush();
+      clock.advance(300);
+      // the second question is sent, plays and ends
+      for (let i = 0; i < 6 && s.playingClip !== 'ASK_STOP_BREATHING'; i++) s.onClipEnded(s.playingClip!);
+      clock.advance(3000);
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS + 1200);
+      fake.decisions = [REPLY('clear_yes')];
+      expect(s.textUtterance(PHRASES.ta.breathing, clock.now() - 400, { duringQuestion: false, qEnd: s.micGate!.periods().at(-1)!.end })).toBe(true);
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(false);
+    });
+
+    it('a segment that straddles the end of the question counts as mid-sentence even if its last word is later than 3 s from the end', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('x', null, during(qEnd, -4000, { straddles: true }));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd });
+      await flush();
+      expect(ledger().some((l) => /^spoke_during_question/.test(l.summary))).toBe(true);
+    });
+
+    it('speech during the question that ended more than 3 s before it closed does not make the next reply mid-sentence', async () => {
+      const qEnd = await askedAndClosed();
+      fake.decisions = [REPLY('clear_yes')];
+      s.textUtterance('ஆமாம்', null, during(qEnd, 3500));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 400, { duringQuestion: false, qEnd });
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(ledger().some((l) => /^spoke_during_question/.test(l.summary))).toBe(false);
+      expect(state().counting).toBe(false);
+    });
+
+    it('the question heard back during its own period (an echo) does not make the caller mid-sentence', async () => {
+      const qEnd = await askedAndClosed();
+      fake.decisions = [REPLY('clear_yes')];
+      s.textUtterance(line('ta', 'ASK_STOP_BREATHING'), null, during(qEnd, 300));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 400, { duringQuestion: false, qEnd });
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(ledger().some((l) => /^spoke_during_question/.test(l.summary))).toBe(false);
+      expect(state().counting).toBe(false);
+    });
+
+    it('FINDING 1: words the path placed inside the question (a late burst of audio) are never bound, whatever the Decisions check says', async () => {
+      const qEnd = await askedAndClosed();
+      fake.decisions = [REPLY('clear_yes', 1)];
+      const before = fake.decideCalls.length;
+      s.textUtterance(PHRASES.ta.breathing, null, during(qEnd, 2500));
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(true);
+      expect(fake.decideCalls.slice(before).some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
+    });
+
+    it('a new question period forgets a mid-sentence flag from the last one', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));
+      await flush();
+      // the machine's confirm window lapses, the caller reports again, a new question is asked
+      clock.advance(TEXT_CONFIRM_MS + 100);
+      await flush();
+      fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+      await says(PHRASES.ta.breathing, null, 100);
+      for (let i = 0; i < 8 && s.playingClip !== 'ASK_STOP_BREATHING'; i++) s.onClipEnded(s.playingClip!);
+      clock.advance(3000);
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS + 1200);
+      fake.decisions = [REPLY('clear_yes')];
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 400, { duringQuestion: false, qEnd: s.micGate!.periods().at(-1)!.end });
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(false);
+    });
+
     it('closing the session ends any dropped period', async () => {
       await asked();
       untilQuestion();
       const gate = s.micGate!;
-      expect(gate.dropping).toBe(true);
+      expect(gate.open).toBe(true);
       s.close();
-      expect(gate.dropping).toBe(false);
+      expect(gate.open).toBe(false);
     });
   });
 

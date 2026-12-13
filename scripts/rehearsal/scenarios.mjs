@@ -32,6 +32,9 @@ export const LINES = {
     breathingNow: 'அவர் இப்போ மூச்சு விடுறாங்க.',
     hedgedYes: 'மூச்சு விடுறாங்க போல இருக்கு.',
     yesBreathing: 'அவர் சாதாரணமா மூச்சு விடுறாங்க.',
+    // A sentence that starts with a doubt and is finished after a pause: "I don't know, maybe..." ... "they are breathing".
+    hedgeStart: 'எனக்கு தெரியல, ஒருவேளை.',
+    finishLine: 'அவர் மூச்சு விடுறாங்க.',
   },
 };
 

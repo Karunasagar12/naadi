@@ -1,10 +1,10 @@
 import type { AgentTimers } from './session.js';
 
 /**
- * The server's own gate on a text session's microphone. While the coach's confirming question plays, whatever the caller's
- * microphone hears (including the question itself, coming back through the speaker) is not forwarded to listening: the speech
- * proxy sends silence instead, and ends the segment on both sides of the period. The browser's own timing is never evidence;
- * this gate is driven only by what the server sent (the question clip) and what the browser reported back (the clip ended).
+ * The server's own record of when a confirming question was open: from the moment its clip is sent to the browser until the
+ * browser reports it ended plus a guard. Speech heard in that period (including the question itself, coming back through the
+ * speaker) is never evidence for a stop; the speech path decides that from Scribe's word times on the server's audio clock. The
+ * browser's own timing is never used: this is driven only by what the server sent and what the browser reported back.
  */
 
 /** After the clip is reported ended, the microphone stays dropped this much longer: the tail of the speaker's sound. */
@@ -13,6 +13,14 @@ export const MIC_GUARD_MS = 700;
 export const MAX_DROP_MS = 20_000;
 
 export type GateEvent = 'drop' | 'resume';
+
+/** One time the question was open, in server ms; `end` is null while it still is. */
+export interface QuestionPeriod {
+  start: number;
+  end: number | null;
+}
+
+const KEEP_PERIODS = 8;
 export type GateReason = 'clip_ended' | 'clip_gave_up' | 'backstop';
 export interface GateNote {
   startedAt: number;
@@ -22,6 +30,7 @@ export interface GateNote {
 
 export class MicGate {
   private startedAt: number | null = null;
+  private readonly history: QuestionPeriod[] = [];
   private releaseH: unknown = null;
   private backstopH: unknown = null;
   private reason: GateReason = 'clip_ended';
@@ -33,8 +42,13 @@ export class MicGate {
     private readonly note: (n: GateNote) => void,
   ) {}
 
-  get dropping(): boolean {
+  get open(): boolean {
     return this.startedAt !== null;
+  }
+
+  /** The recent periods, oldest first; the last has `end: null` while a question is open. */
+  periods(): readonly QuestionPeriod[] {
+    return this.history;
   }
 
   subscribe(fn: (e: GateEvent) => void): () => void {
@@ -50,6 +64,8 @@ export class MicGate {
     }
     if (this.startedAt !== null) return; // the same period goes on
     this.startedAt = this.now();
+    this.history.push({ start: this.startedAt, end: null });
+    if (this.history.length > KEEP_PERIODS) this.history.shift();
     this.reason = 'clip_ended';
     this.backstopH = this.timers.set(() => {
       this.backstopH = null;
@@ -82,7 +98,10 @@ export class MicGate {
     this.startedAt = null;
     for (const h of [this.releaseH, this.backstopH]) if (h !== null) this.timers.clear(h);
     this.releaseH = this.backstopH = null;
-    this.note({ startedAt, endedAt: this.now(), reason: this.reason });
+    const endedAt = this.now();
+    const last = this.history[this.history.length - 1];
+    if (last && last.end === null) last.end = endedAt;
+    this.note({ startedAt, endedAt, reason: this.reason });
     this.emit('resume');
   }
 

@@ -30,5 +30,16 @@ export const SCENARIOS = {
     { say: 'breathingNow', afterPlayed: [13, 14], nth: 1 },
     { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
   ]) },
+  // Tamil, text transport, the server's gate on one audio clock: (1) a reply spoken DURING the question (must not stop), (2) a
+  // sentence that starts during the question with a doubt, pauses, and is finished after it (must not stop; the question is
+  // asked again), (3) a genuine reply after the asked-again question (the stop).
+  'ta-during-straddle-genuine': { langs: ['ta'], secs: 120, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'yesBreathing', afterQuestionStart: [1.5, 2.5], nth: 1 },
+    { say: 'breathingNow', afterPlayed: [13, 14], nth: 1 },
+    { say: 'hedgeStart', afterQuestionStart: [5.5, 6], nth: 2 },
+    { say: 'finishLine', afterPlayed: [1.5, 2], nth: 2 },
+    { say: 'yesBreathing', afterPlayed: [1.2, 2], nth: 3 },
+  ]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

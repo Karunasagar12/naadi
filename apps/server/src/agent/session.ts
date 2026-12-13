@@ -39,6 +39,7 @@ import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
 import type { TextBrain } from './text-transport.js';
 import { MicGate, type GateNote } from './mic-gate.js';
+import type { UtteranceMeta } from './text-path.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -63,6 +64,8 @@ const CONFIRM_HOLD_MS = 1500;
  * question ended was final 6.1 s after it, and a slower one missed 7 s. 10 s covers that and still ends 2 s before the
  * confirmation's own time-to-live (CONFIRM_TTL_MS, 12 s from the clip's end), so the window can never outlive the evidence.
  */
+/** Speech heard this close to the end of a confirming question (or straddling it) means the caller may be mid-sentence. */
+export const MID_SENTENCE_MS = 3000;
 export const TEXT_CONFIRM_MS = Math.min(10_000, CONFIRM_TTL_MS - 2000);
 const MAX_CONFIRM_HOLDS = 4;
 /** Words of the confirming question heard back as the caller: refused as a reply if its speech began less than this after the clip ended. */
@@ -287,6 +290,8 @@ export class AgentSession {
   private textBrain: TextBrain | null = null;
   /** A text session's gate on the caller's microphone while a confirming question plays (see mic-gate.ts). */
   private gate: MicGate | null = null;
+  /** The caller was heard speaking in the last seconds of a confirming question: the next words after it are not a reply. */
+  private midSentence: { qEnd: number | null } | null = null;
   /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
   private liveEnded = false;
   private openaiClosed = false;
@@ -502,19 +507,51 @@ export class AgentSession {
    * One finished utterance from the caller, as text, from the server's own speech proxy. The sequence and the clock are the
    * server's own; nothing the browser measured is used. Returns false when this session cannot take it.
    */
-  textUtterance(text: string, at: number | null, meta: { beforeQuestion?: boolean } = {}): boolean {
+  textUtterance(text: string, at: number | null, meta: Partial<UtteranceMeta> = {}): boolean {
     if (!this.textBrain || this.closed || this.liveEnded || typeof text !== 'string') return false;
     const clean = text.trim();
     if (!clean) return false;
     const now = this.d.now();
-    // The speech proxy gives the server time of the audio the words came from, or null when it cannot tie them to audio sent after
-    // the latest question: then the words are taken as spoken at the earliest possible moment, which can never answer a question.
-    const start = at === null || !Number.isFinite(at) ? this.connectedAt : Math.min(Math.max(at, this.connectedAt), now);
+    // The speech path gives the server time of the audio the words came from, or null when they may not be a reply: heard while a
+    // confirming question was open, or not tied to the audio clock. Null means the earliest possible moment, which can never
+    // answer a question. The first words after a question that the caller began during it are not a reply either.
+    let bound = at !== null && Number.isFinite(at);
+    const afterMidSentence = bound && this.midSentence !== null && meta.duringQuestion !== true;
+    if (afterMidSentence) bound = false;
+    const start = bound ? Math.min(Math.max(at!, this.connectedAt), now) : this.connectedAt;
     this.armIdle();
     this.onUtteranceStart(start);
     this.onUtteranceDone({ text: clean.slice(0, 2000), at: start, endedAt: now });
-    if (meta.beforeQuestion) this.d.trace?.({ t: now, type: 'server.utterance_before_question', phase: this.agent.coach.phase });
+    if (afterMidSentence) this.askAgainAfterMidSentence();
+    // Speech during the question, close to its end (or straddling it), means the caller may be mid-sentence.
+    else if ((meta.duringQuestion || meta.straddles) && this.lastUtt?.fromCaller) {
+      const end = meta.qEnd ?? now;
+      if (meta.straddles || (meta.lastWordMs !== null && meta.lastWordMs !== undefined && meta.lastWordMs >= end - MID_SENTENCE_MS)) this.midSentence = { qEnd: meta.qEnd ?? null };
+    }
     return true;
+  }
+
+  /** The words after the question began during it: they were not taken as a reply, so the question is asked once more. */
+  private askAgainAfterMidSentence(): void {
+    this.midSentence = null;
+    const conf = this.agent.confirmation;
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'mic_gate', accepted: true,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: 'spoke_during_question: the caller began during the question, so these words are not a reply; asking again',
+    });
+    if (!conf || !isConfirmPhase(this.agent.coach.phase)) return;
+    // The gate allows a new question only from compressions (or as the one retry after a refused reply), so the open question is
+    // closed the way its own timer closes it (no spoken keep-going line: the next sound is the question itself), and a fresh
+    // confirmation is asked, with a new id, so the answer is judged against the new question.
+    this.clearTimer('confirm');
+    this.skipLine = 'KEEP_GOING';
+    try {
+      this.applyEvent({ type: 'TIMER', id: 'confirm', now: this.d.now() }, 'timer');
+    } finally {
+      this.skipLine = null;
+    }
+    this.serverTool({ tool: 'ask_stop_confirmation', kind: conf.kind });
   }
 
   /** A dropped period of the caller's microphone (a confirming question played), written to the ledger. */
@@ -523,7 +560,7 @@ export class AgentSession {
     this.pushLedger({
       at: n.endedAt, version: this.agent.version, tool: 'mic_gate', accepted: true,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
-      summary: `listening paused ${((n.endedAt - n.startedAt) / 1000).toFixed(1)} s while the confirming question played: microphone not forwarded (${why})`,
+      summary: `confirming question open ${((n.endedAt - n.startedAt) / 1000).toFixed(1)} s (${why}): speech in it is not a reply`,
     });
   }
 
@@ -2040,7 +2077,10 @@ export class AgentSession {
     // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
     if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
     // The question is going to the browser now: from this moment the microphone is not forwarded to listening (text sessions).
-    if (c.confirmationId !== undefined) this.gate?.questionSent();
+    if (c.confirmationId !== undefined && this.gate) {
+      if (!this.gate.open) this.midSentence = null; // a new question period: nothing carries over
+      this.gate.questionSent();
+    }
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
