@@ -355,7 +355,7 @@ export class AgentSession {
   private readonly timerH = new Map<TimerId, unknown>();
   private readonly waiting = new Map<TimerId, number>();
   private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
-  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null } } | null = null;
+  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null }; confirmationId?: number } | null = null;
 
   private lastKey = '';
   private lastPhase: Phase = 'IDLE';
@@ -1899,7 +1899,7 @@ export class AgentSession {
     this.coachRecent.push(entry);
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
-    this.clipPlaying = { line: c.line, h, text, entry };
+    this.clipPlaying = { line: c.line, h, text, entry, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) };
     // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
     if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
@@ -1918,6 +1918,19 @@ export class AgentSession {
       this.silenced = true;
       this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: SILENT_INSTRUCTION });
     }
+    if (this.silenceH != null) this.d.timers.clear(this.silenceH);
+    this.silenceH = this.setT(() => {
+      this.silenceH = null;
+      this.endSilence();
+    }, this.silenceUntil - this.d.now() + 50);
+  }
+
+  /** The confirming clip has ended: the voice stays silent for the confirm window that starts now. */
+  private extendSilence(): void {
+    const until = this.d.now() + TIMINGS.confirmMs + 200;
+    if (until <= this.silenceUntil) return;
+    this.silenceUntil = until;
+    this.emit({ event: 'mute', data: { ms: TIMINGS.confirmMs + 200 } });
     if (this.silenceH != null) this.d.timers.clear(this.silenceH);
     this.silenceH = this.setT(() => {
       this.silenceH = null;
@@ -1947,6 +1960,9 @@ export class AgentSession {
       // The 8 seconds of possible echo run from when the clip ended.
       this.clipPlaying.entry.end = this.d.now();
       if (ended) this.clipPlaying.entry.at = this.d.now();
+      // The silence was sized for a 4 s question; the real clip can be longer (Hindi: 7 s). The confirm window starts when the
+      // clip ends, so the mute is extended over it from now (the contract only extends: it never shortens).
+      if (this.silenced && this.clipPlaying.confirmationId !== undefined && !this.adoptedIds.has(this.clipPlaying.confirmationId)) this.extendSilence();
     }
     this.clipPlaying = null;
     this.nextClip();

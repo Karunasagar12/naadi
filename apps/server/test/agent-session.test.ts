@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { line } from '@naadi/core';
 import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
 import { AGENT_TIMEOUT_MS, AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
-import { STOP_NOW_INSTRUCTION } from '../src/agent/prompts.js';
+import { RELEASE_INSTRUCTION, STOP_NOW_INSTRUCTION } from '../src/agent/prompts.js';
 import { Store } from '../src/store.js';
 
 const NAADI_KEY = 'sk-never-in-output';
@@ -2186,6 +2186,26 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
       expect(of('unmute')).toHaveLength(1);
       const order = events.map((e) => e.event);
       expect(order.lastIndexOf('unmute')).toBeGreaterThan(order.lastIndexOf('mute'));
+    });
+
+    it('the mute follows the real length of the question: when the clip ends, the mute is extended over the confirm window that starts then', async () => {
+      await toCpr();
+      await say('he is breathing now');
+      const id = of('play').at(-1)!.data.confirmationId!;
+      expect(of('mute').at(-1)!.data.ms).toBe(11_000); // the estimate at the start: a 4 s clip and the 7 s window
+      clock.advance(7000); // this clip is longer than the estimate (the Hindi one is)
+      s.onClipEnded('ASK_STOP_BREATHING');
+      s.onPlayed(id);
+      const last = of('mute').at(-1)!.data.ms;
+      expect(last).toBeGreaterThanOrEqual(7000); // from now until the window closes (7 s after the clip ended)
+      expect(last).toBeLessThanOrEqual(8000);
+      // the window itself closes 7 s after the clip ended, and the voice is released then, not before
+      const releases = () => sent().filter((m) => m.type === 'session.instructions.append' && m.content === RELEASE_INSTRUCTION).length;
+      clock.advance(6500);
+      expect(releases()).toBe(0);
+      clock.advance(1000);
+      expect(lastState().phase).toBe('CPR');
+      expect(releases()).toBe(1);
     });
 
     it('the voice is told to speak again, and a hint is not held back by the old window', async () => {
