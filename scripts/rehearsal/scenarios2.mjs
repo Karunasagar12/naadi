@@ -22,5 +22,13 @@ export const SCENARIOS = {
     { say: 'hedgedYes', afterPlayed: [1, 2], nth: 1 },
     { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
   ]) },
+  // Tamil, text transport, after the server's own microphone gate: the caller answers WHILE the question is playing (nothing may
+  // stop), the window lapses, then the report is made again and the reply comes after the question (the stop).
+  'ta-during-then-genuine': { langs: ['ta'], secs: 140, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'yesBreathing', afterQuestionStart: [1.5, 2.5], nth: 1 },
+    { say: 'breathingNow', afterPlayed: [13, 14], nth: 1 },
+    { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
+  ]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

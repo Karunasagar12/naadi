@@ -23,7 +23,7 @@ if (!sc || !sc.langs.includes(lang)) { console.error('unknown scenario/lang'); p
 const port = flag('port', '8099');
 const ttsDir = flag('tts');
 const outDir = flag('out');
-const secs = Math.min(90, Number(flag('secs', sc.secs)));
+const secs = Math.min(150, Number(flag('secs', sc.secs)));
 const base = `http://localhost:${port}`;
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -168,6 +168,7 @@ while (Date.now() < end) {
     if (st.due === null) {
       if (st.at !== undefined) st.due = st.at;
       else if (st.afterCounting !== undefined) { const c = countingAt(); if (c !== null) st.due = c + st.afterCounting; }
+      else if (st.afterQuestionStart !== undefined) { const qs = rec.agentEvents.filter((e) => e.event === 'play' && e.data?.confirmationId !== undefined); const nth = st.nth ?? 1; if (qs.length >= nth) st.due = qs[nth - 1].t + jitter(...st.afterQuestionStart); }
       else if (st.afterPlayed !== undefined) { const nth = st.nth ?? 1; if (rec.playedAt.length >= nth) st.due = rec.playedAt[nth - 1] + jitter(...st.afterPlayed); }
     }
     if (st.due !== null && now >= st.due) {
