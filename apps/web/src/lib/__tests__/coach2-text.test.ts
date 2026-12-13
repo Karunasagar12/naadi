@@ -132,7 +132,7 @@ describe('sttListener', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  function rig(playing = () => false) {
+  function rig(mutedWhile?: () => boolean) {
     let hh: any = null;
     let audio: any = null;
     const client = { start: vi.fn(async () => undefined), stop: vi.fn(), reconnect: vi.fn() };
@@ -140,7 +140,7 @@ describe('sttListener', () => {
     const out: Array<[string, unknown]> = [];
     const h: ListenerHandlers = { onStatus: (s) => out.push(['status', s]), onFinal: (x, ago) => out.push(['final', [x, ago]]) };
     const handle = sttListener({
-      ctx: {} as AudioContext, incident: { id: 'i', token: 't' }, lang: 'ta', playing, now: () => t,
+      ctx: {} as AudioContext, incident: { id: 'i', token: 't' }, lang: 'ta', mutedWhile, now: () => t,
       client: (a, x) => { audio = a; hh = x; return client; },
     })(h);
     return { handle, client, out, hh: () => hh, audio: () => audio, at: (ms: number) => { t = ms; } };
@@ -177,7 +177,10 @@ describe('sttListener', () => {
     expect(r.out.at(-1)).toEqual(['final', ['z', DEFAULT_SPEECH_AGO_MS]]);
   });
 
-  it('the microphone is cut while a recorded clip plays: speaking follows the clip, and listeners hear it start and end', async () => {
+  it('the microphone stays open by default; mutedWhile gives the original coach\'s deaf-while-speaking behaviour', async () => {
+    const open = rig();
+    expect(open.audio().speaking).toBe(false);
+    open.handle.stop();
     let on = false;
     const r = rig(() => on);
     const seen: boolean[] = [];

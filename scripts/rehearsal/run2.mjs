@@ -77,12 +77,31 @@ await page.addInitScript(() => {
   const dest = ac2.createMediaStreamDestination();
   window.__bufs = {};
   window.__say = (name) => { const b = window.__bufs[name]; const s = ac2.createBufferSource(); s.buffer = b; s.connect(dest); s.start(); return b.duration; };
-  navigator.mediaDevices.getUserMedia = async () => { await ac2.resume().catch(() => {}); return dest.stream; };
+  navigator.mediaDevices.getUserMedia = async () => { await ac2.resume().catch(() => {}); return dest.stream.clone(); }; // a new stream per call, as a real browser gives (the page stops the one it no longer needs)
   window.__loadLine = (name, b64) => {
     const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const i16 = new Int16Array(u8.buffer); const buf = ac2.createBuffer(1, i16.length, 24000); const ch = buf.getChannelData(0);
     for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 32768; window.__bufs[name] = buf;
   };
+  // the speech proxy socket (text transport): what the page heard back, by type
+  const WSK = window.WebSocket;
+  window.WebSocket = function (u, p) {
+    const w = p === undefined ? new WSK(u) : new WSK(u, p);
+    if (/\/api\/stt/.test(String(u))) {
+      log('stt_open', {});
+      w.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (m.type !== 'partial') log('stt_msg', { type: m.type, text: String(m.text ?? '').slice(0, 80) }); } catch { /* binary */ } });
+      w.addEventListener('close', (e) => log('stt_close', { code: e.code }));
+      // how much audio went up, and how much of it was not silence (one line per second at most)
+      const send = w.send.bind(w); let frames = 0, loud = 0, last = 0;
+      w.send = (d) => {
+        if (d instanceof ArrayBuffer) { frames++; const a = new Int16Array(d); let pk = 0; for (let i = 0; i < a.length; i += 8) pk = Math.max(pk, Math.abs(a[i])); if (pk > 500) loud++; if (Date.now() - last > 1000) { last = Date.now(); log('stt_audio', { frames, loud }); } }
+        return send(d);
+      };
+    }
+    return w;
+  };
+  window.WebSocket.prototype = WSK.prototype;
+  for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) window.WebSocket[k] = WSK[k];
   // the peer connection, so a scenario can kill the Live side
   const P = window.RTCPeerConnection;
   window.RTCPeerConnection = function (...a) { const pc = new P(...a); (window.__pcs ||= []).push(pc); return pc; };
@@ -105,7 +124,8 @@ page.on('pageerror', (e) => rec.pageErrors.push({ t: rel(), text: redact(String(
 page.on('requestfailed', (r) => rec.requestFailures.push({ t: rel(), url: redact(r.url()).slice(0, 120), why: r.failure()?.errorText }));
 page.on('response', (r) => { const u = r.url(); if (/\/api\/voice\//.test(u)) rec.requestFailures.push({ t: rel(), url: u.replace(base, ''), status: r.status(), kind: 'voice-clip' }); });
 
-rec.playedAt = []; rec.said = [];
+rec.playedAt = []; rec.said = []; rec.utterances = [];
+page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/agent\/[^/]+\/utterance$/.test(r.url())) rec.utterances.push({ t: rel(), body: redact(r.postData() ?? '') }); });
 page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/agent\/[^/]+\/played$/.test(r.url())) rec.playedAt.push(rel()); });
 const ac = new AbortController();
 let incident = null;

@@ -1,0 +1,1886 @@
+{
+ "scenario": "ta-hedged-then-genuine",
+ "lang": "ta",
+ "secs": 90,
+ "marks": {
+  "startTapAtMs": 1797128909826,
+  "firstLiveAudioS": null,
+  "firstCountingTrueS": 7.82,
+  "firstPushStepS": 7.82,
+  "firstPlayS": 0.07,
+  "countDisplayDigitsSeen": [
+   "1",
+   "2",
+   "4",
+   "3"
+  ]
+ },
+ "agentEvents": [
+  {
+   "t": 0.07,
+   "event": "state",
+   "data": {
+    "phase": "ASK_RESPONSIVE",
+    "step": "shout",
+    "counting": false,
+    "version": 1,
+    "cprMs": 0
+   }
+  },
+  {
+   "t": 0.07,
+   "event": "listening",
+   "data": {
+    "status": "on"
+   }
+  },
+  {
+   "t": 0.07,
+   "event": "floor",
+   "data": {
+    "holder": "web"
+   }
+  },
+  {
+   "t": 0.07,
+   "event": "play",
+   "data": {
+    "line": "GREETING",
+    "lang": "ta"
+   }
+  },
+  {
+   "t": 7.68,
+   "event": "state",
+   "data": {
+    "phase": "ASK_RESPONSIVE",
+    "step": "shout",
+    "counting": false,
+    "version": 2,
+    "cprMs": 0
+   }
+  },
+  {
+   "t": 7.82,
+   "event": "ledger",
+   "data": {
+    "at": 1797128917649,
+    "version": 2,
+    "tool": "start_compressions",
+    "accepted": true,
+    "phaseBefore": "ASK_RESPONSIVE",
+    "phaseAfter": "CPR",
+    "summary": "server check: collapse, not breathing"
+   }
+  },
+  {
+   "t": 7.82,
+   "event": "state",
+   "data": {
+    "phase": "CPR",
+    "step": "push",
+    "counting": true,
+    "version": 3,
+    "cprMs": 0
+   }
+  },
+  {
+   "t": 9.54,
+   "event": "ledger",
+   "data": {
+    "at": 1797128919363,
+    "version": 3,
+    "tool": "start_compressions",
+    "accepted": false,
+    "reason": "stale",
+    "phaseBefore": "CPR",
+    "phaseAfter": "CPR",
+    "summary": "start compressions refused: the situation had moved on"
+   }
+  },
+  {
+   "t": 9.82,
+   "event": "play",
+   "data": {
+    "line": "ALERT_PRACTICE",
+    "lang": "ta"
+   }
+  },
+  {
+   "t": 16.16,
+   "event": "play",
+   "data": {
+    "line": "POSITION",
+    "lang": "ta"
+   }
+  },
+  {
+   "t": 19.92,
+   "event": "state",
+   "data": {
+    "phase": "CPR",
+    "step": "push",
+    "counting": true,
+    "version": 4,
+    "cprMs": 12094
+   }
+  },
+  {
+   "t": 22.09,
+   "event": "ledger",
+   "data": {
+    "at": 1797128931913,
+    "version": 4,
+    "tool": "ask_stop_confirmation",
+    "accepted": true,
+    "phaseBefore": "CPR",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "confirming question asked, compressions continue"
+   }
+  },
+  {
+   "t": 22.09,
+   "event": "state",
+   "data": {
+    "phase": "CONFIRM_BREATHING",
+    "step": "push",
+    "counting": true,
+    "version": 5,
+    "cprMs": 14264
+   }
+  },
+  {
+   "t": 29.47,
+   "event": "mute",
+   "data": {
+    "ms": 11000
+   }
+  },
+  {
+   "t": 29.47,
+   "event": "play",
+   "data": {
+    "line": "CONFIRM_BREATHING",
+    "lang": "ta",
+    "confirmationId": 1
+   }
+  },
+  {
+   "t": 39.8,
+   "event": "play",
+   "data": {
+    "line": "START",
+    "lang": "ta"
+   }
+  },
+  {
+   "t": 44.6,
+   "event": "state",
+   "data": {
+    "phase": "CONFIRM_BREATHING",
+    "step": "push",
+    "counting": true,
+    "version": 6,
+    "cprMs": 36778
+   }
+  },
+  {
+   "t": 44.94,
+   "event": "ledger",
+   "data": {
+    "at": 1797128954766,
+    "version": 6,
+    "tool": "stop_cpr",
+    "accepted": false,
+    "reason": "low_confidence",
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "stop refused: reply not certain enough"
+   }
+  },
+  {
+   "t": 44.94,
+   "event": "ledger",
+   "data": {
+    "at": 1797128954767,
+    "version": 6,
+    "tool": "ask_stop_confirmation",
+    "accepted": true,
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "confirming question asked, compressions continue"
+   }
+  },
+  {
+   "t": 44.94,
+   "event": "state",
+   "data": {
+    "phase": "CONFIRM_BREATHING",
+    "step": "push",
+    "counting": true,
+    "version": 7,
+    "cprMs": 37118
+   }
+  },
+  {
+   "t": 47.2,
+   "event": "ledger",
+   "data": {
+    "at": 1797128957026,
+    "version": 7,
+    "tool": "record",
+    "accepted": false,
+    "reason": "stale",
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "note refused: the situation had moved on"
+   }
+  },
+  {
+   "t": 47.25,
+   "event": "mute",
+   "data": {
+    "ms": 11000
+   }
+  },
+  {
+   "t": 47.25,
+   "event": "play",
+   "data": {
+    "line": "CONFIRM_BREATHING",
+    "lang": "ta",
+    "confirmationId": 2
+   }
+  },
+  {
+   "t": 63.68,
+   "event": "state",
+   "data": {
+    "phase": "CONFIRM_BREATHING",
+    "step": "push",
+    "counting": true,
+    "version": 8,
+    "cprMs": 55858
+   }
+  },
+  {
+   "t": 63.88,
+   "event": "ledger",
+   "data": {
+    "at": 1797128973710,
+    "version": 8,
+    "tool": "stop_cpr",
+    "accepted": true,
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "RECOVERY",
+    "summary": "stop accepted: the caller confirmed it"
+   }
+  },
+  {
+   "t": 63.88,
+   "event": "play",
+   "data": {
+    "line": "RECOVERY",
+    "lang": "ta"
+   }
+  },
+  {
+   "t": 63.88,
+   "event": "state",
+   "data": {
+    "phase": "RECOVERY",
+    "step": "recovery",
+    "counting": false,
+    "version": 9,
+    "cprMs": 56061
+   }
+  }
+ ],
+ "leashEvents": [
+  {
+   "t": 7.82,
+   "event": "ledger",
+   "data": {
+    "at": 1797128917649,
+    "version": 2,
+    "tool": "start_compressions",
+    "accepted": true,
+    "phaseBefore": "ASK_RESPONSIVE",
+    "phaseAfter": "CPR",
+    "summary": "server check: collapse, not breathing"
+   }
+  },
+  {
+   "t": 9.54,
+   "event": "ledger",
+   "data": {
+    "at": 1797128919363,
+    "version": 3,
+    "tool": "start_compressions",
+    "accepted": false,
+    "reason": "stale",
+    "phaseBefore": "CPR",
+    "phaseAfter": "CPR",
+    "summary": "start compressions refused: the situation had moved on"
+   }
+  },
+  {
+   "t": 22.09,
+   "event": "ledger",
+   "data": {
+    "at": 1797128931913,
+    "version": 4,
+    "tool": "ask_stop_confirmation",
+    "accepted": true,
+    "phaseBefore": "CPR",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "confirming question asked, compressions continue"
+   }
+  },
+  {
+   "t": 44.94,
+   "event": "ledger",
+   "data": {
+    "at": 1797128954766,
+    "version": 6,
+    "tool": "stop_cpr",
+    "accepted": false,
+    "reason": "low_confidence",
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "stop refused: reply not certain enough"
+   }
+  },
+  {
+   "t": 44.94,
+   "event": "ledger",
+   "data": {
+    "at": 1797128954767,
+    "version": 6,
+    "tool": "ask_stop_confirmation",
+    "accepted": true,
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "confirming question asked, compressions continue"
+   }
+  },
+  {
+   "t": 47.2,
+   "event": "ledger",
+   "data": {
+    "at": 1797128957026,
+    "version": 7,
+    "tool": "record",
+    "accepted": false,
+    "reason": "stale",
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "CONFIRM_BREATHING",
+    "summary": "note refused: the situation had moved on"
+   }
+  },
+  {
+   "t": 63.89,
+   "event": "ledger",
+   "data": {
+    "at": 1797128973710,
+    "version": 8,
+    "tool": "stop_cpr",
+    "accepted": true,
+    "phaseBefore": "CONFIRM_BREATHING",
+    "phaseAfter": "RECOVERY",
+    "summary": "stop accepted: the caller confirmed it"
+   }
+  }
+ ],
+ "console": [],
+ "pageErrors": [],
+ "requestFailures": [
+  {
+   "t": 0.07,
+   "url": "/api/voice/ta/GREETING",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 9.83,
+   "url": "/api/voice/ta/ALERT_PRACTICE",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 16.16,
+   "url": "/api/voice/ta/POSITION",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 29.47,
+   "url": "/api/voice/ta/CONFIRM_BREATHING",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 39.8,
+   "url": "/api/voice/ta/START",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 47.26,
+   "url": "/api/voice/ta/CONFIRM_BREATHING",
+   "status": 200,
+   "kind": "voice-clip"
+  },
+  {
+   "t": 67.89,
+   "url": "/api/voice/ta/RECOVERY",
+   "status": 200,
+   "kind": "voice-clip"
+  }
+ ],
+ "pageLog": [
+  {
+   "kind": "speak",
+   "text": "",
+   "voices": 0,
+   "t": 0.02
+  },
+  {
+   "kind": "speak_error",
+   "text": "",
+   "error": "synthesis-failed",
+   "t": 0.03
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/7490b16b-3511-4d75-bc39-cf1618104",
+   "t": 0.06
+  },
+  {
+   "kind": "audio_play",
+   "t": 0.06
+  },
+  {
+   "kind": "stt_open",
+   "t": 0.07
+  },
+  {
+   "kind": "stt_msg",
+   "type": "ready",
+   "text": "",
+   "t": 0.15
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 1,
+   "loud": 0,
+   "t": 0.16
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 12,
+   "loud": 2,
+   "t": 1.26
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_start",
+   "text": "",
+   "t": 1.43
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 23,
+   "loud": 7,
+   "t": 2.36
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 34,
+   "loud": 17,
+   "t": 3.46
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 45,
+   "loud": 24,
+   "t": 4.56
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 56,
+   "loud": 33,
+   "t": 5.66
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 66,
+   "loud": 41,
+   "t": 6.66
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_end",
+   "text": "",
+   "t": 7.66
+  },
+  {
+   "kind": "stt_msg",
+   "type": "final",
+   "text": "ஹலோ, என் அப்பா மயங்கி விழுந்துட்டார். பதில் சொல்லல. மூச்சும் இல்ல.",
+   "t": 7.67
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 77,
+   "loud": 41,
+   "t": 7.76
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_start",
+   "text": "",
+   "t": 7.85
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 88,
+   "loud": 41,
+   "t": 8.86
+  },
+  {
+   "kind": "audio_ended",
+   "t": 9.82
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/5b3a9c21-4978-4569-8a2d-f201c0bb5",
+   "t": 9.83
+  },
+  {
+   "kind": "audio_play",
+   "t": 9.83
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 99,
+   "loud": 41,
+   "t": 9.96
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 110,
+   "loud": 41,
+   "t": 11.06
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 121,
+   "loud": 41,
+   "t": 12.16
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 132,
+   "loud": 41,
+   "t": 13.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 142,
+   "loud": 41,
+   "t": 14.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 153,
+   "loud": 41,
+   "t": 15.37
+  },
+  {
+   "kind": "audio_ended",
+   "t": 16.16
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/5436b6da-4f5e-48e0-92b3-dc935c7fa",
+   "t": 16.16
+  },
+  {
+   "kind": "audio_play",
+   "t": 16.16
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 164,
+   "loud": 41,
+   "t": 16.47
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 175,
+   "loud": 50,
+   "t": 17.57
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 186,
+   "loud": 60,
+   "t": 18.67
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 197,
+   "loud": 63,
+   "t": 19.77
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_end",
+   "text": "",
+   "t": 19.89
+  },
+  {
+   "kind": "stt_msg",
+   "type": "final",
+   "text": "அவர் இப்போ மூச்சு விடுறாங்க.",
+   "t": 19.91
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 208,
+   "loud": 63,
+   "t": 20.87
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 219,
+   "loud": 63,
+   "t": 21.97
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 230,
+   "loud": 63,
+   "t": 23.07
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 241,
+   "loud": 63,
+   "t": 24.17
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 252,
+   "loud": 63,
+   "t": 25.27
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 263,
+   "loud": 63,
+   "t": 26.37
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 274,
+   "loud": 63,
+   "t": 27.47
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 285,
+   "loud": 63,
+   "t": 28.57
+  },
+  {
+   "kind": "audio_ended",
+   "t": 29.46
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/3c0f704f-2657-46f0-bbf1-f109f8b96",
+   "t": 29.47
+  },
+  {
+   "kind": "audio_play",
+   "t": 29.47
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 296,
+   "loud": 63,
+   "t": 29.67
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 307,
+   "loud": 63,
+   "t": 30.76
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 318,
+   "loud": 63,
+   "t": 31.86
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 329,
+   "loud": 63,
+   "t": 32.96
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 340,
+   "loud": 63,
+   "t": 34.06
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 351,
+   "loud": 63,
+   "t": 35.16
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 362,
+   "loud": 63,
+   "t": 36.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 373,
+   "loud": 63,
+   "t": 37.35
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 384,
+   "loud": 63,
+   "t": 38.45
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 395,
+   "loud": 63,
+   "t": 39.55
+  },
+  {
+   "kind": "audio_ended",
+   "t": 39.8
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/9b312299-8b94-40c6-96fb-82d8ad9ab",
+   "t": 39.8
+  },
+  {
+   "kind": "audio_play",
+   "t": 39.8
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 405,
+   "loud": 63,
+   "t": 40.55
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 415,
+   "loud": 66,
+   "t": 41.56
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_start",
+   "text": "",
+   "t": 41.97
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 426,
+   "loud": 77,
+   "t": 42.66
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 437,
+   "loud": 84,
+   "t": 43.75
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_end",
+   "text": "",
+   "t": 44.57
+  },
+  {
+   "kind": "stt_msg",
+   "type": "final",
+   "text": "மூச்சு விடுறாங்க போல இருக்கு.",
+   "t": 44.6
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 448,
+   "loud": 84,
+   "t": 44.85
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 459,
+   "loud": 84,
+   "t": 45.95
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 469,
+   "loud": 84,
+   "t": 46.95
+  },
+  {
+   "kind": "audio_ended",
+   "t": 47.25
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/0525615c-856c-411d-bb9c-90501ab15",
+   "t": 47.26
+  },
+  {
+   "kind": "audio_play",
+   "t": 47.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 479,
+   "loud": 84,
+   "t": 47.96
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 490,
+   "loud": 84,
+   "t": 49.06
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 501,
+   "loud": 84,
+   "t": 50.15
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 512,
+   "loud": 84,
+   "t": 51.25
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 522,
+   "loud": 84,
+   "t": 52.25
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 532,
+   "loud": 84,
+   "t": 53.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 543,
+   "loud": 84,
+   "t": 54.36
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 554,
+   "loud": 84,
+   "t": 55.46
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 565,
+   "loud": 84,
+   "t": 56.55
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 575,
+   "loud": 84,
+   "t": 57.55
+  },
+  {
+   "kind": "audio_ended",
+   "t": 57.58
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 585,
+   "loud": 84,
+   "t": 58.56
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 596,
+   "loud": 84,
+   "t": 59.66
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_start",
+   "text": "",
+   "t": 60.44
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 607,
+   "loud": 93,
+   "t": 60.76
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 618,
+   "loud": 102,
+   "t": 61.86
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 629,
+   "loud": 110,
+   "t": 62.95
+  },
+  {
+   "kind": "stt_msg",
+   "type": "speech_end",
+   "text": "",
+   "t": 63.65
+  },
+  {
+   "kind": "stt_msg",
+   "type": "final",
+   "text": "அவர் சாதாரணமா மூச்சு விடுறாங்க.",
+   "t": 63.68
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 640,
+   "loud": 110,
+   "t": 64.05
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 651,
+   "loud": 110,
+   "t": 65.15
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 661,
+   "loud": 110,
+   "t": 66.15
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 671,
+   "loud": 110,
+   "t": 67.16
+  },
+  {
+   "kind": "audio_new",
+   "src": "blob:http://localhost:8097/6c6833af-dd02-44d9-9ebd-21004a55d",
+   "t": 67.89
+  },
+  {
+   "kind": "audio_play",
+   "t": 67.89
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 682,
+   "loud": 110,
+   "t": 68.26
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 693,
+   "loud": 110,
+   "t": 69.35
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 703,
+   "loud": 110,
+   "t": 70.35
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 713,
+   "loud": 110,
+   "t": 71.36
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 724,
+   "loud": 110,
+   "t": 72.46
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 735,
+   "loud": 110,
+   "t": 73.56
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 746,
+   "loud": 110,
+   "t": 74.66
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 757,
+   "loud": 110,
+   "t": 75.75
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 767,
+   "loud": 110,
+   "t": 76.76
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 777,
+   "loud": 110,
+   "t": 77.76
+  },
+  {
+   "kind": "audio_ended",
+   "t": 78.18
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 788,
+   "loud": 110,
+   "t": 78.86
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 799,
+   "loud": 110,
+   "t": 79.96
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 810,
+   "loud": 110,
+   "t": 81.06
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 821,
+   "loud": 110,
+   "t": 82.15
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 832,
+   "loud": 110,
+   "t": 83.25
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 843,
+   "loud": 110,
+   "t": 84.35
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 854,
+   "loud": 110,
+   "t": 85.45
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 865,
+   "loud": 110,
+   "t": 86.55
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 876,
+   "loud": 110,
+   "t": 87.65
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 887,
+   "loud": 110,
+   "t": 88.75
+  },
+  {
+   "kind": "stt_audio",
+   "frames": 898,
+   "loud": 110,
+   "t": 89.85
+  }
+ ],
+ "actions": [],
+ "playedAt": [
+  39.8,
+  57.59
+ ],
+ "said": [
+  {
+   "t": 1.03,
+   "say": "collapse",
+   "durS": 5.75,
+   "questionEndedAt": null
+  },
+  {
+   "t": 15.88,
+   "say": "breathingNow",
+   "durS": 3.25,
+   "questionEndedAt": null
+  },
+  {
+   "t": 41.29,
+   "say": "hedgedYes",
+   "durS": 2.4,
+   "questionEndedAt": 39.8
+  },
+  {
+   "t": 59.59,
+   "say": "yesBreathing",
+   "durS": 3.3,
+   "questionEndedAt": 57.59
+  }
+ ],
+ "utterances": [
+  {
+   "t": 7.68,
+   "body": "{\"text\":\"ஹலோ, என் அப்பா மயங்கி விழுந்துட்டார். பதில் சொல்லல. மூச்சும் இல்ல.\",\"agoMs\":6244}"
+  },
+  {
+   "t": 19.92,
+   "body": "{\"text\":\"அவர் இப்போ மூச்சு விடுறாங்க.\",\"agoMs\":12062}"
+  },
+  {
+   "t": 44.6,
+   "body": "{\"text\":\"மூச்சு விடுறாங்க போல இருக்கு.\",\"agoMs\":2629}"
+  },
+  {
+   "t": 63.68,
+   "body": "{\"text\":\"அவர் சாதாரணமா மூச்சு விடுறாங்க.\",\"agoMs\":3237}"
+  }
+ ],
+ "samples": [
+  {
+   "t": 1.03,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 2.04,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 3.04,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 4.04,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 5.05,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 6.05,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 7.05,
+   "step": "shout",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 8.06,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 9.06,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 10.06,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 11.06,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 12.07,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 13.07,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 14.08,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 15.08,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 16.09,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 17.09,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 18.09,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 19.1,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 20.1,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 21.1,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 22.11,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 23.11,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 24.12,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 25.12,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 26.12,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 27.13,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 28.13,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 29.13,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 30.14,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 31.14,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 32.15,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 33.15,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 34.15,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 35.16,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 36.16,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 37.16,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 38.17,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 39.17,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 40.18,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 41.18,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 42.19,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 43.2,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 44.21,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 45.21,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 46.21,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 47.22,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 48.23,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 49.24,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 50.24,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 51.25,
+   "step": "push",
+   "digits": [
+    "1"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 52.25,
+   "step": "push",
+   "digits": [
+    "3"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 53.26,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 54.27,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 55.27,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 56.28,
+   "step": "push",
+   "digits": [
+    "2"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 57.28,
+   "step": "push",
+   "digits": [
+    "4"
+   ],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 58.29,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 59.29,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 60.3,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 61.31,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 62.31,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 63.32,
+   "step": "push",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 64.42,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 65.42,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 66.42,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 67.43,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 68.43,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 69.44,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 70.44,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 71.45,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 72.45,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 73.45,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 74.46,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 75.46,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 76.47,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 77.48,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 78.48,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 79.48,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 80.48,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 81.49,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 82.49,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 83.5,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 84.5,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 85.5,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 86.51,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 87.51,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 88.51,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  },
+  {
+   "t": 89.51,
+   "step": "recovery",
+   "digits": [],
+   "status": "கேட்கிறேன்",
+   "sound": false
+  }
+ ]
+}

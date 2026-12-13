@@ -48,22 +48,27 @@ export class TextConnectError extends Error {
   }
 }
 
-/** The microphone feed of the original coach, behind the listener interface. `playing` says whether a recorded clip is audible now. */
+/**
+ * The microphone feed of the original coach, behind the listener interface. The microphone stays open while recorded clips play: a
+ * frightened caller talks over the opening line, and the server already refuses what that would let through (a reply that began
+ * before the confirming question ended is never evaluated; the question or a clip heard back is never a reply). `mutedWhile`
+ * is there for a caller that wants the original coach's "deaf while speaking" behaviour.
+ */
 export function sttListener(args: {
   ctx: AudioContext;
   incident: { id: string; token: string };
   lang: Lang;
-  playing: () => boolean;
+  mutedWhile?: () => boolean;
   now?: () => number;
   client?: (audio: SttAudio, h: ConstructorParameters<typeof SttClient>[3]) => Pick<SttClient, 'start' | 'stop' | 'reconnect'>;
 }): (h: ListenerHandlers) => ListenerHandle {
   return (h) => {
     const now = args.now ?? (() => performance.now());
-    // The microphone is cut while a recorded clip plays, so the coach never hears its own question as the answer.
+    const muted = args.mutedWhile ?? (() => false);
     const subs = new Set<(s: boolean) => void>();
     let prev = false;
     const poll = setInterval(() => {
-      const v = args.playing();
+      const v = muted();
       if (v === prev) return;
       prev = v;
       for (const f of [...subs]) f(v);
@@ -71,7 +76,7 @@ export function sttListener(args: {
     const audio: SttAudio = {
       ctx: args.ctx,
       get speaking() {
-        return args.playing();
+        return muted();
       },
       onSpeaking(fn) {
         subs.add(fn);

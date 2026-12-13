@@ -26,6 +26,13 @@ export const LINES = {
     deep: 'मुझे कितना दबाना है?',
     mouth: 'क्या मुझे मुँह से साँस देनी चाहिए?',
   },
+  // Tamil (agent-six-languages): the caller's lines for the text transport run. Written by the build team, not native-reviewed.
+  ta: {
+    collapse: 'ஹலோ? என் அப்பா மயங்கி விழுந்துட்டார். பதில் சொல்லல, மூச்சும் இல்ல.',
+    breathingNow: 'அவர் இப்போ மூச்சு விடுறாங்க.',
+    hedgedYes: 'மூச்சு விடுறாங்க போல இருக்கு.',
+    yesBreathing: 'அவர் சாதாரணமா மூச்சு விடுறாங்க.',
+  },
 };
 
 // Times are first guesses, tuned after the calibration run (see the report).

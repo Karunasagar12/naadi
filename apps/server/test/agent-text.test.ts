@@ -90,6 +90,13 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     for (const p of plays()) expect(p.lang).toBe(lang);
   });
 
+  it('announces the clip that started before the browser\'s stream opened (the opening line), so the queue behind it is not stuck', () => {
+    const snap = s.snapshot().filter((e) => e.event === 'play');
+    expect(snap).toHaveLength(1);
+    expect(snap[0]!.data).toMatchObject({ lang });
+    expect(snap[0]!.data).toEqual(plays()[0]);
+  });
+
   it('starts compressions from the caller\'s first sentence (the server\'s Decisions check), in the caller\'s language', async () => {
     fake.decisions = [SIT('collapse_not_breathing')];
     await says(P.collapse);
@@ -97,6 +104,22 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     expect(fake.decideCalls[0]!.input[0]).toEqual({ role: 'user', content: P.collapse });
     expect(ledger().some((l) => l.tool === 'start_compressions' && l.accepted && /server check/.test(l.summary))).toBe(true);
     for (const p of plays()) expect(p.lang).toBe(lang);
+  });
+
+  it('does not play the opening question after compressions started while the opening line was still playing', async () => {
+    // The opening line is playing, the first question waits behind it; the caller then says they collapsed.
+    expect(plays().map((p) => p.line)).toEqual(['GREETING']);
+    fake.decisions = [SIT('collapse_not_breathing')];
+    expect(s.textUtterance(P.collapse, 0)).toBe(true);
+    await flush();
+    clock.advance(300);
+    await flush();
+    expect(state().counting).toBe(true);
+    endClips(); // the opening line ends
+    const after = plays().map((p) => p.line);
+    expect(after).not.toContain('ASK_RESPONSIVE');
+    expect(after).not.toContain('ASK_BREATHING');
+    expect(after).toContain('POSITION');
   });
 
   it('stops only on a genuine report after the confirming question, and plays the recovery line in that language', async () => {

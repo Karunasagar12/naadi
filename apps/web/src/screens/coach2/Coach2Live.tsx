@@ -151,8 +151,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
               onEvent,
               fetch: timedFetch,
               EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
-              // The microphone is cut while a recorded clip plays, so the coach never hears its own question as the answer.
-              listen: sttListener({ ctx: textCtx, incident: inc, lang, playing: () => clipRef.current?.playing ?? false }),
+              // The microphone stays open while clips play: the server refuses a reply that began before the question ended.
+              listen: sttListener({ ctx: textCtx, incident: inc, lang }),
               onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
             }).then((conn) => {
               // The speech feed asks for its own microphone stream: the tap's is no longer needed.

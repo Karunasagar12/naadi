@@ -354,7 +354,7 @@ export class AgentSession {
   private readonly timerH = new Map<TimerId, unknown>();
   private readonly waiting = new Map<TimerId, number>();
   private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
-  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null } } | null = null;
+  private clipPlaying: { line: LineId; lang: Lang; confirmationId?: number; h: unknown; text: string; entry: { text: string; at: number; end: number | null } } | null = null;
 
   private lastKey = '';
   private lastPhase: Phase = 'IDLE';
@@ -431,6 +431,12 @@ export class AgentSession {
     // A stream that connects late must still learn who holds the floor, and that a waiting screen is to stay silent.
     if (this.floorOf) out.push({ event: 'floor', data: { holder: this.floorOf } });
     if (this.pendingWeb) out.push({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
+    // A text session starts its first clip before the browser's stream is open (nothing else tells the browser): the clip that
+    // is playing, or waiting to be reported, is announced again to a stream that connects. A reconnect mid-clip may replay it.
+    if (this.textBrain && this.clipPlaying) {
+      const c = this.clipPlaying;
+      out.push({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
+    }
     return out;
   }
 
@@ -1901,6 +1907,7 @@ export class AgentSession {
       return;
     }
     if (asClip) {
+      if (this.textBrain) this.dropStalePrompts(id);
       const item = { line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) };
       // The stop question goes next, ahead of instructions still waiting (rehearsal 2: it sat behind 20 s of clips).
       if (confirmationId !== undefined) this.clipQueue.unshift(item);
@@ -1915,6 +1922,16 @@ export class AgentSession {
     if (this.transport) this.callSays(this.transport, id, lang, text, confirmationId);
   }
 
+  /**
+   * In a text session every line is a clip, and they queue behind each other (some are long). A question that is still waiting
+   * when the machine has moved past it ("tap their shoulders", "are they breathing") is not played any more: the caller has
+   * already answered it, or compressions are running. Only clips that have not started are dropped.
+   */
+  private dropStalePrompts(next: LineId): void {
+    const stale: LineId[] = next === 'ASK_BREATHING' ? ['ASK_RESPONSIVE'] : ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START', 'RESTART'].includes(next) ? ['ASK_RESPONSIVE', 'ASK_BREATHING'] : [];
+    if (stale.length) this.clipQueue = this.clipQueue.filter((c) => !stale.includes(c.line));
+  }
+
   private nextClip(): void {
     const c = this.clipQueue.shift();
     if (!c) {
@@ -1927,7 +1944,7 @@ export class AgentSession {
     this.coachRecent.push(entry);
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
-    this.clipPlaying = { line: c.line, h, text, entry };
+    this.clipPlaying = { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}), h, text, entry };
     // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
     if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });

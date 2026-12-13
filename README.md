@@ -63,8 +63,8 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `STT_PROVIDER` | Set to `sarvam` to force Sarvam as the listener (needs `SARVAM_API_KEY`) | ElevenLabs when its key is set |
 | `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice when ElevenLabs is off | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
 | `SARVAM_STT_URL` | Override for the Sarvam speech-to-text websocket URL | `wss://api.sarvam.ai/speech-to-text-realtime/ws` |
-| `OPENAI_API_KEY` | Live coach on `/coach2` (agent-coach branch): the server starts GPT-Live sessions and checks stop replies with the Decisions API. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
-| `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach | `gpt-6.3-astra` |
+| `OPENAI_API_KEY` | Live coach on `/coach2` (agent-coach branch): the server starts GPT-Live sessions (English and Hindi) and checks stop replies with the Decisions API; for Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi it runs no Live session, only the Decisions checks and the reasoning model, with `ELEVENLABS_API_KEY` listening and speaking. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
+| `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach, and the brain of the text sessions in the six other languages (it only chooses tools; it never speaks) | `gpt-6.3-astra` |
 | `AGENT_FIXED_LINES` | `clip` plays the fixed lines as recorded clips in the browser; `live` has the Live voice read them exactly | `clip` |
 | `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |

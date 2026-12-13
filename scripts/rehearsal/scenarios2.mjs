@@ -15,5 +15,12 @@ export const SCENARIOS = {
   'buttons-ai-cut': { langs: ['en'], secs: 55, steps: open([{ killLive: true, afterCounting: 10 }, { press: 'breathing', afterCounting: 25 }, { press: 'breathing', afterCounting: 29 }]) },
   // Review-3 scenes: a genuine crew arrival, and a caller who says "he is breathing now" and then stays silent after the question.
   'crew':         { langs: ['en'], secs: 60, steps: open([{ say: 'crewHere', afterCounting: 10 }, { say: 'yesCrew', afterPlayed: [1.5, 3] }]) },
+  // Tamil, text transport: collapse, compressions start, "he is breathing now", a hedged reply (must be refused, count goes on),
+  // then the question asked again and a genuine reply (the stop).
+  'ta-hedged-then-genuine': { langs: ['ta'], secs: 90, steps: open([
+    { say: 'breathingNow', afterCounting: 8 },
+    { say: 'hedgedYes', afterPlayed: [1, 2], nth: 1 },
+    { say: 'yesBreathing', afterPlayed: [1, 2], nth: 2 },
+  ]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };
