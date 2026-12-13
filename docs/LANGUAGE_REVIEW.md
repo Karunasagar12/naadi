@@ -71,3 +71,7 @@ Also new on 13 Dec (agent-six-languages): the short stop questions `ASK_STOP_BRE
 Also: `countOnScreen` in `apps/web/src/lib/coach2-labels.ts` ("The count is shown on the screen only, not spoken."), in all 8 languages, shown on the push screen where there are no recorded count clips (the six other languages). Written by the build team; unreviewed except English.
 
 New on 13 Dec (branch free-flow): the calm opening line `REASSURE` in `packages/core/src/lines.ts`, played as a recorded clip at the Start tap on /coach2 (English and Hindi, Live sessions). English, the owner's words: "I'm here with you. I'll guide you, one step at a time." Hindi: "मैं आपके साथ हूँ। एक-एक कदम करके मैं आपको बताती जाऊँगी।" **The Hindi has not been heard by a native speaker.** The other six languages carry their `GREETING` text in this slot and never play it (their sessions are unchanged). It makes no promise (no "don't worry", no "it will be fine"). Voiced on first use only. The English clip is about 4.5 s long in the current voice (see the free-flow report).
+
+## Phone line text message (13 Dec)
+
+The call's text message is now one GSM-7 segment: "Naadi CPR coach. Open: <short link>" (and "Call dropped. Open: <short link>"), the same in every language. The Hindi text was removed on purpose: Devanagari would make the message UCS-2 (70 characters a segment) and push it to two segments, which the carrier dropped. The Hindi lines for the Live operator's own words (opening hint, instructions) are NOT yet reviewed by a native speaker.

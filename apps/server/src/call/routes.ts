@@ -1,14 +1,15 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import type { Config } from '../config.js';
 import { buildOperatorConfig, type LiveFormat } from '../agent/prompts.js';
 import type { AgentHubApi } from '../agent/routes.js';
 import { AgentSession, type AgentTimers } from '../agent/session.js';
-import { safeEqual } from '../security.js';
+import { RateLimiter, safeEqual } from '../security.js';
 import type { Store } from '../store.js';
 import { CallBridge } from './bridge.js';
 import { Operator } from './operator.js';
+import { ShortLinks } from './shortlinks.js';
 import { OPERATOR_LINES, operatorLines } from './operator-lines.js';
 import { indianMobile } from './numbers.js';
 import { realSms, type SmsClient } from './twilio.js';
@@ -100,6 +101,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       return baseSms.send(to, body);
     },
   };
+  const shortLinks = new ShortLinks();
   const publicUrl = config.publicUrl ? config.publicUrl.replace(/\/+$/, '') : null;
 
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => {
@@ -225,6 +227,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       finish(c);
       return;
     }
+    let bridgeRef: CallBridge | null = null;
     const operator = new Operator({
       publicUrl,
       sms,
@@ -232,6 +235,8 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       incidentId: inc.id,
       incidentToken: inc.token,
       linkTimeoutMs: config.callLinkTimeoutMs,
+      shortCode: (lang) => shortLinks.make({ incidentId: inc.id, token: inc.token, lang }),
+      event: (name, fields) => bridgeRef?.event(name, fields),
     });
     const bridge = new CallBridge({
       vobiz,
@@ -255,7 +260,10 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       timers,
       maxMs: config.callMaxMinutes * 60_000,
       onEnded: () => finish(c),
+      log: (line) => app.log.info(line),
+      tag: createHash('sha256').update(c.callId).digest('hex').slice(0, 8),
     });
+    bridgeRef = bridge;
     c.bridge = bridge;
     agent.setHandover(inc.id, () => bridge.closeWithLine(operatorLines(session.language).handoverClose, CLOSING_LINE_MS));
     socket.on('message', (d) => bridge.onVobizMessage(d.toString()));
@@ -264,6 +272,19 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     void bridge.start().then((ok) => {
       if (!ok) bridge.end('live_unavailable');
     });
+  });
+
+  // The short link in the text message. A code from this call maps to its incident for the incident's life; anything
+  // else (unknown, expired, a gone incident) lands on the normal Start page. Neither the code nor the target is logged.
+  const shortRate = new RateLimiter(20, 20 / 60);
+  app.get<{ Params: { code: string } }>('/c/:code', async (req, reply) => {
+    if (!shortRate.take(ctx.address(req), now())) return reply.code(429).send({ error: 'slow_down' });
+    const t = shortLinks.get(req.params.code);
+    const inc = t ? store.get(t.incidentId) : undefined;
+    reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+    if (!t || !inc) return reply.redirect('/', 302);
+    const q = new URLSearchParams({ i: t.incidentId, t: t.token, lang: t.lang === 'hi' ? 'hi' : 'en' });
+    return reply.redirect(`/coach2#${q.toString()}`, 302);
   });
 
   app.post('/api/call/hangup', async (req, reply) => {

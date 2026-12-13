@@ -15,6 +15,10 @@ export interface OperatorDeps {
   incidentId: string;
   incidentToken: string;
   linkTimeoutMs: number;
+  /** Makes the short address code for this call's link (see ShortLinks). When absent the long link is used. */
+  shortCode?: (lang: Lang) => string;
+  /** One call-event log line. */
+  event?: (name: string, fields?: Record<string, string | number>) => void;
 }
 
 /** The operator's two tools beyond the coach's: the text message with the link, and ending the call. */
@@ -28,6 +32,8 @@ export class Operator implements OperatorHooks {
 
   link(lang: Lang): string {
     const base = this.d.publicUrl.replace(/\/+$/, '');
+    // One short address with no query string: the text stays one segment, and the token never sits in a message.
+    if (this.d.shortCode) return `${base}/c/${this.d.shortCode(lang)}`;
     const q = new URLSearchParams({ i: this.d.incidentId, t: this.d.incidentToken, lang: lang === 'hi' ? 'hi' : 'en' });
     // In the fragment, not the query: it never reaches a server log or a referrer. The page removes it after reading.
     return `${base}/coach2#${q.toString()}`;
@@ -49,9 +55,17 @@ export class Operator implements OperatorHooks {
     if (!to) return 'no_number';
     this.sends++;
     try {
+      this.d.event?.('link_sms_requested');
       const r = await this.d.sms.send(to, `${lead} ${this.link(lang)}`);
+      this.d.event?.('link_sms_result', {
+        ok: r.ok ? 1 : 0,
+        ...(r.status ? { status: r.status } : {}),
+        ...(r.code !== undefined ? { error_code: r.code } : {}),
+        ...(r.segments !== undefined ? { num_segments: r.segments } : {}),
+      });
       return r.ok ? 'sent' : 'failed';
     } catch {
+      this.d.event?.('link_sms_result', { ok: 0 });
       return 'failed';
     }
   }

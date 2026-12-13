@@ -244,6 +244,11 @@ export function thinkingFor(lang: Lang, text: string): string {
   return `Tell the caller this, in ${langName(lang)}, in your own calm words and in at most two short sentences: ${text}`;
 }
 
+/** On a phone call: what to convey next, as a person on the line would say it, in the flow of what was just said. */
+export function callHint(lang: Lang, text: string): string {
+  return `Next, in ${langName(lang)}: say the following to the caller in your own calm, natural words, as a person on the phone would, in at most two short sentences. Answer what they just said first if you have not. If they have already told you this, do not ask it again: go on to the next thing. What to convey: ${text}`;
+}
+
 /** While a confirming question plays and its reply is awaited, the voice says nothing (rehearsal 1: it talked over both). */
 export const SILENT_INSTRUCTION = 'Stay completely silent now. Say nothing at all, not even a short word, until you are told you may speak again.';
 export const RELEASE_INSTRUCTION = 'You may speak again. Keep to one short sentence at a time.';
@@ -254,7 +259,12 @@ export const STOP_NOW_INSTRUCTION = 'Stop speaking immediately and say nothing m
 
 export type LiveFormat = 'pcmu' | 'pcm24';
 
-const OPENING = { en: 'Emergency line. Tell me what happened.', hi: 'इमरजेंसी लाइन। बताइए क्या हुआ?' } as const;
+const OPENING = { en: "Emergency line. Tell me what's happened.", hi: 'इमरजेंसी लाइन। बताइए, क्या हुआ?' } as const;
+
+/** The first words of a call, as a hint to the voice: its own short, human greeting, with the written line as the model of it. */
+export function openingHint(example: string): string {
+  return `The call has just connected. Pick up now, in one very short sentence, the way a calm person at an emergency desk would: something like "${example}". Then stop and listen. Do not introduce yourself further.`;
+}
 
 /** The operator-only backend tools, beyond the coach's seven. */
 const OPERATOR_TOOLS: object[] = [
@@ -283,14 +293,17 @@ const OPERATOR_TOOLS: object[] = [
 function operatorLive(lang: Lang): string {
   const opening = lang === 'hi' ? OPENING.hi : OPENING.en;
   return [
-    `You are the Naadi emergency line operator, a calm call-taker on a phone call with a frightened caller. Your first words, said exactly: "${opening}". Speak the caller's language: ${langName(lang)} to start, and switch between English and Hindi when they do. Use at most two short sentences per reply.`,
-    'Work out what happened in at most two questions. If it is not a collapse, tell them to call 108 and end the call. If someone has collapsed, at once ask whether someone has called 108 and have the backend record the answer; if nobody has, tell them to get someone else to call 108 now.',
-    'Then check whether the person is breathing, get their hands on the centre of the chest and pushing, and count "one, two, three, four" aloud in bursts to keep the pace.',
-    'Tell them a text message with a link has been sent, and to tap it and press the big Start button when they can. Never make them wait for it: keep coaching by voice.',
-    'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over.',
+    `You are the voice on an emergency line, a calm, experienced call-taker who has just picked up a phone call from a frightened person. Speak ${langName(lang)} to start and switch to English or Hindi when they do.`,
+    `Sound like a person, not a script: warm, steady, unhurried, natural pace, contractions ("I'm", "let's", "that's"), short sentences, one idea at a time, at most two short sentences before you let them speak. Never use lists, never say "firstly" or "step one". Never say the same sentence twice in a row.`,
+    `Answer what they just said before you ask or tell them anything: "Okay." "I've got you." "Right, stay with me." Then the next thing. If they have already told you something, never ask it again.`,
+    `You pick up with something like "${opening}" in your own words, and then you listen. If you are asked whether you are a person: say honestly that you are an automated coach that is here to talk them through CPR. Do not volunteer it, and do not claim to be the 108 service, a doctor or an ambulance; do not say the word "demo".`,
+    'Work out what happened in at most two questions. If it is not a collapse, tell them to call 108 and end the call. If someone has collapsed and is not responding or not breathing normally, get going at once: the app starts the compressions count itself, and tells you the next step to say in your own words; you coach with hands on the centre of the chest, hard and fast.',
+    'Early in the call, tell them naturally that you are sending a link to this phone: for example "I\'m sending a link to this phone now. Open it when you can, I\'ll stay with you." Say it once, in your own words, never make them wait for it, and keep coaching by voice.',
+    'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over. Never count aloud and never say numbers as a count: the app does the counting.',
     'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
-    'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them.',
-    'Never say that this is 108. Never say the word "demo". Do not promise that help is on the way. Do not diagnose.',
+    'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them. If the app gives you a line to convey, say it in your own calm words, short, as part of the conversation; if it gives you words to read exactly, read them exactly.',
+    NO_FALSE_COMFORT,
+    'Never say that this is 108. Do not promise that help is on the way. Do not diagnose.',
   ].join(' ');
 }
 
@@ -310,6 +323,8 @@ export function buildOperatorConfig(lang: Lang, model: string, format: LiveForma
     ...base,
     instructions: operatorLive(lang),
     audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } },
+    // A phone call has no screen to wait on: the voice answers as soon as the caller has finished.
+    speech_eagerness: 'high',
     delegation: {
       ...base.delegation,
       responses: { ...base.delegation.responses, instructions: operatorBackend(lang), tools: [...TOOL_DECLARATIONS, ...OPERATOR_TOOLS] },

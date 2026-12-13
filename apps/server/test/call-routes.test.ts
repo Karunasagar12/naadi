@@ -123,6 +123,16 @@ async function utteranceCloses() {
   await settle();
 }
 
+/** The text carries a short address with no query; this follows it the way a phone would and returns the coach link it redirects to. */
+async function coachLink(body: string): Promise<URL> {
+  const short = new URL(/https:\/\/\S+/.exec(body)![0]);
+  expect(short.search).toBe('');
+  expect(short.pathname).toMatch(/^\/c\/[A-Za-z0-9]{8}$/);
+  const r = await fetch(`${base}${short.pathname}`, { redirect: 'manual' });
+  expect(r.status).toBe(302);
+  return new URL(r.headers.get('location')!, PUBLIC);
+}
+
 describe('POST /api/call/answer', () => {
   beforeEach(() => boot());
 
@@ -214,7 +224,7 @@ describe('the stream socket', () => {
     st.send(START);
     await until(() => fake.liveSockets.length === 1);
     expect(live().session.audio.format).toEqual({ type: 'audio/pcmu', rate: 8000 });
-    await until(() => live().sent.some((m) => String(m.content ?? '').includes('Emergency line. Tell me what happened.')));
+    await until(() => live().sent.some((m) => String(m.content ?? '').includes("Emergency line. Tell me what's happened.")));
     st.send({ event: 'media', streamId: 'S1', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
     await until(() => live().audioIn.length === 1);
     live().emitAudio(Buffer.alloc(160, 0x10));
@@ -237,16 +247,16 @@ describe('the stream socket', () => {
 });
 
 describe('webhook replay and the stream key', () => {
-  it('an Answer with no time field at all is accepted on its signatures', async () => {
+  it('an Answer with no time field at all is refused; one whose time field has a shape nobody has seen is accepted on its signatures', async () => {
     await boot();
-    const f = { Event: 'StartApp', CallUUID: 'NT-1', From: PHONE, To: '+918064272304' };
-    const post = () => fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
-    expect((await post()).status).toBe(200);
+    const post = (f: Record<string, string>) => fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
+    expect((await post({ Event: 'StartApp', CallUUID: 'NT-1', From: PHONE, To: '+918064272304' })).status).toBe(403);
+    expect((await post({ Event: 'StartApp', CallUUID: 'NT-2', From: PHONE, To: '+918064272304', SessionStart: 'sometime Tuesday' })).status).toBe(200);
     expect(store.list()).toHaveLength(1);
   });
   it('a CallUUID that is not 1 to 100 of letters, digits, underscore and hyphen gets the hang-up reply', async () => {
     await boot();
-    const f = { Event: 'StartApp', CallUUID: 'bad id!', From: PHONE, To: '+918064272304' };
+    const f = { Event: 'StartApp', CallUUID: 'bad id!', From: PHONE, To: '+918064272304', SessionStart: 'unseen shape' };
     const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
     expect(await r.text()).toContain('<Hangup');
     expect(store.list()).toHaveLength(0);
@@ -467,8 +477,8 @@ describe('call, then handover to the screen', () => {
     }).catch(() => {});
     return { frames, stop: () => ac.abort() };
   }
-  const tokenFromSms = () => {
-    const url = new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]);
+  const tokenFromSms = async () => {
+    const url = await coachLink(sms.sent.at(-1)!.body);
     const h = new URLSearchParams(url.hash.slice(1));
     expect(url.search).toBe(''); // the token never travels in the query: it would reach server logs and referrers
     return { id: h.get('i')!, token: h.get('t')!, lang: h.get('lang')! };
@@ -492,7 +502,7 @@ describe('call, then handover to the screen', () => {
     await toolCall('send_link', {}, 'dA');
     expect(sms.sent).toHaveLength(1);
     expect(sms.sent[0]!.to).toBe(PHONE);
-    const { id, token, lang } = tokenFromSms();
+    const { id, token, lang } = (await tokenFromSms());
     expect(id).toBe(a.id);
     expect(lang).toBe('en');
 
@@ -548,7 +558,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const hid = await prepare(a.id!, token);
     await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid });
     await until(() => live().sent.some((m) => String(m.content ?? '').includes('Keep pushing')));
@@ -565,7 +575,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const hid = await prepare(a.id!, token);
     await post(`/api/agent/${a.id}/ready`, token, { handoverId: hid });
     await until(() => live().sent.some((m) => String(m.content ?? '').includes('Keep pushing')));
@@ -579,7 +589,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const old = await prepare(a.id!, token);
     clock.advance(16_000); // the first prepared session expires
     expect(fake.closedSessions).toEqual(['live_fake_1']);
@@ -599,7 +609,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const hid = await prepare(a.id!, token);
     clock.advance(14_000);
     expect(fake.closedSessions).toEqual([]);
@@ -618,7 +628,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const hid2 = await prepare(a.id!, token);
     const early = await stateFrames(a.id!, token);
     await until(() => early.frames.some((f) => f.event === 'mute'));
@@ -655,7 +665,7 @@ describe('call, then handover to the screen', () => {
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     st.ws.close();
     await until(() => hub()(a.id!)!.live === false);
     expect(hub()(a.id!)!.agentState.coach.beatOn).toBe(true);
@@ -671,7 +681,7 @@ describe('call, then handover to the screen', () => {
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
     const inc = store.get(a.id!)!;
-    const { token } = tokenFromSms();
+    const { token } = (await tokenFromSms());
     const leash = await stateFrames(`${a.id}`, token);
     const r = await fetch(`${base}/api/leash/${(await import('../src/store.js')).reportTokenOf(inc)}`, { signal: AbortSignal.timeout(300) }).catch(() => null);
     void r;
@@ -711,8 +721,8 @@ describe('POST /api/call/hangup', () => {
 
 describe('while a call holds the floor the web cannot speak for it (A)', () => {
   beforeEach(() => boot());
-  const tokenOf = () => new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]).hash.slice(1);
-  const tok = () => new URLSearchParams(tokenOf()).get('t')!;
+  const tokenOf = async () => (await coachLink(sms.sent.at(-1)!.body)).hash.slice(1);
+  const tok = async () => new URLSearchParams(await tokenOf()).get('t')!;
   const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
 
   it('/played and /clip-ended are refused with 409 while the floor is the call; buttons are not', async () => {
@@ -726,10 +736,10 @@ describe('while a call holds the floor the web cannot speak for it (A)', () => {
     const s = lookup(a.id!)!;
     expect(s.agentState.confirmation?.playedAt).toBeNull();
     const id = s.agentState.confirmation!.id;
-    expect((await post(`/api/agent/${a.id}/played`, tok(), { confirmationId: id })).status).toBe(409);
-    expect((await post(`/api/agent/${a.id}/clip-ended`, tok(), { line: 'START' })).status).toBe(409);
+    expect((await post(`/api/agent/${a.id}/played`, (await tok()), { confirmationId: id })).status).toBe(409);
+    expect((await post(`/api/agent/${a.id}/clip-ended`, (await tok()), { line: 'START' })).status).toBe(409);
     expect(s.agentState.confirmation?.playedAt).toBeNull();
-    expect((await post(`/api/agent/${a.id}/button`, tok(), { action: 'breathing' })).status).toBe(204);
+    expect((await post(`/api/agent/${a.id}/button`, (await tok()), { action: 'breathing' })).status).toBe(204);
   });
 
   it('the session itself ignores onPlayed and onClipEnded while the call holds the floor', async () => {
@@ -746,7 +756,7 @@ describe('while a call holds the floor the web cannot speak for it (A)', () => {
 });
 
 describe('prepared web sessions count against the caps until discarded (F)', () => {
-  const tk = () => new URLSearchParams(new URL(/https:\/\/\S+/.exec(sms.sent.at(-1)!.body)![0]).hash.slice(1));
+  const tk = async () => new URLSearchParams((await coachLink(sms.sent.at(-1)!.body)).hash.slice(1));
   const post = (p: string, token: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': token }, body: JSON.stringify(body) });
 
   it('a waiting handover takes a slot of AGENT_MAX_SESSIONS; discarding gives it back', async () => {
@@ -755,7 +765,7 @@ describe('prepared web sessions count against the caps until discarded (F)', () 
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    const t = tk().get('t')!;
+    const t = (await tk()).get('t')!;
     expect((await post(`/api/agent/${a.id}/session`, t, { sdp: 'OFFER', lang: 'en' })).status).toBe(201); // call + prepared = 2
     const other = (await (await fetch(`${base}/api/incidents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'practice', lang: 'en' }) })).json()) as any;
     expect((await post(`/api/agent/${other.id}/session`, other.token, { sdp: 'OFFER', lang: 'en' })).status).toBe(201); // 3
@@ -771,7 +781,7 @@ describe('prepared web sessions count against the caps until discarded (F)', () 
     await utteranceCloses();
     await toolCall('start_compressions', {}, 'dA');
     await toolCall('send_link', {}, 'dA');
-    expect((await post(`/api/agent/${a.id}/session`, tk().get('t')!, { sdp: 'OFFER', lang: 'en' })).status).toBe(503);
+    expect((await post(`/api/agent/${a.id}/session`, (await tk()).get('t')!, { sdp: 'OFFER', lang: 'en' })).status).toBe(503);
     expect(fake.created).toHaveLength(0);
   });
 
@@ -790,7 +800,7 @@ describe('prepared web sessions count against the caps until discarded (F)', () 
       sock.emit({ type: 'session.delegation.created', delegation: { id: `d${i}`, type: 'delegation', target: 'responses' } });
       sock.emit({ type: 'response.event', delegation_id: `d${i}`, event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `c${i}`, name: 'send_link', arguments: '{}' } } });
       await settle();
-      ids.push({ id: a.id!, t: tk().get('t')! });
+      ids.push({ id: a.id!, t: (await tk()).get('t')! });
     }
     const codes: number[] = [];
     for (const { id, t } of ids) codes.push((await post(`/api/agent/${id}/session`, t, { sdp: 'OFFER', lang: 'en' })).status);
@@ -888,5 +898,37 @@ describe('SMS_MAX_PER_HOUR (D)', () => {
     await utteranceCloses();
     await toolCall('send_link', {}, 'dA');
     expect(sms.sent).toHaveLength(0);
+  });
+});
+
+
+describe('the short link in the text message (/c/:code)', () => {
+  beforeEach(() => boot());
+  it('an unknown or malformed code lands on the normal Start page with no error, and nothing is cached', async () => {
+    for (const code of ['AAAAAAAA', 'short', 'toolongcode123']) {
+      const r = await fetch(`${base}/c/${code}`, { redirect: 'manual' });
+      expect(r.status).toBe(302);
+      expect(r.headers.get('location')).toBe('/');
+      expect(r.headers.get('cache-control')).toBe('no-store');
+    }
+  });
+  it('is rate limited, and neither the code nor the target is ever logged', async () => {
+    let limited = 0;
+    for (let i = 0; i < 40; i++) if ((await fetch(`${base}/c/ZZZZZZZZ`, { redirect: 'manual' })).status === 429) limited++;
+    expect(limited).toBeGreaterThan(0);
+    expect(logged.join('\n')).not.toContain('ZZZZZZZZ');
+  });
+  it('a real code redirects to the coach link with its parameters in the fragment (the text carries none)', async () => {
+    const { a } = await toCpr();
+    await utteranceCloses();
+    await toolCall('send_link', {}, 'dL');
+    await settle();
+    expect(sms.sent.length).toBeGreaterThan(0);
+    const body = sms.sent.at(-1)!.body;
+    expect(body).not.toMatch(/[?#]|i=|t=|tok/);
+    const u = await coachLink(body);
+    expect(u.pathname).toBe('/coach2');
+    expect(new URLSearchParams(u.hash.slice(1)).get('i')).toBe(a.id);
+    void a;
   });
 });

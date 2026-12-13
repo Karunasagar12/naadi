@@ -161,7 +161,7 @@ describe('vobiz webhook verification', () => {
       expect(info[0]).toBe('vobiz webhook accepted event=StartApp SessionStart=aaa aaa dd aaaaa dddd EndTime=absent StartTime=absent AnswerTime=absent');
     });
     it('it still refuses a replayed nonce, a wrong signature and a table that is full when no time field is readable', () => {
-      const f = { ...base };
+      const f = { ...base, SessionStart: 'unseen shape' };
       const h = (nn: string) => ({ 'x-vobiz-signature': signV1(TOKEN, ANS, f), 'x-vobiz-signature-v3': signV3(TOKEN, ANS, nn), 'x-vobiz-signature-v3-nonce': nn });
       expect(v.verifyWebhook(h('rp'), f, ANS)).toBe(true);
       expect(v.verifyWebhook(h('rp'), f, ANS)).toBe(false);
@@ -169,6 +169,16 @@ describe('vobiz webhook verification', () => {
       const small = realVobiz({ authId: 'a', authToken: TOKEN, now: () => t, maxNonces: 1 });
       expect(go(ANS, f, undefined, small)).toBe(true);
       expect(go(ANS, f, undefined, small)).toBe(false);
+    });
+    it('a request with no time field at all is refused (the format is known), on an Answer and on a hang-up', () => {
+      expect(go(ANS, { ...base })).toBe(false);
+      expect(go(HUP, { ...base, Event: 'Hangup' })).toBe(false);
+      expect(go(HUP, { ...base, Event: 'Hangup', EndTime: 'unseen shape' })).toBe(true);
+    });
+    it('Vobiz\'s real format "YYYY-MM-DD HH:MM:SS.ffffff" is enforced, in UTC or IST', () => {
+      const us = (ms: number) => fmt(ms) + '.123456';
+      expect(go(ANS, { ...base, SessionStart: us(t - 20_000) })).toBe(true);
+      expect(go(ANS, { ...base, SessionStart: us(t - 3600_000) })).toBe(false);
     });
     it('the info line carries only a plain event name', () => {
       const info: string[] = [];

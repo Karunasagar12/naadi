@@ -249,8 +249,9 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
   /**
    * The decision: null when the webhook is accepted (and its nonce remembered), else the first step that failed.
    * Freshness comes from what Vobiz really sends, all of it covered by V1: `timestamp` if present and readable (five
-   * minutes), else SessionStart (an Answer, five minutes) or EndTime / SessionStart (a hang-up). If none of them can be
-   * read the signatures and the fresh nonce decide, and `noTime` says so for one warning line.
+   * minutes), else SessionStart (an Answer, five minutes) or EndTime / SessionStart (a hang-up). Vobiz's real format is
+   * known ("YYYY-MM-DD HH:MM:SS[.ffffff]"), so a request with no time field at all is refused; only a field that is
+   * present in a shape nobody has seen is let through, on the signatures and the fresh nonce, and `noTime` says so for one warning line.
    */
   function check(headers: Headers, form: Record<string, string>, url: string, t: number): RefusalStep | null {
     noTime = null;
@@ -271,10 +272,12 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
       if (Number.isFinite(end) || Number.isFinite(ss)) {
         const ok = (Number.isFinite(end) && within(end, FIVE)) || (Number.isFinite(ss) && within(ss, (o.callMaxMs ?? 20 * 60_000) + FIVE));
         if (!ok) return 'stale_timestamp';
-      } else noTime = ['timestamp', 'EndTime', 'SessionStart'].filter((k) => form[k] !== undefined);
+      } else if (form.EndTime === undefined && form.SessionStart === undefined) return 'no_timestamp';
+      else noTime = ['EndTime', 'SessionStart'].filter((k) => form[k] !== undefined);
     } else if (Number.isFinite(ss)) {
       if (!within(ss, FIVE)) return 'stale_timestamp';
-    } else noTime = ['timestamp', 'SessionStart'].filter((k) => form[k] !== undefined);
+    } else if (form.SessionStart === undefined && form.timestamp === undefined) return 'no_timestamp';
+    else noTime = ['timestamp', 'SessionStart'].filter((k) => form[k] !== undefined);
     for (const [k, seen] of nonces) if (t - seen > NONCE_MS) nonces.delete(k);
     if (nonces.has(nonce)) return 'replayed_nonce';
     if (nonces.size >= maxNonces) return 'nonce_table_full';

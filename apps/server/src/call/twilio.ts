@@ -4,8 +4,16 @@
  * it returns or raises contains the credentials, the phone number or the response body.
  */
 
+/** What a send reports back. Only Twilio's status word, its numeric error code and the segment count: no body, no number. */
+export interface SmsResult {
+  ok: boolean;
+  status?: string;
+  code?: number;
+  segments?: number;
+}
+
 export interface SmsClient {
-  send(to: string, body: string): Promise<{ ok: boolean }>;
+  send(to: string, body: string): Promise<SmsResult>;
 }
 
 export interface RealSmsOptions {
@@ -31,7 +39,19 @@ export function realSms(o: RealSmsOptions): SmsClient {
           body: new URLSearchParams({ To: to, From: o.from, Body: body }).toString(),
           signal: AbortSignal.timeout(10_000),
         });
-        return { ok: res.ok };
+        let j: any = null;
+        try {
+          j = await res.json();
+        } catch {
+          /* no readable body: the HTTP result alone */
+        }
+        const r: SmsResult = { ok: res.ok };
+        if (typeof j?.status === 'string' && /^[a-z_]{1,20}$/.test(j.status)) r.status = j.status;
+        const code = res.ok ? j?.error_code : j?.code;
+        if (Number.isInteger(Number(code)) && code !== null && code !== undefined && code !== '') r.code = Number(code);
+        const seg = Number(j?.num_segments);
+        if (Number.isInteger(seg) && seg > 0 && seg < 100) r.segments = seg;
+        return r;
       } catch {
         return { ok: false };
       }
