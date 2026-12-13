@@ -67,6 +67,20 @@ export const SPOKEN_COUNT_ALONE_MS = 8000;
 /** Before compressions every completed caller utterance gets a spoken reply: Live first, a recorded guiding line if Live has not spoken within this. */
 export const REPLY_WITHIN_MS = 3000;
 /** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
+/** Before compressions the voice is given ONE short question, never the long line (talk less, leave room to listen). */
+const SHORT_Q: Record<'en' | 'hi', Record<string, string>> = {
+  en: { ASK_RESPONSIVE: 'Are they responding?', ASK_BREATHING: 'Are they breathing normally?' },
+  hi: { ASK_RESPONSIVE: 'क्या वे जवाब दे रहे हैं?', ASK_BREATHING: 'क्या वे ठीक से साँस ले रहे हैं?' },
+};
+/** The one re-ask, worded differently from the first. (Hindi not yet reviewed by a native speaker.) */
+const REASK_Q: Record<'en' | 'hi', Record<string, string>> = {
+  en: { ASK_RESPONSIVE: 'Can you tell me: do they wake up?', ASK_BREATHING: 'Can you tell me: is their chest moving?' },
+  hi: { ASK_RESPONSIVE: 'मुझे बताइए: क्या वे जाग रहे हैं?', ASK_BREATHING: 'मुझे बताइए: क्या उनकी छाती चल रही है?' },
+};
+/** A question is followed by at least this much real silence (since the end of coach audio) before it is asked again. */
+export const REASK_AFTER_SILENCE_MS = 10_000;
+export const ENCOURAGE_EVERY_MS = 30_000;
+const NOT_SURE_RE = /not sure|don'?t know|do not know|unsure|gasp|snor|खर्राटे|हाँफ|हांफ|पता नहीं|पक्का नहीं|pata nahi/i;
 const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
 const VOICE_WAIT_MAX_MS = 6000;
 /** Guiding and re-ask clips belong to the questions before compressions: once they run, or inside a confirm window, they are dropped. */
@@ -355,6 +369,12 @@ export class AgentSession {
   private clipOpening = false;
   /** An instruction clip has played since compressions started, and when the last clip of any kind ended. */
   private instrThisCpr = false;
+  private readonly askCount = new Map<string, number>();
+  private guidanceGiven = false;
+  /** Until when the voice may still be saying a question hint for the phase it was asked in. */
+  private questionHintUntil = 0;
+  private voiceFloorOpen = false;
+  private voiceFloorH: unknown = null;
   /** When the server itself last started compressions: the model's own late tool calls after it are "superseded", not refused. */
   private serverStartAt: number | null = null;
   private lastClipEndAt = 0;
@@ -830,12 +850,14 @@ export class AgentSession {
     this.releaseWaiters(false);
     this.notifyTransport(reason);
     this.endOpenAI();
-    this.setListening('agent_down');
+    this.setListening('agent_down', `live_ended:${reason}`);
   }
 
   /** Ends everything: the incident is gone, or the server is shutting down, or the session was replaced. */
   close(reason = 'closed'): void {
     if (this.closed) return;
+    if (this.voiceFloorH != null) this.d.timers.clear(this.voiceFloorH);
+    this.voiceFloorH = null;
     this.closed = true;
     this.gate?.dispose();
     this.expectedClose = true;
@@ -1311,14 +1333,15 @@ export class AgentSession {
     if (this.flushH != null) this.d.timers.clear(this.flushH);
     this.flushH = null;
     this.emit({ event: 'mute', data: { ms: LOST_MUTE_MS } });
-    this.setListening('agent_down');
+    this.setListening('agent_down', 'live_connection_lost');
     this.notifyTransport('lost');
   }
 
-  private setListening(status: ListeningStatus): void {
+  private setListening(status: ListeningStatus, reason?: string): void {
     if (this.listening === status) return;
     this.listening = status;
-    this.convo('listening', { status });
+    this.convo('listening', { status, ...(reason ? { reason } : {}) });
+    if (status === 'agent_down') this.d.log?.({ evt: 'agent_down', session: this.sessionId, reason: reason ?? 'unknown' });
     this.emit({ event: 'listening', data: { status } });
   }
 
@@ -1400,6 +1423,7 @@ export class AgentSession {
 
   /** The caller began speaking. Before anything else uses it: the version moves on, earlier replies are superseded. */
   private onUtteranceStart(at: number): void {
+    this.convo('caller_audio', { state: 'start', src: 'transcript' });
     if (this.callStartPending) {
       // The call's machine starts at the caller's first words. The operator already greeted them.
       this.callStartPending = false;
@@ -1421,6 +1445,7 @@ export class AgentSession {
   }
 
   private doUtteranceDone(u: Utterance): void {
+    this.convo('caller_audio', { state: 'stop', src: 'transcript' });
     const cur = this.curUtt;
     if (!u.text || !cur || cur.at !== u.at) return;
     // The tail of the confirming question ("say breathing normally") can be heard as the caller. Words that are
@@ -1492,7 +1517,7 @@ export class AgentSession {
     // A text session's brain may answer an utterance with no tool at all; the keyword coach then takes only the caller's latest
     // words, never an older sentence applied to a state it has since moved on from.
     if (this.textBrain && seq !== this.agent.callerSeq) return;
-    this.setListening('agent_down');
+    this.setListening('agent_down', 'no_agent_answer_in_time');
     if (echo) return; // never feed the fallback the coach's own voice
     const match = matchIntent(text, this.lang);
     if (!match) return;
@@ -1549,11 +1574,26 @@ export class AgentSession {
 
   // ----- the voice's own speech (guard)
 
+  /** The voice's floor in the conversation log: starts with its first words, ends 1.5 s after its last (estimated: no audio event exists). */
+  private voiceFloor(): void {
+    if (!this.voiceFloorOpen) {
+      this.voiceFloorOpen = true;
+      this.convo('floor', { who: 'voice', state: 'start' });
+    }
+    if (this.voiceFloorH != null) this.d.timers.clear(this.voiceFloorH);
+    this.voiceFloorH = this.setT(() => {
+      this.voiceFloorH = null;
+      this.voiceFloorOpen = false;
+      this.convo('floor', { who: 'voice', state: 'end', est: 1 });
+    }, 1500);
+  }
+
   private onOutputDelta(ev: any): void {
     if (typeof ev.delta !== 'string') return;
     void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
     this.lastVoiceAt = this.d.now();
+    this.voiceFloor();
     this.markReplied('live');
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
@@ -1941,6 +1981,11 @@ export class AgentSession {
     }
     if (!u.fromCaller) return;
     const phase = this.agent.coach.phase;
+    // The breathing guidance is given only when the caller says they are not sure, or describes gasping or snoring: never recited.
+    if (this.freeFlow() && phase === 'ASK_BREATHING' && !this.guidanceGiven && NOT_SURE_RE.test(u.text)) {
+      this.guidanceGiven = true;
+      this.hint('Say in one short sentence: gasping or snoring is not normal breathing. If they are not sure, that is fine: say not sure.');
+    }
     if (isConfirmPhase(phase)) {
       // An agent-asked question is the server's to answer (even when it ignores this utterance, e.g. one that began before the
       // question finished): the keyword fallback never gets to turn it into a stop.
@@ -2365,7 +2410,7 @@ export class AgentSession {
           this.startTimer('answer', e.timeoutMs, true);
           break;
         case 'timer':
-          this.startTimer(e.id, e.id === 'confirm' && this.textBrain ? Math.max(e.ms, TEXT_CONFIRM_MS) : e.ms, e.afterSpeech === true);
+          this.startTimer(e.id, e.id === 'confirm' && this.textBrain ? Math.max(e.ms, TEXT_CONFIRM_MS) : e.id === 'encourage' && this.freeFlow() ? Math.max(e.ms, ENCOURAGE_EVERY_MS) : e.ms, e.afterSpeech === true);
           break;
         case 'clearTimer':
           this.clearTimer(e.id);
@@ -2399,7 +2444,9 @@ export class AgentSession {
     // On the web coach the practice-mode line is never spoken either: it is noise in front of the hand-placement instruction.
     if (this.freeFlow() && id === 'ALERT_PRACTICE') return;
     // The opening questions are never asked again once compressions run (a re-asked "are they responding?" over the count).
-    if (this.transport && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
+    if ((this.transport || this.freeFlow()) && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
+    // On the web coach the only instruction clip once compressions run is POSITION, once: START repeats what the voice already says.
+    if (this.freeFlow() && id === 'START') return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
       this.confirmText.set(confirmationId, text);
@@ -2416,10 +2463,20 @@ export class AgentSession {
       if (this.coachRecent.length > 20) this.coachRecent.shift();
     }
     if (!this.textBrain && !openingQuestion && !FIXED_LINES.includes(id)) {
+      let say = text;
+      if (this.freeFlow() && (lang === 'en' || lang === 'hi') && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) {
+        // One short question, then silence. The re-ask (at most one per question) is worded differently.
+        const n = this.askCount.get(id) ?? 0;
+        this.askCount.set(id, n + 1);
+        if (n >= 2) return;
+        say = (n === 0 ? SHORT_Q : REASK_Q)[lang][id]!;
+        this.questionHintUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+      }
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
-      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, say) });
       return;
     }
+    if (openingQuestion && id === 'ASK_RESPONSIVE') this.askCount.set(id, 1);
     if (asClip) {
       if (this.textBrain) this.dropStalePrompts(id);
       const item = { line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) };
@@ -2547,6 +2604,7 @@ export class AgentSession {
     }
     this.markReplied('clip');
     this.convo('coach_clip', { line: c.line, lang: c.lang, text, ...(c.confirmationId !== undefined ? { confirmation: c.confirmationId } : {}) });
+    this.convo('floor', { who: c.line, state: 'start' });
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
@@ -2602,6 +2660,7 @@ export class AgentSession {
   private finishClip(ended: boolean): void {
     this.openingClipPending = false;
     if (this.clipPlaying) {
+      this.convo('floor', { who: this.clipPlaying.line, state: 'end', ...(ended ? {} : { cut: 1 }) });
       this.d.timers.clear(this.clipPlaying.h);
       if (this.clipPlaying.confirmationId !== undefined) this.gate?.clipFinished(ended ? 'ended' : 'fallback');
       // The 8 seconds of possible echo run from when the clip ended.
@@ -2639,6 +2698,16 @@ export class AgentSession {
         this.confirmHolds++;
         this.setTimer('confirm', CONFIRM_HOLD_MS);
         return;
+      }
+      if (id === 'answer' && this.freeFlow()) {
+        // Re-ask only after REASK_AFTER_SILENCE_MS of real silence: since the end of the last clip, the last word the voice said
+        // (its own transcript, not an estimate) and the caller's last words. A caller who is speaking is never talked over.
+        const now = this.d.now();
+        const since = now - Math.max(this.lastClipEndAt, this.lastVoiceAt, this.lastCallerDoneAt);
+        if (this.clipPlaying || this.callerSpeaking() || since < REASK_AFTER_SILENCE_MS) {
+          this.setTimer('answer', this.clipPlaying || this.callerSpeaking() ? 1000 : REASK_AFTER_SILENCE_MS - since + 50);
+          return;
+        }
       }
       if (id === 'confirm') {
         this.confirmHolds = 0;
@@ -2684,7 +2753,18 @@ export class AgentSession {
   private afterChange(): void {
     const phase = this.agent.coach.phase;
     if (phase !== this.lastPhase) {
+      const was = this.lastPhase;
       this.lastPhase = phase;
+      // What the voice was asked to say for the old phase is dropped: it is muted until that utterance would have ended or
+      // 1.5 s, whichever is sooner, and nothing for the old phase is queued after this (the question lines are refused above).
+      if (this.freeFlow() && was !== phase && (was === 'ASK_RESPONSIVE' || was === 'ASK_BREATHING' || was === 'CONSCIOUS' || was === 'POSITION') && !isConfirmPhase(phase)) {
+        const left = this.questionHintUntil - this.d.now();
+        if (left > 0 && this.sbUp) {
+          this.emit({ event: 'mute', data: { ms: Math.min(1500, left) } });
+          this.spokenUntil = Math.min(this.spokenUntil, this.d.now());
+        }
+        this.questionHintUntil = 0;
+      }
       if (!isConfirmPhase(phase)) this.confirmHolds = 0;
       // Any way a stop attempt ends (accepted, refused back to compressions, window closed, a button) gives the next one its re-ask.
       if (!isConfirmPhase(phase) && !this.reAsking) this.reAsked = false;
