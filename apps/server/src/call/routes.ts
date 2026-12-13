@@ -120,6 +120,13 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   agent.setExternalLoad(() => byIncident.size);
   const numberKey = (n: string) => createHmac('sha256', config.cookieSecret).update(n).digest('hex');
 
+  /** Only used when a webhook is refused: one secret-free line says why (see diagnoseWebhook). */
+  const verifyCtx = (req: FastifyRequest) => {
+    const host = req.headers.host;
+    const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
+    return { log: (line: string) => req.log.warn(line), ...(host ? { host } : {}), ...(q ? { query: q } : {}) };
+  };
+
   const finish = (c: CallRec) => {
     if (c.ended) return;
     c.ended = true;
@@ -141,7 +148,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
 
   app.post('/api/call/answer', async (req, reply) => {
     const form = formOf(req.body);
-    if (!vobiz || !publicUrl || !vobiz.verifyWebhook(req.headers, form, `${publicUrl}/api/call/answer`)) return reply.code(403).send({ error: 'forbidden' });
+    if (!vobiz || !publicUrl || !vobiz.verifyWebhook(req.headers, form, `${publicUrl}/api/call/answer`, verifyCtx(req))) return reply.code(403).send({ error: 'forbidden' });
     const refuse = () => reply.type('text/xml; charset=utf-8').send(vobiz.hangupXml());
     // A withheld number is still answered: an emergency line does not hang up on hidden caller id. Such a call has
     // no number to text and is not lumped with other withheld ones in the per-number limits.
@@ -259,7 +266,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
 
   app.post('/api/call/hangup', async (req, reply) => {
     const form = formOf(req.body);
-    if (!vobiz || !publicUrl || !vobiz.verifyWebhook(req.headers, form, `${publicUrl}/api/call/hangup`)) return reply.code(403).send({ error: 'forbidden' });
+    if (!vobiz || !publicUrl || !vobiz.verifyWebhook(req.headers, form, `${publicUrl}/api/call/hangup`, verifyCtx(req))) return reply.code(403).send({ error: 'forbidden' });
     // Always 200 for a signed request: Vobiz retries anything else.
     const c = form.CallUUID ? byCallId.get(form.CallUUID) : undefined;
     if (c?.bridge) c.bridge.onVobizClosed();
