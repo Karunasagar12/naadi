@@ -430,6 +430,20 @@ describe('a text session', () => {
       expect(fake.decideCalls.slice(before).some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
     });
 
+    it('a mid-sentence flag ends with its question: a report made after the window lapsed is not held against it', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));
+      await flush();
+      clock.advance(TEXT_CONFIRM_MS + 100); // the confirm window closes: keep-going, back to compressions
+      await flush();
+      expect(s.agentState.coach.phase).toBe('CPR');
+      const asks = plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length;
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd });
+      await flush();
+      expect(ledger().some((l) => /^spoke_during_question/.test(l.summary))).toBe(false);
+      expect(plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length).toBe(asks);
+    });
+
     it('a new question period forgets a mid-sentence flag from the last one', async () => {
       const qEnd = await askedAndClosed();
       s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));

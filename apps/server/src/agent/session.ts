@@ -515,6 +515,8 @@ export class AgentSession {
     // The speech path gives the server time of the audio the words came from, or null when they may not be a reply: heard while a
     // confirming question was open, or not tied to the audio clock. Null means the earliest possible moment, which can never
     // answer a question. The first words after a question that the caller began during it are not a reply either.
+    // The mid-sentence flag belongs to the question that is still open: once its window has closed it is over.
+    if (!isConfirmPhase(this.agent.coach.phase) || this.agent.confirmation === null) this.midSentence = null;
     let bound = at !== null && Number.isFinite(at);
     const afterMidSentence = bound && this.midSentence !== null && meta.duringQuestion !== true;
     if (afterMidSentence) bound = false;
