@@ -2251,6 +2251,11 @@ export class AgentSession {
   private nextClip(): void {
     // After compressions started the spoken count gets 8 s to itself between instruction clips. A confirming question
     // (always first in the queue) and every other clip are never held.
+    // A held instruction is stale once the phase has moved on from plain compressions (a stop question is open, or they stopped):
+    // it is dropped, never played over the reply window or the recovery line.
+    if (this.freeFlow() && this.instrThisCpr && this.agent.coach.phase !== 'CPR') {
+      this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !INSTRUCTION_CLIPS.includes(c.line));
+    }
     const head = this.clipQueue[0];
     if (head && head.confirmationId === undefined && INSTRUCTION_CLIPS.includes(head.line) && this.instrThisCpr && this.agent.coach.beatOn && this.freeFlow()) {
       const wait = this.lastClipEndAt + SPOKEN_COUNT_ALONE_MS - this.d.now();

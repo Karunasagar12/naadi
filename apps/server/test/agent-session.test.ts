@@ -2530,6 +2530,20 @@ describe('instruction clips are paced once compressions run', () => {
     expect(plays()).not.toContain('POSITION');
   });
 
+  it('an instruction still waiting when the stop question opens is dropped: it never plays over the reply window or after the stop', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    clock.advance(5000);
+    s.onClipEnded('ALERT_PRACTICE');
+    clock.advance(8100); // POSITION plays
+    s.onClipEnded('POSITION'); // START is now held
+    await say('he is breathing now');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    clock.advance(20_000);
+    expect(plays()).not.toContain('START');
+  });
+
   it('a clip that is not an instruction (keep going) is never held', async () => {
     await toCpr();
     voice('You can stop now.');
