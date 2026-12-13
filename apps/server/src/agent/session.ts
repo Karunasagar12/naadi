@@ -137,7 +137,7 @@ const SENTENCE_QUIET_MS = 900;
 
 export type Step = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
 export type ListeningStatus = 'on' | 'off' | 'agent_down';
-export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
+export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset' | 'yes' | 'no';
 /** Reasons the session itself adds to the gate's `RefusalReason`s. */
 export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback' | 'not_floor_holder' | 'link_limit' | 'send_failed';
 type AnyRefusal = RefusalReason | SessionRefusal;
@@ -298,6 +298,8 @@ const BUTTON_TEXT: Record<ButtonAction, string> = {
   ready: 'my hands are ready',
   resume: 'start CPR again',
   reset: 'start over',
+  yes: 'yes (awake, or breathing normally)',
+  no: 'no (no response, or not breathing or not sure)',
 };
 
 type Answer = { choice: string; confidence: number };
@@ -1187,6 +1189,8 @@ export class AgentSession {
       : action === 'ready' ? { type: 'READY', now }
       : action === 'resume' ? { type: 'RESUME', now }
       : action === 'reset' ? { type: 'RESET' }
+      // The two answer buttons on the question screens: the same intents as saying yes or no, and only while a question is open.
+      : (action === 'yes' || action === 'no') && (this.agent.coach.phase === 'ASK_RESPONSIVE' || this.agent.coach.phase === 'ASK_BREATHING') ? { type: 'INTENT', intent: action === 'yes' ? 'YES' : 'NO', source: 'button', now }
       : null;
     if (!ev) return;
     const phaseBefore = this.agent.coach.phase;

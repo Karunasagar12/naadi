@@ -2904,3 +2904,65 @@ describe('Codex review of 544f542: escalation, stale guiding clips, the micropho
     expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(0);
   });
 });
+
+
+describe('calm first minute: answers by button, and what counts as a reply', () => {
+  it('"Yes, awake" and "No response" go through the machine like the spoken answers', async () => {
+    await begin();
+    s.onButton('yes');
+    expect(lastState().phase).toBe('CONSCIOUS');
+    make();
+    await begin();
+    s.onButton('no');
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    s.onButton('yes'); // "Yes, breathing"
+    expect(lastState().phase).toBe('RECOVERY');
+    make();
+    await begin();
+    s.onButton('no');
+    s.onButton('no'); // "Not breathing or not sure": CPR is the safe answer
+    expect(lastState().phase).toBe('POSITION');
+  });
+
+  it('the answer buttons do nothing once the position or compressions have begun (a stray yes cannot start or stop anything)', async () => {
+    await toCpr();
+    const before = lastState();
+    s.onButton('yes');
+    s.onButton('no');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    expect(lastState().version).toBe(before.version);
+  });
+
+  it('an instruction or question clip that is playing is not a reply to a lost caller: the guide still comes', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    (s as any).playClip('CALM_TAP');
+    expect(s.playingClip).toBe('CALM_TAP');
+    await say("I don't know what to do");
+    clock.advance(3200);
+    s.onClipEnded('CALM_TAP');
+    expect(plays()).toContain('CALM_GUIDE_RESPONSIVE');
+  });
+
+  it('a guide that is already playing is a reply: no second guide', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    (s as any).playClip('CALM_GUIDE_RESPONSIVE');
+    await say("I don't know what to do");
+    clock.advance(3200);
+    s.onClipEnded('CALM_GUIDE_RESPONSIVE');
+    expect(plays().filter((l) => l === 'CALM_GUIDE_RESPONSIVE')).toHaveLength(1);
+  });
+
+  it('the practice alert is never spoken on the web coach, and the position lines come before the first Start line', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    drainClips();
+    const p = plays();
+    expect(p).not.toContain('ALERT_PRACTICE');
+    expect(p.indexOf('CALM_FLAT')).toBeLessThan(p.indexOf('CALM_KNEEL'));
+    expect(p.indexOf('CALM_KNEEL')).toBeLessThan(p.indexOf('CALM_HANDS'));
+    expect(p.indexOf('CALM_HANDS')).toBeLessThan(p.indexOf('CALM_START'));
+  });
+});

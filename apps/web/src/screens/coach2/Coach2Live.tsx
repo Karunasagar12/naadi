@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { isCalmLang, CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { MicMonitor, type MicState } from '../../lib/coach2-mic';
 import { applies, initialMachine, reduceStart, type StartEffect, type StartEvent, type StartMachine } from '../../lib/coach2-mode';
 import { Coach2View, type Status } from './Coach2View';
@@ -513,7 +513,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
 
   const status: Status = chipStatus(view, micBad);
   // With the session gone the buttons still work: they act on the local count.
-  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
+  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume' | 'yes' | 'no') => {
     // A stop button is final for the start machine: nothing the connection does afterwards restores the count.
     if (liveLimit.current && (a === 'breathing' || a === 'crew')) dispatchStart({ t: 'stop' });
     const plan = pressPlan(viewRef.current, connRef.current !== null);
@@ -539,6 +539,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         onStart={start}
         onBreathing={() => press('breathing')}
         onCrew={() => press('crew')}
+        onAnswer={(a) => press(a)}
+        calm={isCalmLang(lang) && !isTextLang(lang)}
         onPrimary={(a) => press(a as 'ready' | 'not_breathing' | 'resume')}
         leashHref={leashToken ? `/leash/${leashToken}` : null}
         soundBlocked={blocked ? { onTap: () => void resume.tap(audioRef.current!) } : null}
