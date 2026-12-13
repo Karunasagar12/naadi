@@ -8,8 +8,9 @@ import type { AgentSession } from './session.js';
 import { TEXT_LANGS, reasoningBrain } from './text-transport.js';
 
 /**
- * The two routes of the text transport (see text-transport.ts): start a text session, and post each finished transcript. The
- * stream, played, clip-ended and button routes are the ones every session has.
+ * The route of the text transport (see text-transport.ts): start a text session. There is no route to post what the caller said:
+ * the server's own speech proxy hears the microphone and hands each transcript to the session. The stream, played, clip-ended,
+ * button and end routes are the ones every session has.
  */
 
 export interface TextHub {
@@ -29,8 +30,6 @@ export interface TextRouteDeps {
 }
 
 const TextSessionZ = z.object({ lang: z.enum(TEXT_LANGS), cprRunning: z.boolean().optional() });
-/** `agoMs`: how long ago the caller began speaking, as the browser measured it. */
-const UtteranceZ = z.object({ text: z.string().min(1).max(500), agoMs: z.number().min(0).max(30_000).optional() });
 
 export function registerTextRoutes(d: TextRouteDeps): void {
   const { app, ctx } = d;
@@ -43,7 +42,7 @@ export function registerTextRoutes(d: TextRouteDeps): void {
     const body = TextSessionZ.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'bad_request' });
     // Listening goes through the speech proxy: without it these languages have no way in.
-    if (!d.openai || !ctx.config.sttProvider) return reply.code(503).send({ reason: 'agent_unavailable' });
+    if (!d.openai || ctx.config.sttProvider !== 'elevenlabs') return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = d.hubFor(inc.id);
     if (hub.session?.live || hub.reviving) return reply.code(409).send({ error: 'session_live' });
     if (hub.session && !hub.session.isClosed && hub.session.isStarted) return reply.code(503).send({ reason: 'agent_unavailable' });
@@ -61,18 +60,5 @@ export function registerTextRoutes(d: TextRouteDeps): void {
       undo();
       return reply.code(503).send({ reason: 'agent_unavailable' });
     }
-  });
-
-  app.post<{ Params: { id: string } }>('/api/agent/:id/utterance', async (req, reply) => {
-    if (ctx.limitedEvents(req, reply)) return;
-    const inc = ctx.incidentFor(req);
-    if (!inc) return reply.code(404).send({ error: 'not_found' });
-    const body = UtteranceZ.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
-    const session = d.hubFor(inc.id).session;
-    if (!session) return reply.code(404).send({ error: 'no_session' });
-    if (!session.isText) return reply.code(409).send({ error: 'not_a_text_session' });
-    if (!session.textUtterance(body.data.text, body.data.agoMs ?? 0)) return reply.code(410).send({ error: 'no_live_session' });
-    return reply.code(204).send();
   });
 }

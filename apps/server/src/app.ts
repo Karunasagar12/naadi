@@ -22,6 +22,7 @@ import {
 } from './security.js';
 import { NetworkSim, type StaffAction } from './sim.js';
 import { scribeSession } from './scribe.js';
+import { TextAudioPath } from './agent/text-path.js';
 import { VoiceCache, defaultSynth, elevenErrors, type Synth } from './voices.js';
 import { registerAgentRoutes, type AgentDeps } from './agent/routes.js';
 import { registerCallRoutes, type CallDeps } from './call/routes.js';
@@ -336,6 +337,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (ev) addTranslation(inc, ev);
     };
     if (config.sttProvider === 'elevenlabs') {
+      // An incident with a text session (the agent coach in Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi) listens through
+      // the server's own path: the microphone is gated while a confirming question plays, and each transcript is tied to the audio
+      // it came from and handed to the session here, never by the browser. Every other incident is untouched.
+      const text = agentRoutes.textSessionOf(inc.id);
+      const path = text?.micGate ? new TextAudioPath({ now: Date.now, gate: text.micGate, scribe: () => s, deliver: (t, at, meta) => void text.textUtterance(t, at, meta) }) : null;
       const s = scribeSession({
         key: config.elevenKey!,
         url: config.elevenSttUrl,
@@ -343,20 +349,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         log,
         done,
         out: (m) => {
-          if (m.kind === 'final') onFinal(m.text, m.lang ?? current, null);
+          if (m.kind === 'clock_reset') path?.clockReset();
+          else if (m.kind === 'final' && path) path.onFinal({ text: m.text, ...(m.words ? { words: m.words } : {}) });
+          else if (m.kind === 'final') onFinal(m.text, m.lang ?? current, null);
           else if (m.kind === 'partial') out({ type: 'partial', text: m.text });
           else if (m.kind === 'error') out({ type: 'error', error: m.error });
           else out({ type: m.kind });
         },
       });
       return {
-        audio: (buf: Buffer) => s.audio(buf),
+        audio: (buf: Buffer) => (path ? path.audio(buf) : s.audio(buf)),
         setLang(l: Lang) {
           current = l;
           s.setLang(l);
         },
         ping() {},
-        close: () => s.close(),
+        close: () => {
+          path?.dispose();
+          s.close();
+        },
       };
     }
     const url = `${config.sttUrl}?${sttParams(current, current ? keyterms(current) : []).toString()}`;

@@ -38,6 +38,7 @@ import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utte
 import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
 import type { TextBrain } from './text-transport.js';
+import { MicGate, type GateNote } from './mic-gate.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -166,7 +167,7 @@ export const FIXED_LINES: readonly LineId[] = [
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
   'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim', 'server_check',
-  'floor', 'call', 'send_link', 'end_call',
+  'floor', 'call', 'send_link', 'end_call', 'mic_gate',
 ]);
 
 /**
@@ -284,6 +285,8 @@ export class AgentSession {
   private sbLost = false;
   /** Set by `startText`: this session listens through text utterances, and its brain only chooses tools. */
   private textBrain: TextBrain | null = null;
+  /** A text session's gate on the caller's microphone while a confirming question plays (see mic-gate.ts). */
+  private gate: MicGate | null = null;
   /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
   private liveEnded = false;
   private openaiClosed = false;
@@ -480,6 +483,7 @@ export class AgentSession {
     if (this.started) throw new Error('session already started');
     this.started = true;
     this.textBrain = brain;
+    this.gate = new MicGate(this.d.now, this.d.timers, (n) => this.noteGate(n));
     this.utter = new Utterances();
     this.connectedAt = this.d.now();
     this.gen++;
@@ -495,21 +499,32 @@ export class AgentSession {
   }
 
   /**
-   * One finished utterance from the caller, as text. The sequence and the clock are the server's own: `agoMs` (how long ago the
-   * caller began speaking, from the browser) only moves the start earlier, never later than now, so an utterance that began while
-   * the confirming question was still playing is judged as one that did. Returns false when this session cannot take it.
+   * One finished utterance from the caller, as text, from the server's own speech proxy. The sequence and the clock are the
+   * server's own; nothing the browser measured is used. Returns false when this session cannot take it.
    */
-  textUtterance(text: string, agoMs = 0): boolean {
+  textUtterance(text: string, at: number | null, meta: { beforeQuestion?: boolean } = {}): boolean {
     if (!this.textBrain || this.closed || this.liveEnded || typeof text !== 'string') return false;
     const clean = text.trim();
     if (!clean) return false;
     const now = this.d.now();
-    const ago = Number.isFinite(agoMs) ? Math.min(Math.max(agoMs, 0), 30_000) : 0;
-    const at = Math.max(now - ago, this.connectedAt);
+    // The speech proxy gives the server time of the audio the words came from, or null when it cannot tie them to audio sent after
+    // the latest question: then the words are taken as spoken at the earliest possible moment, which can never answer a question.
+    const start = at === null || !Number.isFinite(at) ? this.connectedAt : Math.min(Math.max(at, this.connectedAt), now);
     this.armIdle();
-    this.onUtteranceStart(at);
-    this.onUtteranceDone({ text: clean.slice(0, 2000), at, endedAt: now });
+    this.onUtteranceStart(start);
+    this.onUtteranceDone({ text: clean.slice(0, 2000), at: start, endedAt: now });
+    if (meta.beforeQuestion) this.d.trace?.({ t: now, type: 'server.utterance_before_question', phase: this.agent.coach.phase });
     return true;
+  }
+
+  /** A dropped period of the caller's microphone (a confirming question played), written to the ledger. */
+  private noteGate(n: GateNote): void {
+    const why = n.reason === 'clip_ended' ? 'question ended' : n.reason === 'clip_gave_up' ? 'clip never reported ended' : 'safety limit';
+    this.pushLedger({
+      at: n.endedAt, version: this.agent.version, tool: 'mic_gate', accepted: true,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+      summary: `listening paused ${((n.endedAt - n.startedAt) / 1000).toFixed(1)} s while the confirming question played: microphone not forwarded (${why})`,
+    });
   }
 
   /**
@@ -672,6 +687,7 @@ export class AgentSession {
   close(reason = 'closed'): void {
     if (this.closed) return;
     this.closed = true;
+    this.gate?.dispose();
     this.expectedClose = true;
     const t = this.d.timers;
     for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
@@ -696,6 +712,11 @@ export class AgentSession {
   get language(): 'en' | 'hi' {
     // Only the phone line reads this, and a call is always English or Hindi.
     return this.lang === 'hi' ? 'hi' : 'en';
+  }
+
+  /** The gate the speech proxy obeys for this session's microphone (text sessions only). */
+  get micGate(): MicGate | null {
+    return this.gate;
   }
 
   /** A session with no Live voice: the caller's words arrive as text and every line is a recorded clip. */
@@ -2018,6 +2039,8 @@ export class AgentSession {
     this.clipPlaying = { line: c.line, lang: c.lang, h, text, entry, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) };
     // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
     if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
+    // The question is going to the browser now: from this moment the microphone is not forwarded to listening (text sessions).
+    if (c.confirmationId !== undefined) this.gate?.questionSent();
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
@@ -2073,6 +2096,7 @@ export class AgentSession {
   private finishClip(ended: boolean): void {
     if (this.clipPlaying) {
       this.d.timers.clear(this.clipPlaying.h);
+      if (this.clipPlaying.confirmationId !== undefined) this.gate?.clipFinished(ended ? 'ended' : 'fallback');
       // The 8 seconds of possible echo run from when the clip ended.
       this.clipPlaying.entry.end = this.d.now();
       if (ended) this.clipPlaying.entry.at = this.d.now();

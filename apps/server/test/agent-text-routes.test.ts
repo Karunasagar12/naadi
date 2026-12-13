@@ -85,35 +85,17 @@ describe('text session routes', () => {
     expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' })).status).toBe(409);
   });
 
-  it('takes a finished transcript as a caller utterance (204) and the server starts the count from it', async () => {
+  it('has no route for posting what the caller said: the server hears the microphone itself', async () => {
     await boot();
     const inc = await incident();
-    fake.decisions = [{ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.95 }];
     await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' });
-    const r = await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'அவர் மயங்கி விழுந்துட்டார், மூச்சு இல்ல', agoMs: 800 });
-    expect(r.status).toBe(204);
-    await new Promise((x) => setTimeout(x, 50));
-    expect(fake.decideCalls.length).toBeGreaterThan(0);
-    expect(fake.decideCalls[0]!.input[0]).toEqual({ role: 'user', content: 'அவர் மயங்கி விழுந்துட்டார், மூச்சு இல்ல' });
+    for (const body of [{ text: 'அவர் மூச்சு விடுறாங்க' }, { text: 'x', agoMs: 100 }, {}]) expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, body)).status).toBe(404);
   });
 
-  it('refuses a malformed utterance, an unknown incident and a missing session', async () => {
-    await boot();
+  it('needs ElevenLabs listening specifically: a Sarvam-only server has no text sessions (503)', async () => {
+    await boot({ ELEVENLABS_API_KEY: '', SARVAM_API_KEY: 'sarvam-test-key' });
     const inc = await incident();
-    expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'ஐயோ' })).status).toBe(404); // no session yet
-    await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' });
-    for (const body of [{}, { text: '' }, { text: 5 }, { text: 'x'.repeat(501) }, { text: 'ஐயோ', agoMs: -1 }, { text: 'ஐயோ', agoMs: 31_000 }, { text: 'ஐயோ', agoMs: 'soon' }]) {
-      expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, body)).status, JSON.stringify(body)).toBe(400);
-    }
-    expect((await post(`/api/agent/${inc.id}/utterance`, null, { text: 'ஐயோ' })).status).toBe(404);
-  });
-
-  it('a Live (English) session takes no text utterances', async () => {
-    await boot();
-    const inc = await incident('practice', 'en');
-    const live = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en' });
-    expect(live.status).toBe(201);
-    expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'he collapsed' })).status).toBe(409);
+    expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' })).status).toBe(503);
   });
 
   it('accepts cprRunning (the Start tap began the count): the session starts with compressions running', async () => {
@@ -128,7 +110,6 @@ describe('text session routes', () => {
     const inc = await incident();
     await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' });
     expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(204);
-    expect((await post(`/api/agent/${inc.id}/utterance`, inc.token, { text: 'ஐயோ' })).status).toBe(410);
     expect((await post(`/api/agent/${inc.id}/text-session`, inc.token, { lang: 'ta' })).status).toBe(201);
     expect((await post(`/api/agent/${inc.id}/end`, null, {})).status).toBe(404);
   });

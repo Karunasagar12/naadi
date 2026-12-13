@@ -85,7 +85,7 @@ interface Hub {
 /** The screen has this long, after it joins a call's incident, to prove it can speak and hear. */
 export const HANDOVER_READY_MS = 15_000;
 
-export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; available(): boolean; hub: AgentHubApi } {
+export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; available(): boolean; hub: AgentHubApi; textSessionOf(id: string): AgentSession | null } {
   const { app, store } = ctx;
   const openai: OpenAIClient | null = ctx.deps.openai !== undefined ? ctx.deps.openai : ctx.config.openaiKey ? realOpenAI(ctx.config.openaiKey) : null;
   const now = ctx.deps.now ?? Date.now;
@@ -449,6 +449,11 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
 
   return {
     hub: hubApi,
+    /** The live text session of an incident, if it has one (the speech proxy listens for it differently). */
+    textSessionOf: (id: string): AgentSession | null => {
+      const s = hubs.get(id)?.session ?? null;
+      return s && s.isText && !s.isClosed ? s : null;
+    },
     /** Whether a new live session could start right now (what /api/config reports). */
     available: () => openai !== null && liveCount() < ctx.config.agentMaxSessions,
     closeAll() {

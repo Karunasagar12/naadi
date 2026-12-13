@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SPEECH_AGO_MS, MIN_SPEECH_AGO_MS, TextConnectError, connectTextAgent, sttListener, type ListenerHandlers } from '../coach2-text';
+import { TextConnectError, connectTextAgent, sttListener, type ListenerHandlers } from '../coach2-text';
 import type { ClientEvent, OpenStream } from '../agent-client';
 
 /** The browser side of the text transport. Nothing here touches a real network or microphone. */
@@ -76,23 +76,11 @@ describe('connectTextAgent', () => {
     expect(t.calls.some((c) => c.url.endsWith('/end'))).toBe(false);
   });
 
-  it('posts each finished transcript as an utterance with how long ago the caller began', async () => {
+  it('never sends what the caller said to the server: no utterance route, nothing the listener hears is posted', async () => {
     const t = setup();
     await connectTextAgent(t.deps);
-    t.handlers().onFinal('  அவர் மூச்சு விடுகிறார்  ', 2100);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(t.calls.at(-1)).toEqual({ url: '/api/agent/inc%201/utterance', body: { text: 'அவர் மூச்சு விடுகிறார்', agoMs: 2100 } });
-  });
-
-  it('never posts a blank transcript, and cuts a long one to what the server takes', async () => {
-    const t = setup();
-    await connectTextAgent(t.deps);
-    t.handlers().onFinal('   ', 1000);
-    t.handlers().onFinal('அ'.repeat(900), 1000);
-    await vi.advanceTimersByTimeAsync(0);
-    const utter = t.calls.filter((c) => c.url.endsWith('/utterance'));
-    expect(utter).toHaveLength(1);
-    expect(utter[0]!.body.text.length).toBe(500);
+    expect(t.calls.some((c) => /utterance/.test(c.url))).toBe(false);
+    expect(Object.keys(t.handlers())).toEqual(['onStatus']);
   });
 
   it('reports listening status on the same event channel the screen already reads', async () => {
@@ -161,9 +149,9 @@ describe('sttListener', () => {
     const client = { start: vi.fn(async () => undefined), stop: vi.fn(), reconnect: vi.fn() };
     let t = 10_000;
     const out: Array<[string, unknown]> = [];
-    const h: ListenerHandlers = { onStatus: (s) => out.push(['status', s]), onFinal: (x, ago) => out.push(['final', [x, ago]]) };
+    const h: ListenerHandlers = { onStatus: (s) => out.push(['status', s]) };
     const handle = sttListener({
-      ctx: {} as AudioContext, incident: { id: 'i', token: 't' }, lang: 'ta', mutedWhile, now: () => t,
+      ctx: {} as AudioContext, incident: { id: 'i', token: 't' }, lang: 'ta', mutedWhile,
       client: (a, x) => { audio = a; hh = x; return client; },
     })(h);
     return { handle, client, out, hh: () => hh, audio: () => audio, at: (ms: number) => { t = ms; } };
@@ -180,24 +168,11 @@ describe('sttListener', () => {
     expect(r.out.map((o) => o[1])).toEqual(['off', 'on', 'off', 'off', 'off', 'off']);
   });
 
-  it('measures how long ago the caller began from the first speech_start, never less than the transcript lag', () => {
+  it('does not report what was heard, nor any timing: a final transcript or a speech start from the client is dropped here', () => {
     const r = rig();
-    r.at(20_000);
-    r.hh().onSpeech(true);
-    r.hh().onSpeech(true); // a second start in the same utterance does not move it
-    r.at(23_000);
-    r.hh().onFinal({ text: 'x' });
-    r.at(30_000);
-    r.hh().onSpeech(true);
-    r.at(30_100);
-    r.hh().onFinal({ text: 'y' });
-    expect(r.out.filter((o) => o[0] === 'final').map((o) => o[1])).toEqual([['x', 3000], ['y', MIN_SPEECH_AGO_MS]]);
-  });
-
-  it('with no earlier partial it starts the speech earlier rather than later', () => {
-    const r = rig();
-    r.hh().onFinal({ text: 'z' });
-    expect(r.out.at(-1)).toEqual(['final', ['z', DEFAULT_SPEECH_AGO_MS]]);
+    r.hh().onFinal({ text: 'அவர் மூச்சு விடுறாங்க' });
+    r.hh().onSpeech?.(true);
+    expect(r.out.filter((o) => o[0] !== 'status')).toEqual([]);
   });
 
   it('the microphone stays open by default; mutedWhile gives the original coach\'s deaf-while-speaking behaviour', async () => {

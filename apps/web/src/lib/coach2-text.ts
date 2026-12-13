@@ -5,22 +5,16 @@ import { SttClient, type SttAudio, type SttStatus } from './stt';
 /**
  * Browser side of the text transport (Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi). There is no Live voice: the
  * microphone goes to the server's speech proxy (ElevenLabs Scribe), the same listening path the original coach uses
- * (`SttClient`), and every finished transcript is posted to the agent session as a caller utterance. The server decides
- * everything, plays nothing but recorded clips (announced on the same event stream), and stops CPR only by its own rules.
+ * (`SttClient`). Nothing the browser hears or measures is sent to the agent session: the server's own speech proxy gates the
+ * microphone while a confirming question plays, ties each transcript to the audio it came from and hands it to the session. The
+ * server decides everything, plays nothing but recorded clips (announced on the same event stream), and stops CPR only by its own rules.
  * Nothing here decides anything about CPR.
  */
 
 const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'floor', 'ledger', 'ended']);
 
-/** Used when the browser never saw the caller start (a transcript with no earlier partial): start earlier rather than later. */
-export const DEFAULT_SPEECH_AGO_MS = 1500;
-/** A reply began at least this long before its transcript arrived: the final transcript trails the speech. */
-export const MIN_SPEECH_AGO_MS = 900;
-
 export interface ListenerHandlers {
   onStatus(status: 'on' | 'off'): void;
-  /** One finished transcript, and how long ago (browser time) the caller began speaking. */
-  onFinal(text: string, agoMs: number): void;
 }
 export interface ListenerHandle {
   stop(): void;
@@ -61,11 +55,9 @@ export function sttListener(args: {
   incident: { id: string; token: string };
   lang: Lang;
   mutedWhile?: () => boolean;
-  now?: () => number;
   client?: (audio: SttAudio, h: ConstructorParameters<typeof SttClient>[3]) => Pick<SttClient, 'start' | 'stop' | 'reconnect'>;
 }): (h: ListenerHandlers) => ListenerHandle {
   return (h) => {
-    const now = args.now ?? (() => performance.now());
     const muted = args.mutedWhile ?? (() => false);
     const subs = new Set<(s: boolean) => void>();
     let prev = false;
@@ -85,17 +77,10 @@ export function sttListener(args: {
         return () => void subs.delete(fn);
       },
     };
-    let startedAt: number | null = null;
+    // Only the listening status is used. What was heard is never reported from here: the server hears it itself.
     const handlers = {
       onStatus: (s: SttStatus) => h.onStatus(s === 'listening' ? 'on' : 'off'),
-      onFinal: (heard: { text: string }) => {
-        const ago = startedAt === null ? DEFAULT_SPEECH_AGO_MS : Math.max(now() - startedAt, MIN_SPEECH_AGO_MS);
-        startedAt = null;
-        h.onFinal(heard.text, Math.round(ago));
-      },
-      onSpeech: (talking: boolean) => {
-        if (talking && startedAt === null) startedAt = now();
-      },
+      onFinal: () => undefined,
     };
     const make = args.client ?? ((a, hh) => new SttClient(a, args.incident, args.lang, hh));
     const client = make(audio, handlers as ConstructorParameters<typeof SttClient>[3]);
@@ -199,13 +184,7 @@ export async function connectTextAgent(d: TextConnectDeps): Promise<AgentConnect
     },
   );
 
-  listener = d.listen({
-    onStatus: (status) => d.onEvent({ event: 'listening', data: { status } }),
-    onFinal: (text, agoMs) => {
-      const t = text.trim().slice(0, 500);
-      if (t) post('utterance', { text: t, agoMs });
-    },
-  });
+  listener = d.listen({ onStatus: (status) => d.onEvent({ event: 'listening', data: { status } }) });
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),

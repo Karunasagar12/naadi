@@ -7,6 +7,7 @@ import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
 import { AgentSession, TEXT_CONFIRM_MS, type AgentStreamEvent } from '../src/agent/session.js';
 import { CONFIRM_TTL_MS } from '@naadi/core';
 import { TEXT_LANGS, reasoningBrain } from '../src/agent/text-transport.js';
+import { MIC_GUARD_MS } from '../src/agent/mic-gate.js';
 import { Store } from '../src/store.js';
 import { flush, makeClock } from './clock-util.js';
 
@@ -42,9 +43,9 @@ function make(lang: Lang = 'ta', agentTimeoutMs = 2500) {
 }
 
 /** The caller says something (already transcribed); the clock moves past the brain and the server checks. */
-async function says(text: string, agoMs = 0, advance = 300) {
+async function says(text: string, agoMs: number | null = 0, advance = 300) {
   endClips();
-  expect(s.textUtterance(text, agoMs)).toBe(true);
+  expect(s.textUtterance(text, agoMs === null ? null : clock.now() - agoMs)).toBe(true);
   await flush();
   clock.advance(advance);
   await flush();
@@ -111,7 +112,7 @@ describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
     // The opening line is playing, the first question waits behind it; the caller then says they collapsed.
     expect(plays().map((p) => p.line)).toEqual(['GREETING']);
     fake.decisions = [SIT('collapse_not_breathing')];
-    expect(s.textUtterance(P.collapse, 0)).toBe(true);
+    expect(s.textUtterance(P.collapse, clock.now())).toBe(true);
     await flush();
     clock.advance(300);
     await flush();
@@ -210,6 +211,129 @@ describe('a text session', () => {
     expect(plays().map((p) => p.line)).not.toContain('GREETING');
     expect(plays().map((p) => p.line)).not.toContain('ASK_RESPONSIVE');
     expect(ledger().some((l) => l.tool === 'start_compressions' && l.accepted)).toBe(true);
+  });
+
+  describe('the microphone gate (the server decides what can be a reply)', () => {
+    /** The browser finishes the clips ahead of the question, so the question clip itself is sent and playing. */
+    const untilQuestion = () => {
+      for (let i = 0; i < 20 && s.playingClip && s.playingClip !== 'ASK_STOP_BREATHING'; i++) s.onClipEnded(s.playingClip);
+    };
+    async function asked() {
+      fake.decisions = [SIT('collapse_not_breathing')];
+      await says(PHRASES.ta.collapse);
+      fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+      await says(PHRASES.ta.breathing, 0, 100);
+    }
+
+    it('the session has a gate; it drops when the confirming question clip is sent, not when it is only queued', async () => {
+      const gate = s.micGate!;
+      expect(gate.dropping).toBe(false);
+      fake.decisions = [SIT('collapse_not_breathing')];
+      await says(PHRASES.ta.collapse);
+      fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+      expect(s.textUtterance(PHRASES.ta.breathing, clock.now())).toBe(true);
+      await flush();
+      // The question is accepted but waits behind the position line that is playing: the microphone is still forwarded.
+      expect(s.playingClip).not.toBe('ASK_STOP_BREATHING');
+      expect(gate.dropping).toBe(false);
+      untilQuestion();
+      expect(s.playingClip).toBe('ASK_STOP_BREATHING');
+      expect(gate.dropping).toBe(true);
+    });
+
+    it('resumes 700 ms after the clip is reported ended, and ledgers the period', async () => {
+      await asked();
+      untilQuestion();
+      const gate = s.micGate!;
+      expect(gate.dropping).toBe(true);
+      clock.advance(6000);
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS - 1);
+      expect(gate.dropping).toBe(true);
+      clock.advance(1);
+      expect(gate.dropping).toBe(false);
+      const row = ledger().find((l) => l.tool === 'mic_gate');
+      expect(row).toBeDefined();
+      expect(row!.accepted).toBe(true);
+      expect(row!.summary).toMatch(/listening paused 6\.\d s while the confirming question played/);
+    });
+
+    it('a clip that is never reported ended: dropped until the session gives the clip up, then resumed, and the ledger says so', async () => {
+      await asked();
+      untilQuestion();
+      const gate = s.micGate!;
+      clock.advance(14_000);
+      expect(gate.dropping).toBe(true);
+      clock.advance(2000); // the clip fallback (15 s) plus the guard
+      expect(gate.dropping).toBe(false);
+      expect(ledger().find((l) => l.tool === 'mic_gate')!.summary).toMatch(/clip never reported ended/);
+    });
+
+    it('ordinary lines (not a confirming question) never drop the microphone', async () => {
+      const gate = s.micGate!;
+      fake.decisions = [SIT('collapse_not_breathing')];
+      await says(PHRASES.ta.collapse);
+      for (let i = 0; i < 6; i++) {
+        expect(gate.dropping).toBe(false);
+        endClips();
+      }
+      expect(ledger().some((l) => l.tool === 'mic_gate')).toBe(false);
+    });
+
+    it('FINDING 1: words the server could not tie to audio forwarded after the question (at = null) can never stop compressions, whatever Decisions says', async () => {
+      await asked();
+      untilQuestion();
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS + 200);
+      fake.decisions = [REPLY('clear_yes', 1)];
+      const before = fake.decideCalls.length;
+      expect(s.textUtterance(PHRASES.ta.breathing, null, { beforeQuestion: true })).toBe(true);
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(true);
+      expect(ledger().some((l) => l.tool === 'stop_cpr' && l.accepted)).toBe(false);
+      // The server does not even ask Decisions: the utterance is earlier than the question's end.
+      expect(fake.decideCalls.slice(before).some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
+    });
+
+    it('FINDING 2: the question\'s own fragment ("மூச்சு விடுறாங்க"), unbound, never stops compressions', async () => {
+      await asked();
+      untilQuestion();
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      clock.advance(MIC_GUARD_MS + 200);
+      fake.decisions = [REPLY('clear_yes', 1)];
+      expect(s.textUtterance('மூச்சு விடுறாங்க', null, { beforeQuestion: true })).toBe(true);
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(true);
+    });
+
+    it('a transcript bound to audio forwarded after the question (at after the guard) is evaluated and can stop', async () => {
+      await asked();
+      untilQuestion();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      played();
+      clock.advance(MIC_GUARD_MS + 1500);
+      fake.decisions = [REPLY('clear_yes')];
+      expect(s.textUtterance(PHRASES.ta.breathing, clock.now() - 500)).toBe(true);
+      await flush();
+      clock.advance(300);
+      await flush();
+      expect(state().counting).toBe(false);
+    });
+
+    it('closing the session ends any dropped period', async () => {
+      await asked();
+      untilQuestion();
+      const gate = s.micGate!;
+      expect(gate.dropping).toBe(true);
+      s.close();
+      expect(gate.dropping).toBe(false);
+    });
   });
 
   it('a text session\'s confirm window is longer than the machine\'s 7 s but ends before the confirmation expires', async () => {
@@ -334,9 +458,9 @@ describe('a text session', () => {
   });
 
   it('refuses an empty or blank utterance and one after it closed', async () => {
-    expect(s.textUtterance('   ')).toBe(false);
+    expect(s.textUtterance('   ', null)).toBe(false);
     s.close();
-    expect(s.textUtterance('ஐயோ')).toBe(false);
+    expect(s.textUtterance('ஐயோ', null)).toBe(false);
   });
 
   it('a session that is not a text session takes no text utterances', () => {
@@ -344,7 +468,7 @@ describe('a text session', () => {
     const inc = store.create('practice', 'en');
     const live = new AgentSession({ incidentId: inc.id, lang: 'en', openai: fake, store, emit: () => undefined, now: clock.now, timers: clock.timers, fixedLines: 'clip' });
     expect(live.isText).toBe(false);
-    expect(live.textUtterance('he collapsed')).toBe(false);
+    expect(live.textUtterance('he collapsed', null)).toBe(false);
     live.close();
   });
 
