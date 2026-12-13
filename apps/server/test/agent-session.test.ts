@@ -188,7 +188,7 @@ describe('start', () => {
     await begin();
     const thinking = sent().filter((m) => m.type === 'session.thinking.append');
     expect(thinking.length).toBeGreaterThan(0);
-    expect(thinking.some((m) => m.content.includes('Are they responding?'))).toBe(true); // one short question, not the long line
+    expect(thinking.some((m) => /Goal: find out whether the person responds/.test(m.content))).toBe(true); // a goal, not a line
     expect(thinking.some((m) => m.content.includes('Tap their shoulders'))).toBe(false);
   });
 
@@ -2317,7 +2317,7 @@ describe('free flow: calm opening, a more agentic middle', () => {
     await begin();
     const t = thinking();
     const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
-    const ask = t.findIndex((x) => x.includes('Are they responding?'));
+    const ask = t.findIndex((x) => /Goal: find out whether the person responds/.test(x));
     expect(calm).toBeGreaterThanOrEqual(0);
     expect(ask).toBeGreaterThan(calm);
     expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
@@ -2473,14 +2473,15 @@ describe('free flow: calm opening, a more agentic middle', () => {
 
   it('talk less: one short question, one re-ask worded differently only after 10 s of real silence, never a breathing question once compressions run', async () => {
     await begin();
-    const hints = () => thinking().filter((t) => /responding|wake up|Tap their/.test(t));
-    expect(hints().some((t) => /Are they responding\?/.test(t))).toBe(true);
+    const hints = () => thinking().filter((t) => /Goal: find out whether the person responds/.test(t));
+    expect(hints().length).toBeGreaterThan(0);
     expect(hints().some((t) => /Tap their shoulders/.test(t))).toBe(false);
+    const n0 = hints().length;
     clock.advance(9_000); // the machine's own timer (7 s) would have re-asked by now: real silence is not 10 s yet
-    expect(hints().some((t) => /wake up/.test(t))).toBe(false);
+    expect(hints().length).toBe(n0);
     clock.advance(4_000);
-    expect(hints().filter((t) => /wake up/.test(t))).toHaveLength(1);
-    expect(hints().some((t) => /Tap their/.test(t))).toBe(false);
+    expect(hints().length).toBe(n0 + 1);
+    expect(hints().at(-1)).toMatch(/already asked about this 1 time\(s\) without a clear answer: ask it a different, simpler way/);
   });
 
   it('the breathing guidance is given only when the caller says not sure, gasping or snoring', async () => {
@@ -2510,6 +2511,30 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(lines.some((l) => l.startsWith('floor') && /"who":"voice".*"state":"end"/.test(l))).toBe(true);
     expect(lines.some((l) => l.startsWith('caller_audio') && /"state":"start"/.test(l))).toBe(true);
     expect(lines.some((l) => l.startsWith('caller_audio') && /"state":"stop"/.test(l))).toBe(true);
+  });
+
+  it('a caller who already said the person does not respond is never asked whether they respond: the awake step is skipped through the gate, and the goal moves on', async () => {
+    const lines: string[] = [];
+    make({ convo: (l: any) => void lines.push(`${l.kind} ${JSON.stringify(l)}`) });
+    await begin();
+    await say("my dad collapsed, he's not responding");
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    expect(s.ledgerLog.some((l) => l.tool === 'report_responsive' && l.accepted && /server skip/.test(l.summary))).toBe(true);
+    expect(lines.some((l) => l.startsWith('memory') && /"responsive":"no"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('goal') && /breathing normally/.test(l))).toBe(true);
+    const g = thinking().filter((t) => /Goal: find out whether the person is breathing normally/.test(t)).at(-1)!;
+    expect(g).toMatch(/the person does NOT respond/);
+    expect(g).toMatch(/their dad/);
+    expect(g).toMatch(/Never ask for anything they have already told you/);
+    expect(thinking().filter((t) => /Goal: find out whether the person responds/.test(t) && /does NOT respond/.test(t))).toHaveLength(0);
+  });
+
+  it('a trained caller who gives the whole picture goes straight on: no awake question, no breathing question, compressions follow', async () => {
+    await begin();
+    await say("I'm a nurse, adult male, unresponsive, no pulse");
+    expect(['POSITION', 'CPR']).toContain(lastState().phase);
+    expect(thinking().filter((t) => /Goal: find out whether the person is breathing normally/.test(t))).toHaveLength(0);
+    expect(s.ledgerLog.some((l) => l.tool === 'report_breathing' && l.accepted && /server skip/.test(l.summary))).toBe(true);
   });
 
   it('a solo caller is never told to ask someone to call 108: speaker phone, a second phone if in reach, otherwise keep pushing; session_facts says alone', async () => {
@@ -2754,7 +2779,8 @@ describe('listen-fix: every caller utterance before compressions gets a spoken r
   it('the Live voice answers first: it is asked, in its own words, to answer warmly and steer back to the current question', async () => {
     await begin();
     await say("I don't know what to do");
-    expect(thinking().some((t) => /Answer it in one warm, brief sentence of your own/.test(t) && t.includes('Tap their shoulders'))).toBe(true);
+    expect(thinking().some((t) => /Goal: find out whether the person responds/.test(t) && /The caller just said: "I don't know what to do"/.test(t) && /first answer or acknowledge/i.test(t))).toBe(true);
+    expect(thinking().some((t) => t.includes('Tap their shoulders'))).toBe(false); // no line to recite
   });
 
   it('if the voice speaks within 3 s no recorded line is played', async () => {

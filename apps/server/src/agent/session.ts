@@ -35,6 +35,7 @@ import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor, callHint } from './prompts.js';
 import { guardClaims, guardComfort } from './claims.js';
 import { convoText, type ConvoLine } from './convo-log.js';
+import { describeMemory, emptyMemory, memoryDiff, noteMemory, type Memory } from './caller-memory.js';
 import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, signOfLife, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
@@ -370,6 +371,11 @@ export class AgentSession {
   private instrThisCpr = false;
   private readonly askCount = new Map<string, number>();
   private guidanceGiven = false;
+  /** What this caller has told us (server-built, for the life of the session only: no learning across callers). */
+  private mem: Memory = emptyMemory();
+  private memRecent: string[] = [];
+  private memPrev: { text: string; at: number } | null = null;
+  private goalNow: string | null = null;
   /** Until when the voice may still be saying a question hint for the phase it was asked in. */
   private questionHintUntil = 0;
   private voiceFloorOpen = false;
@@ -1464,6 +1470,7 @@ export class AgentSession {
     this.fallbackArgs.set(cur.seq, { text: u.text, echo });
     if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
     this.armFallback(cur.seq);
+    if (this.lastUtt!.fromCaller && this.freeFlow()) this.noteMem(u.text);
     this.serverTurn(this.lastUtt!);
     this.prevUtt = this.lastUtt!.fromCaller ? { text: u.text, doneAt: this.d.now() } : null;
     if (this.lastUtt!.fromCaller && this.freeFlow()) {
@@ -1967,6 +1974,65 @@ export class AgentSession {
 
   // ---------- the server's own checks: starting and stopping ----------
 
+  /** Read the caller's words into the session memory, and log a `memory` line whenever something is added or the read of the caller changes. */
+  private noteMem(text: string): void {
+    const before = this.mem;
+    // A sentence arrives in pieces ("he's not" / "responding" / "breathing"): the piece is read together with the one before it
+    // when that was said a moment ago.
+    const now = this.d.now();
+    const prev = this.memPrev && now - this.memPrev.at <= 6000 ? `${this.memPrev.text} ${text}` : text;
+    this.mem = noteMemory(before, prev, this.memRecent);
+    this.memPrev = { text, at: now };
+    this.memRecent.push(text);
+    if (this.memRecent.length > 4) this.memRecent.shift();
+    const d = memoryDiff(before, this.mem);
+    if (Object.keys(d).length) this.convo('memory', d);
+  }
+
+  /** What the agent is trying to find out now, from the phase. */
+  private goalFor(phase: Phase): string | null {
+    if (phase === 'ASK_RESPONSIVE') return 'find out whether the person responds';
+    if (phase === 'ASK_BREATHING') return 'find out whether the person is breathing normally';
+    return null;
+  }
+
+  private noteGoal(): void {
+    const g = this.goalFor(this.agent.coach.phase);
+    if (g !== this.goalNow) {
+      this.goalNow = g;
+      if (g) this.convo('goal', { goal: g });
+    }
+  }
+
+  /**
+   * Instead of a line to recite, the agent is given the GOAL, what is KNOWN and not yet known, what the caller just said and what
+   * was already asked, and chooses its own words. The gate, the server-driven start and stop and the confirming question are not
+   * touched: the agent still cannot start or stop compressions.
+   */
+  private goalHint(justSaid: string | null, asked: number): string {
+    const goal = this.goalFor(this.agent.coach.phase) ?? 'help them';
+    const { known, unknown } = describeMemory(this.mem, { alone: this.scene.secondPerson === null ? null : this.scene.secondPerson === false, called108: this.scene.called108 });
+    return [
+      `Goal: ${goal}.`,
+      `Known: ${known.length ? known.join('; ') : 'nothing yet'}.`,
+      `Not yet known: ${unknown.join('; ')}.`,
+      justSaid ? `The caller just said: "${justSaid.slice(0, 160)}".` : '',
+      asked > 0 ? `You have already asked about this ${asked} time(s) without a clear answer: ask it a different, simpler way, or offer the two answers (for example "Is his chest moving, yes or no?").` : '',
+      'Rules: first answer or acknowledge what the caller just said, in a few words. Never ask for anything they have already told you. One short question at a time, then stop and listen. If they sound panicked, slow down and give one tiny action. If they sound trained, skip the basics and confirm. Follow the language they use. Do not count aloud and do not say a script.',
+    ].filter(Boolean).join(' ');
+  }
+
+  /** The caller already told us what an opening question asks: the existing gate tools move the machine on (no new tool, no core change). */
+  private skipAnswered(): void {
+    if (!this.freeFlow() || this.transport) return;
+    if (this.agent.coach.phase === 'ASK_RESPONSIVE' && this.mem.responsive === 'no') {
+      this.serverTool({ tool: 'report_responsive', answer: 'no' }, 'server skip: the caller already said the person does not respond');
+    }
+    if (this.agent.coach.phase === 'ASK_BREATHING' && this.mem.breathing === 'not') {
+      this.serverTool({ tool: 'report_breathing', answer: 'not_normal' }, 'server skip: the caller already said the person is not breathing');
+    }
+  }
+
   /** A completed caller utterance: the two moments that must be reliable are decided here, not by the backend model. */
   private serverTurn(u: NonNullable<AgentSession['lastUtt']>): void {
     if (this.closed) return;
@@ -1985,6 +2051,8 @@ export class AgentSession {
       this.guidanceGiven = true;
       this.hint('Say in one short sentence: gasping or snoring is not normal breathing. If they are not sure, that is fine: say not sure.');
     }
+    if (PRE_CPR.includes(phase)) this.skipAnswered();
+    const phaseNow = this.agent.coach.phase;
     if (isConfirmPhase(phase)) {
       // An agent-asked question is the server's to answer (even when it ignores this utterance, e.g. one that began before the
       // question finished): the keyword fallback never gets to turn it into a stop.
@@ -1996,7 +2064,7 @@ export class AgentSession {
         }
       }
       void this.serverStop(u).catch((e) => this.serverFailed('stop', e));
-    } else if (PRE_CPR.includes(phase)) void this.serverStart(u).catch((e) => this.serverFailed('start', e));
+    } else if (PRE_CPR.includes(phaseNow)) void this.serverStart(u).catch((e) => this.serverFailed('start', e));
     else if (phase === 'CPR') this.serverAsk(u);
   }
 
@@ -2060,8 +2128,7 @@ export class AgentSession {
     // The caller has the floor: a timer-driven re-ask starts counting again after this, so it cannot talk over the reply.
     if (this.timerH.has('answer') || this.waiting.has('answer')) this.startTimer('answer', this.lastAnswerMs || 8000, true);
     // Live answers first, in its own words, and steers back to the question.
-    const q = lineText(this.lang, phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE');
-    this.hint(`The caller said something. Answer it in one warm, brief sentence of your own, then steer them back to the current question and ask it again in plain words: "${q}" If they sound lost, say you will guide them one step at a time. Do not count aloud.`);
+    this.hint(this.goalHint(u.text, this.askCount.get(phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE') ?? 0));
     this.setT(() => this.checkReplied(seq, phase), REPLY_WITHIN_MS);
   }
 
@@ -2463,10 +2530,12 @@ export class AgentSession {
       let say = text;
       if (this.freeFlow() && (lang === 'en' || lang === 'hi') && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) {
         // One short question, then silence. The re-ask (at most one per question) is worded differently.
+        // Never asked once the caller has already told us the answer.
+        if ((id === 'ASK_RESPONSIVE' && this.mem.responsive === 'no') || (id === 'ASK_BREATHING' && this.mem.breathing === 'not')) return;
         const n = this.askCount.get(id) ?? 0;
         this.askCount.set(id, n + 1);
-        if (n >= 2) return;
-        say = (n === 0 ? SHORT_Q : REASK_Q)[lang][id]!;
+        if (n >= 3) return;
+        say = this.goalHint(null, n);
         this.questionHintUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
       }
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
@@ -2790,6 +2859,7 @@ export class AgentSession {
         if (this.outH != null) this.d.timers.clear(this.outH);
         this.outH = null;
       }
+      this.noteGoal();
       this.persist({ kind: 'phase', phase }, this.d.now());
     }
     this.emitState();
