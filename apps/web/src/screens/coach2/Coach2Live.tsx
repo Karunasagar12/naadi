@@ -338,7 +338,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       void clips.play({ line: 'START', lang });
     } else if (openingAtTap) {
       openingClip.current = true;
-      void clips.play({ line: 'REASSURE', lang });
+      void clips.play({ line: 'CALM_OPEN', lang });
     }
     if (policy.liveLimit) {
       startLive({ mic, clips, muter, audioEl });

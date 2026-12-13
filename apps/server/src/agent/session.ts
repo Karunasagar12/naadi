@@ -61,15 +61,27 @@ const ASK_JOIN_MS = 3000;
 const CONFIRM_HOLD_MS = 1500;
 const FLOW_TICK_MS = 4000;
 /** The written instruction clips (alert, position, start): once compressions run, only one plays, and the next waits this long after any clip ended. */
-const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START'];
+const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START', 'CALM_FLAT', 'CALM_KNEEL', 'CALM_HANDS', 'CALM_START'];
+/** The Start line: the 8 s of room for the count begins after this one, never between the short setup lines before it. */
+const START_CLIPS: readonly LineId[] = ['START', 'CALM_START'];
+/** Recorded guiding lines: with the Live voice, the only things that count as a reply to a caller who is lost. */
+const GUIDE_CLIPS: readonly LineId[] = ['GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'CALM_GUIDE_RESPONSIVE', 'CALM_GUIDE_BREATHING'];
+/** The web coach's short lines (English and Hindi): what the machine's line becomes, played as clips in this order. */
+const CALM_SEQUENCE: Partial<Record<LineId, readonly LineId[]>> = {
+  GREETING: ['CALM_OPEN'],
+  ASK_RESPONSIVE: ['CALM_TAP', 'CALM_ASK_RESPONSIVE'],
+  ASK_BREATHING: ['CALM_LOOK', 'CALM_ASK_BREATHING'],
+  POSITION: ['CALM_FLAT', 'CALM_KNEEL', 'CALM_HANDS'],
+  START: ['CALM_START'],
+};
 export const SPOKEN_COUNT_ALONE_MS = 8000;
 /** Before compressions every completed caller utterance gets a spoken reply: Live first, a recorded guiding line if Live has not spoken within this. */
 export const REPLY_WITHIN_MS = 3000;
 /** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
-const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
+const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'CALM_TAP', 'CALM_ASK_RESPONSIVE', 'CALM_LOOK', 'CALM_ASK_BREATHING', 'CALM_GUIDE_RESPONSIVE', 'CALM_GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
 const VOICE_WAIT_MAX_MS = 6000;
 /** Guiding and re-ask clips belong to the questions before compressions: once they run, or inside a confirm window, they are dropped. */
-const REASK_CLIPS: readonly LineId[] = ['GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'ASK_RESPONSIVE', 'ASK_BREATHING'];
+const REASK_CLIPS: readonly LineId[] = ['GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'ASK_RESPONSIVE', 'ASK_BREATHING', 'CALM_TAP', 'CALM_ASK_RESPONSIVE', 'CALM_LOOK', 'CALM_ASK_BREATHING', 'CALM_GUIDE_RESPONSIVE', 'CALM_GUIDE_BREATHING'];
 /**
  * A text session's confirm window (the machine's is 7 s, counted from when the question's clip ends). The caller's reply is
  * only seen once Scribe has finalised it, about 0.8 s after they stop; in the Tamil run a 3.3 s reply that began 2 s after the
@@ -719,7 +731,7 @@ export class AgentSession {
         // recorded clips: the phone plays the calm line at the Start tap (`opened`), and the first question is a clip from here.
         const clipOpening = opened && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
         this.clipOpening = clipOpening;
-        this.skipLine = clipOpening ? 'REASSURE' : null;
+        this.skipLine = clipOpening ? 'CALM_OPEN' : null;
         try {
           this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
         } finally {
@@ -1966,8 +1978,10 @@ export class AgentSession {
     // The caller has the floor: a timer-driven re-ask starts counting again after this, so it cannot talk over the reply.
     if (this.timerH.has('answer') || this.waiting.has('answer')) this.startTimer('answer', this.lastAnswerMs || 8000, true);
     // Live answers first, in its own words, and steers back to the question.
-    const q = lineText(this.lang, phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE');
-    this.hint(`The caller said something. Answer it in one warm, brief sentence of your own, then steer them back to the current question and ask it again in plain words: "${q}" If they sound lost, say you will guide them one step at a time. Do not count aloud.`);
+    const calmQ = this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
+    const q = lineText(this.lang, phase === 'ASK_BREATHING' ? (calmQ ? 'CALM_ASK_BREATHING' : 'ASK_BREATHING') : calmQ ? 'CALM_ASK_RESPONSIVE' : 'ASK_RESPONSIVE');
+    const gasp = phase === 'ASK_BREATHING' ? ' If they say gasping, snoring or not sure, tell them gasping is not normal breathing, and that not sure is a fine answer.' : '';
+    this.hint(`The caller said something. Answer it in one warm, brief sentence of your own, then steer them back to the current question and ask it again in plain words: "${q}" If they sound lost, say you will guide them one step at a time. Do not count aloud.${gasp}`);
     this.setT(() => this.checkReplied(seq, phase), REPLY_WITHIN_MS);
   }
 
@@ -2000,8 +2014,12 @@ export class AgentSession {
   private checkReplied(seq: number, phase: Phase): void {
     if (this.closed || this.agent.coach.phase !== phase || this.agent.callerSeq !== seq) return;
     const r = this.utts.get(seq);
-    const spoke = r?.via !== undefined || this.clipPlaying !== null || this.clipQueue.length > 0;
-    if (!spoke) this.playClip(phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE');
+    // Only the Live voice or a guiding line is a reply to a lost caller: an instruction or question clip that happens to be playing is not.
+    const spoke = r?.via !== undefined || (this.clipPlaying !== null && GUIDE_CLIPS.includes(this.clipPlaying.line)) || this.clipQueue.some((c) => GUIDE_CLIPS.includes(c.line));
+    if (!spoke) {
+      const calm = this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
+      this.playClip(phase === 'ASK_BREATHING' ? (calm ? 'CALM_GUIDE_BREATHING' : 'GUIDE_BREATHING') : calm ? 'CALM_GUIDE_RESPONSIVE' : 'GUIDE_RESPONSIVE');
+    }
   }
 
   /** The browser's microphone report (permission, muted track, ended track, digital silence for 10 s). */
@@ -2329,8 +2347,19 @@ export class AgentSession {
   private say(machineId: LineId, lang: Lang, confirmationId?: number): void {
     // The machine's long confirming lines are replaced by the agent coach's short ones, whoever raised the question.
     // (On a phone call the question is the call's own recorded line, unchanged.)
-    const calmOpening = machineId === 'GREETING' && this.freeFlow() && (lang === 'en' || lang === 'hi');
-    const id: LineId = this.transport ? machineId : calmOpening ? 'REASSURE' : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
+    const calm = this.freeFlow() && (lang === 'en' || lang === 'hi');
+    // The web coach's short lines (English and Hindi): "they need CPR now, this is practice" is never spoken here, and the
+    // longer lines become short ones played in order as clips.
+    if (calm && machineId === 'ALERT_PRACTICE') return;
+    const seq = calm ? CALM_SEQUENCE[machineId] : undefined;
+    if (seq) {
+      if (this.skipLine === seq[0]) return;
+      for (const l of seq) this.clipQueue.push({ line: l, lang });
+      if (!this.clipPlaying) this.nextClip();
+      return;
+    }
+    const calmOpening = false;
+    const id: LineId = this.transport ? machineId : calm && machineId === 'ENCOURAGE_3' ? 'CALM_ENCOURAGE_3' : calmOpening ? 'REASSURE' : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
     if (this.skipLine === id) return;
     // A phone call is not a practice run in the caller's ears: nobody says "this is practice, no alert is sent" to a frightened caller.
     if (this.transport && id === 'ALERT_PRACTICE') return;
@@ -2454,7 +2483,7 @@ export class AgentSession {
       }
     }
     const c = this.clipQueue.shift();
-    if (c && INSTRUCTION_CLIPS.includes(c.line) && this.agent.coach.beatOn) this.instrThisCpr = true;
+    if (c && START_CLIPS.includes(c.line) && this.agent.coach.beatOn) this.instrThisCpr = true;
     if (!c) {
       this.clipPlaying = null;
       this.releaseWaiting();
@@ -2473,7 +2502,7 @@ export class AgentSession {
       if (!this.gate.open) this.midSentence = null; // a new question period: nothing carries over
       this.gate.questionSent();
     }
-    this.markReplied('clip');
+    if (GUIDE_CLIPS.includes(c.line)) this.markReplied('clip');
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 
