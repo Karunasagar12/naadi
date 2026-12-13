@@ -318,3 +318,13 @@ describe('the bars on a call', () => {
     expect(closing).toEqual([]);
   });
 });
+
+
+describe('no march on timers', () => {
+  it('a quiet caller after the verdict start is asked once more and then waited for, never walked to the position', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    clock.advance(10 * 60_000);
+    expect(['ASK_RESPONSIVE', 'ASK_BREATHING']).toContain(s.agentState.coach.phase); // never POSITION or CPR on silence
+    expect(s.agentState.coach.beatOn).toBe(false);
+  });
+});

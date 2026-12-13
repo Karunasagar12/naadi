@@ -2978,6 +2978,9 @@ export class AgentSession {
       if (this.closed) return;
       // On a call a re-ask never lands on top of the caller: it waits while they speak and for CALL_REASK_QUIET_MS after.
       // On a call, once the person is reported awake or breathing, no timer carries the call on to the position or compressions.
+      // On a call silence never advances the questions: the question is asked once more, then it waits for an answer (the silence
+      // watchdog and the caller's own words are what move a call), so a quiet caller is not marched to hand placement.
+      if (id === 'answer' && this.transport && this.agent.coach.unanswered >= 1 && (this.agent.coach.phase === 'ASK_RESPONSIVE' || this.agent.coach.phase === 'ASK_BREATHING')) return;
       if (id === 'answer' && this.transport && (this.agent.coach.phase === 'CONSCIOUS' || this.agent.coach.phase === 'RECOVERY')) return;
       if (id === 'answer' && this.transport && (this.callerSpeaking() || this.d.now() - this.lastCallerDoneAt < CALL_REASK_QUIET_MS)) {
         this.setTimer(id, 500);
