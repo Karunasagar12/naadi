@@ -54,7 +54,7 @@ let autoDelegate = true;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number; convo?: (l: any) => void } = {}) {
+function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: number; agentTimeoutMs?: number; convo?: (l: any) => void; liveVoice?: boolean } = {}) {
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
@@ -66,6 +66,8 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
   s = new AgentSession({
     incidentId,
     lang: opts.lang ?? 'en',
+    // The existing tests exercise the recorded-lines coach (the fallback); the Live-voice behaviour has its own tests below.
+    liveVoice: opts.liveVoice ?? false,
     ...(opts.convo ? { convo: opts.convo } : {}),
     openai: fake,
     store,
@@ -3067,7 +3069,7 @@ describe('the opt-in conversation log', () => {
     cn = 0;
     s = new AgentSession({
       incidentId, lang: 'en', openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers,
-      fixedLines: 'clip', agentTimeoutMs: 60_000, log: (l) => void logs.push(l),
+      fixedLines: 'clip', liveVoice: false, agentTimeoutMs: 60_000, log: (l) => void logs.push(l),
       ...(on ? { convo: (l: any) => void convo.push(l) } : {}),
     });
   };
@@ -3149,5 +3151,188 @@ describe('answer buttons on the question screens', () => {
     s.onButton('no');
     expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
     expect(lastState().version).toBe(before.version);
+  });
+});
+
+describe('connected Live session: the Live voice says everything, and a voice-asked confirming question needs two kinds of evidence', () => {
+  const instr = () => sent().filter((m) => m.type === 'session.instructions.append').map((m) => String(m.content));
+  const thinkingTexts = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+  const asks = () => of('voice_ask').map((e) => e.data.confirmationId);
+  const liveCollapse = async (lang: 'en' | 'hi' = 'en') => {
+    make({ liveVoice: true, lang });
+    await begin();
+    await say(lang === 'en' ? 'he collapsed and he is not breathing' : 'वो गिर गए हैं और साँस नहीं ले रहे');
+    await tool('start_compressions');
+    clock.advance(500);
+  };
+  /** The server raises the confirming question (the caller says breathing), the voice is asked, and the id is returned. */
+  const raise = async () => {
+    await say('he is breathing now');
+    const id = asks().at(-1)!;
+    expect(id).toBeDefined();
+    return id;
+  };
+
+  it('no recorded clip plays at all in a connected session: opening, questions, hand placement, keep-going; and each line says which path spoke it', async () => {
+    const lines: string[] = [];
+    make({ liveVoice: true, convo: (l: any) => void lines.push(`${l.kind} ${JSON.stringify(l)}`) });
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    clock.advance(30_000);
+    expect(of('play')).toHaveLength(0);
+    expect(lines.some((l) => l.startsWith('coach_clip'))).toBe(false);
+    expect(thinkingTexts().some((t) => /Goal: find out whether the person responds/.test(t))).toBe(true);
+    expect(thinkingTexts().some((t) => /centre of the chest/.test(t))).toBe(true); // hand placement by the voice
+    expect(lines.some((l) => l.startsWith('spoke') && /"path":"live"/.test(l))).toBe(true);
+    expect(lines.some((l) => l.startsWith('spoke') && /"path":"clip"/.test(l))).toBe(false);
+  });
+
+  it('the opening goal is sent again if the voice has said nothing 2.5 s after connecting (the browser audio may not have been flowing yet)', async () => {
+    make({ liveVoice: true });
+    await begin();
+    const n = thinkingTexts().filter((t) => /Goal: find out whether the person responds/.test(t)).length;
+    clock.advance(2600);
+    expect(thinkingTexts().filter((t) => /Goal: find out whether the person responds/.test(t)).length).toBe(n + 1);
+  });
+
+  it('the 3 s recorded safety net is gone: the voice is given the goal again, once', async () => {
+    make({ liveVoice: true });
+    await begin();
+    await say("I don't know what to do");
+    const n = thinkingTexts().length;
+    clock.advance(3500);
+    expect(of('play')).toHaveLength(0);
+    expect(thinkingTexts().length).toBeGreaterThan(n);
+  });
+
+  describe('the confirming question, asked by the voice', () => {
+    it('is asked with the required words, tells the browser which question, and plays no clip', async () => {
+      await liveCollapse();
+      const id = await raise();
+      expect(of('play').filter((e) => e.data.confirmationId !== undefined)).toHaveLength(0);
+      expect(instr().some((t) => /Read the following exactly/.test(t) && /breathing normally/.test(t))).toBe(true);
+      expect(s.agentState.confirmation?.id).toBe(id);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+    });
+
+    it('played only with BOTH the required words in what the voice said and the browser\'s voice-ended: then a clear reply stops the beat', async () => {
+      await liveCollapse();
+      const id = await raise();
+      voice('Keep pushing. Normal breathing? Say: breathing normally.');
+      expect(s.agentState.confirmation?.playedAt).toBeNull(); // words alone: not played
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      clock.advance(1500);
+      await say('yes he is breathing normally');
+      await flush();
+      expect(lastState().counting).toBe(false);
+    });
+
+    it('voice-ended alone, without the required words, is not played; the voice is asked once more, then the recorded clip is used for this question only (ledgered)', async () => {
+      await liveCollapse();
+      const id = await raise();
+      voice('Okay, keep going, you are doing well.');
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+      expect(asks()).toEqual([id, id]); // asked again
+      voice('Still pushing, good.');
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+      expect(of('play').some((e) => e.data.confirmationId === id)).toBe(true); // the recorded clip, for this confirmation only
+      expect(s.ledgerLog.some((l) => /recorded clip used/.test(l.summary))).toBe(true);
+      // and the clip path is the old strict one: only the browser's clip-ended makes it played
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+      const q = of('play').at(-1)!.data;
+      s.onClipEnded(q.line);
+      s.onPlayed(q.confirmationId!);
+      expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+    });
+
+    it('the required words without a voice-ended report are not played, however long it takes (and the ask times out into a re-ask)', async () => {
+      await liveCollapse();
+      const id = await raise();
+      voice('Normal breathing? Say: breathing normally.');
+      clock.advance(5000);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+      clock.advance(8000); // VOICE_ASK_TIMEOUT_MS
+      expect(asks().length).toBeGreaterThanOrEqual(2);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+      void id;
+    });
+
+    it('words the voice said BEFORE the ask can never count: the transcript starts at the ask', async () => {
+      await liveCollapse();
+      voice('Normal breathing? Say: breathing normally.'); // said earlier, not as the answer to an ask
+      const id = await raise();
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+    });
+
+    it('a voice-ended for another confirmation id, or when nothing was asked, changes nothing', async () => {
+      await liveCollapse();
+      s.onVoiceEnded(1);
+      const id = await raise();
+      voice('Normal breathing? Say: breathing normally.');
+      s.onVoiceEnded(id + 7);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+    });
+
+    it('a reply spoken before the browser reported the voice ended does not stop the beat (reply must follow the played question)', async () => {
+      await liveCollapse();
+      const id = await raise();
+      voice('Normal breathing? Say: breathing normally.');
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      await say('yes he is breathing normally'); // before voice-ended
+      await flush();
+      expect(lastState().counting).toBe(true);
+      s.onVoiceEnded(id);
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('a hedged reply after a played question is refused and the beat goes on', async () => {
+      await liveCollapse();
+      const id = await raise();
+      voice('Normal breathing? Say: breathing normally.');
+      s.onVoiceEnded(id);
+      clock.advance(1500);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'unclear', confidence: 0.6 });
+      await say('maybe, I think so');
+      await flush();
+      expect(lastState().counting).toBe(true);
+    });
+
+    it('the crew question needs ambulance and here', async () => {
+      await liveCollapse();
+      s.onButton('crew');
+      const id = asks().at(-1)!;
+      voice('Has the team arrived?');
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).toBeNull();
+    });
+
+    it('Hindi: the required words are in Hindi', async () => {
+      await liveCollapse('hi');
+      await say('वो अब साँस ले रहे हैं');
+      const id = asks().at(-1)!;
+      voice('दबाते रहिए। क्या अब साँस ठीक चल रही है?');
+      s.onVoiceEnded(id);
+      expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+    });
+  });
+
+  it('with no Live connection the recorded coach is the fallback: clips play and no voice is asked', async () => {
+    make({ liveVoice: true });
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    (s as any).sbUp = false; // the connection is down
+    await say('he is breathing now');
+    expect(of('voice_ask')).toHaveLength(0);
+    expect(of('play').some((e) => e.data.confirmationId !== undefined)).toBe(true);
   });
 });

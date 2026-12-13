@@ -34,7 +34,7 @@ async function boot(env: Record<string, string> = {}, withFake = true) {
   dir = mkdtempSync(path.join(tmpdir(), 'naadi-routes-'));
   const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), ...env });
   fake = fakeOpenAI();
-  app = await buildApp({ config, store: new Store(dir, config.retentionMs), agent: withFake ? { openai: fake, timers: manual!.timers } : {}, synth: null });
+  app = await buildApp({ config, store: new Store(dir, config.retentionMs), agent: withFake ? { openai: fake, timers: manual!.timers, liveVoice: false } : {}, synth: null });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 }

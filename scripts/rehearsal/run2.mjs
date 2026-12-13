@@ -130,7 +130,7 @@ page.on('response', (r) => { const u = r.url(); if (/\/api\/voice\//.test(u)) re
 
 rec.playedAt = []; rec.said = []; rec.utterances = [];
 page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/agent\/[^/]+\/utterance$/.test(r.url())) rec.utterances.push({ t: rel(), body: redact(r.postData() ?? '') }); });
-page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/agent\/[^/]+\/played$/.test(r.url())) rec.playedAt.push(rel()); });
+page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/agent\/[^/]+\/(played|voice-ended)$/.test(r.url())) rec.playedAt.push(rel()); });
 const ac = new AbortController();
 let incident = null;
 page.on('response', async (r) => {
@@ -173,7 +173,7 @@ while (Date.now() < end) {
     if (st.due === null) {
       if (st.at !== undefined) st.due = st.at;
       else if (st.afterCounting !== undefined) { const c = countingAt(); if (c !== null) st.due = c + st.afterCounting; }
-      else if (st.afterQuestionStart !== undefined) { const qs = rec.agentEvents.filter((e) => e.event === 'play' && e.data?.confirmationId !== undefined); const nth = st.nth ?? 1; if (qs.length >= nth) st.due = qs[nth - 1].t + jitter(...st.afterQuestionStart); }
+      else if (st.afterQuestionStart !== undefined) { const qs = rec.agentEvents.filter((e) => (e.event === 'play' || e.event === 'voice_ask') && e.data?.confirmationId !== undefined); const nth = st.nth ?? 1; if (qs.length >= nth) st.due = qs[nth - 1].t + jitter(...st.afterQuestionStart); }
       else if (st.afterPlayed !== undefined) { const nth = st.nth ?? 1; if (rec.playedAt.length >= nth) st.due = rec.playedAt[nth - 1] + jitter(...st.afterPlayed); }
     }
     if (st.due !== null && now >= st.due) {

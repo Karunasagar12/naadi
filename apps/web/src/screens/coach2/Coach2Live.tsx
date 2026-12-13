@@ -3,7 +3,7 @@ import { DEFAULT_BPM, type Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
 import { connectTextAgent, sttListener } from '../../lib/coach2-text';
-import { CallerDuck, ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { CallerDuck, ClipDuckCap, VoiceEndDetector, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
@@ -41,6 +41,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const micReport = useRef<((s: MicState) => void) | null>(null);
   const [blocked, setBlocked] = useState(false);
   const connRef = useRef<AgentConnection | null>(null);
+  const voiceEnd = useRef(new VoiceEndDetector());
+  const statsLevel = useRef(0);
   const outbox = useRef(new Outbox());
   const muterRef = useRef<VoiceMuter | null>(null);
   const disposed = useRef(false);
@@ -268,7 +270,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter: a.muter,
-          opened: true,
+          // No recorded opening at the tap: the Live voice opens the conversation itself.
+          opened: false,
+          onVoiceAsk: (id) => voiceEnd.current.arm(id),
           downAfterMs: 3000,
           onSignal: (sg) => {
             if (sg.kind === 'pc') dispatchStart({ t: 'pc', id, state: sg.state });
@@ -330,6 +334,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       fetch: (u) => timedFetch(u),
       createAudio: (u) => new Audio(u),
       objectUrl: { create: (b) => URL.createObjectURL(b), revoke: (u) => URL.revokeObjectURL(u) },
+      // English and Hindi: recorded lines (the fallback coach) are in the Live voice, never the phone's own speech.
+      ...(lang === 'en' || lang === 'hi' ? { liveVoice: true } : {}),
     });
     muterRef.current = muter;
     clipRef.current = clips;
@@ -401,6 +407,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           onAudioBlocked: () => resume.markBlocked(),
           muter,
           opened: openingAtTap,
+          onVoiceAsk: (id) => voiceEnd.current.arm(id),
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
@@ -512,11 +519,16 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           analyser.fftSize = 256;
           ctx.createMediaStreamSource(el.srcObject as MediaStream).connect(analyser);
         }
-        if (analyser && el && !el.muted) {
+        if (analyser) {
           analyser.getByteTimeDomainData(buf);
           let peak = 0;
           for (const b of buf) peak = Math.max(peak, Math.abs(b - 128));
-          if (peak > 6) hold = Date.now() + 500;
+          // The Live voice's end for a confirming question: measured on the remote track, whether or not the element is muted.
+          // Audible means audible in the speaker: a voice that is muted (a mute window, a clip playing) was not heard by the caller.
+          void connRef.current?.audioLevel?.().then((l) => (statsLevel.current = l));
+          const ended = voiceEnd.current.feed(el && !el.muted ? Math.max(peak / 128, statsLevel.current) : 0, Date.now());
+          if (ended !== null) connRef.current?.voiceEnded(ended);
+          if (el && !el.muted && peak > 6) hold = Date.now() + 500;
         }
       } catch {
         /* no analyser: the count simply stays at full volume */

@@ -15,6 +15,7 @@ export type AgentAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 're
 export type AgentStreamEvent =
   | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
+  | { event: 'voice_ask'; data: { confirmationId: number } }
   | { event: 'mute'; data: { ms: number } }
   /** The server accepted a stop: the voice may speak again at once (the mute window is released). */
   | { event: 'unmute'; data: Record<string, never> }
@@ -26,7 +27,7 @@ export type AgentStreamEvent =
 /** What `onEvent` receives: the server's events plus one the client adds when a stream (re)connects. */
 export type ClientEvent = AgentStreamEvent | { event: 'stream_open' };
 
-const EVENT_NAMES = new Set(['state', 'play', 'mute', 'unmute', 'listening', 'floor', 'ledger', 'ended']);
+const EVENT_NAMES = new Set(['state', 'play', 'voice_ask', 'mute', 'unmute', 'listening', 'floor', 'ledger', 'ended']);
 
 /** A page opened from a call link has this long, after it connects, to be handed the floor; then it closes and stays silent. */
 export const FLOOR_WAIT_MS = 20_000;
@@ -43,6 +44,10 @@ export class AgentConnectError extends Error {
 export interface AgentConnection {
   played(confirmationId: number): void;
   clipEnded(line: LineId): void;
+  /** The Live voice was audible and then silent for 400 ms after the server said which confirming question it asked. */
+  voiceEnded(confirmationId: number): void;
+  /** The level (0 to 1) of the Live voice arriving on the peer connection, from its own receiver statistics (works where WebAudio on a remote stream does not). */
+  audioLevel?(): Promise<number>;
   button(action: AgentAction): void;
   muteVoice(ms: number): void;
   close(): void;
@@ -80,6 +85,8 @@ export interface ConnectDeps {
   cprRunning?: boolean;
   /** The phone already played the calm opening line at the Start tap: the server does not say it again. */
   opened?: boolean;
+  /** The server asked the Live voice to say a confirming question: start watching the voice for its end. */
+  onVoiceAsk?: (confirmationId: number) => void;
   /** How long a failed or disconnected media path is tolerated before the screen is told the agent is down (default 5 s). */
   downAfterMs?: number;
   /**
@@ -383,6 +390,20 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
 
   return {
     played: (confirmationId) => post('played', { confirmationId }),
+    voiceEnded: (confirmationId) => post('voice-ended', { confirmationId }),
+    audioLevel: async () => {
+      try {
+        const st = await pc.getStats();
+        let lvl = 0;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        st.forEach((r: any) => {
+          if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio') && typeof r.audioLevel === 'number') lvl = Math.max(lvl, r.audioLevel);
+        });
+        return lvl;
+      } catch {
+        return 0;
+      }
+    },
     clipEnded: (line) => {
       post('clip-ended', { line });
       ready();
@@ -407,6 +428,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
     if (ev.event === 'unmute') muter.release();
+    if (ev.event === 'voice_ask' && typeof ev.data?.confirmationId === 'number') d.onVoiceAsk?.(ev.data.confirmationId);
     if (ev.event === 'floor' && ev.data?.holder === 'web') {
       floorGranted = true;
       clearTimeout(floorTimer);

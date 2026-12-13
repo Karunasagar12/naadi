@@ -164,6 +164,7 @@ function fakeConn(): AgentConnection & { calls: unknown[][] } {
     calls,
     played: (...a) => calls.push(['played', ...a]),
     clipEnded: (...a) => calls.push(['clipEnded', ...a]),
+    voiceEnded: (...a) => calls.push(['voiceEnded', ...a]),
     button: (...a) => calls.push(['button', ...a]),
     muteVoice: () => undefined,
     close: () => calls.push(['close']),
@@ -477,7 +478,7 @@ describe('whenIdle', () => {
 
 describe('what the Start tap does on each kind of page (startPolicy)', () => {
   it('English and Hindi on a plain /coach2: opening at the tap, 4 s limit, no count at the tap', () => {
-    expect(startPolicy({ text: false, join: false })).toEqual({ liveLimit: true, openingAtTap: true, countAtTap: false });
+    expect(startPolicy({ text: false, join: false })).toEqual({ liveLimit: true, openingAtTap: false, countAtTap: false });
   });
   it('a page opened from the phone line\'s link: no 4 s fallback, no opening, no count at the tap (as on main)', () => {
     expect(startPolicy({ text: false, join: true })).toEqual({ liveLimit: false, openingAtTap: false, countAtTap: false });

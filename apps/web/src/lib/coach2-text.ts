@@ -190,6 +190,7 @@ export async function connectTextAgent(d: TextConnectDeps): Promise<AgentConnect
   return {
     played: (confirmationId) => post('played', { confirmationId }),
     clipEnded: (line: LineId) => post('clip-ended', { line }),
+    voiceEnded: () => undefined, // the text languages have no Live voice
     button: press,
     muteVoice: () => undefined, // there is no Live voice to mute
     close: () => {

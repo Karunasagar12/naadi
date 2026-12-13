@@ -16,6 +16,7 @@ export interface ClipWiringDeps {
   createAudio: (url: string) => ClipAudio;
   objectUrl: { create: (b: Blob) => string; revoke: (u: string) => void };
   speak?: (text: string, lang: Lang, onEnd: (ok: boolean) => void) => void;
+  liveVoice?: boolean;
 }
 
 export function createClipWiring(d: ClipWiringDeps) {
@@ -30,6 +31,7 @@ export function createClipWiring(d: ClipWiringDeps) {
     onClipEnded: (l) => d.outbox.clipEnded(l),
     onPlayed: (id) => d.outbox.played(id),
     onBlocked: d.onBlocked,
+    ...(d.liveVoice ? { liveVoice: true } : {}),
   });
   return { muter, clips };
 }

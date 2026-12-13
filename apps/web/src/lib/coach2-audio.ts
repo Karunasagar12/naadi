@@ -164,6 +164,8 @@ export interface ClipDeps {
   /** The browser refused to play (needs a tap): show the tap-to-resume prompt. */
   onBlocked?: () => void;
   lineText?: (lang: Lang, id: LineId) => string;
+  /** English and Hindi on the web coach: the recorded line is fetched in the Live voice, and the phone's own speech is never used. */
+  liveVoice?: boolean;
 }
 
 const BLOB_TIMEOUT_MS = 8000;
@@ -252,12 +254,14 @@ export class ClipPlayer {
       if (done || fellBack) return;
       fellBack = true;
       clearTimeout(watchdog);
+      // Never the phone's own speech on the web coach in English or Hindi: the clip simply did not play (the server and the buttons carry on).
+      if (this.d.liveVoice && (ev.lang === 'en' || ev.lang === 'hi')) return finish(false);
       const text = (this.d.lineText ?? lineText)(ev.lang, ev.line);
       cancelSpeech = this.d.speak(text, ev.lang, (ok) => finish(ok));
       watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
     };
     try {
-      const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}`);
+      const res = await this.d.fetch(`/api/voice/${ev.lang}/${ev.line}${this.d.liveVoice && (ev.lang === 'en' || ev.lang === 'hi') ? '?voice=live' : ''}`);
       if (done) return;
       if (!res.ok) return fallback();
       const blob = await Promise.race([res.blob(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('blob timeout')), BLOB_TIMEOUT_MS))]);
@@ -329,5 +333,52 @@ export class CallerDuck {
       this.fired = false;
     }
     return false;
+  }
+}
+
+/** The level (0 to 1) above which the Live voice counts as audible, how long it must have been audible, and how long silent it must be. */
+export const VOICE_AUDIBLE_LEVEL = 0.04;
+export const VOICE_MIN_AUDIBLE_MS = 150;
+export const VOICE_SILENT_MS = 400;
+
+/**
+ * Has the Live voice finished saying the confirming question? Armed only when the server says which question it asked (so the
+ * voice that was audible before the ask can never count), it reports the id once the voice has been audible for a moment and then
+ * silent for 400 ms. Pure: fed with levels and the time.
+ */
+export class VoiceEndDetector {
+  private id: number | null = null;
+  private firstLoud: number | null = null;
+  private lastLoud: number | null = null;
+  private loudMs = 0;
+  private prev: number | null = null;
+
+  arm(id: number): void {
+    this.id = id;
+    this.firstLoud = this.lastLoud = this.prev = null;
+    this.loudMs = 0;
+  }
+
+  cancel(): void {
+    this.id = null;
+  }
+
+  /** Returns the armed id exactly once, when the voice has been audible and is now silent. */
+  feed(level: number, nowMs: number): number | null {
+    if (this.id === null) return null;
+    const dt = this.prev === null ? 0 : Math.min(500, nowMs - this.prev);
+    this.prev = nowMs;
+    if (level > VOICE_AUDIBLE_LEVEL) {
+      this.firstLoud ??= nowMs;
+      this.lastLoud = nowMs;
+      this.loudMs += dt;
+      return null;
+    }
+    if (this.lastLoud !== null && this.loudMs >= VOICE_MIN_AUDIBLE_MS && nowMs - this.lastLoud >= VOICE_SILENT_MS) {
+      const id = this.id;
+      this.id = null;
+      return id;
+    }
+    return null;
   }
 }
