@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
+import { COUNT_WORDS, CallerDuck, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../coach2-audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -363,5 +363,39 @@ describe('Codex sequence A (browser): a confirming question is never aborted by 
     await p.play({ line: 'START', lang: 'en' });
     await p.play({ line: 'KEEP_GOING', lang: 'en' });
     expect(deps.onClipEnded).toHaveBeenCalledWith('START');
+  });
+});
+
+
+describe('caller speech wins', () => {
+  it('a clip that is not the confirming question is cut off at once and Live is unmuted', async () => {
+    const { deps, audio } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'POSITION', lang: 'en' });
+    expect(p.playing).toBe(true);
+    expect(p.duck()).toBe(true);
+    expect(audio.pause).toHaveBeenCalled();
+    expect(p.playing).toBe(false);
+    expect(deps.onClipEnded).toHaveBeenCalledWith('POSITION');
+    expect(deps.onPlayed).not.toHaveBeenCalled();
+  });
+  it('the confirming question keeps playing', async () => {
+    const { deps } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'ASK_STOP_BREATHING', lang: 'en', confirmationId: 3 });
+    expect(p.duck()).toBe(false);
+    expect(p.playing).toBe(true);
+  });
+  it('nothing playing: nothing to cut', () => {
+    const { deps } = clipDeps();
+    expect(new ClipPlayer(deps).duck()).toBe(false);
+  });
+  it('CallerDuck fires once on sustained speech (three loud reads), not on a blip, and again after a quiet read', () => {
+    const d = new CallerDuck();
+    expect([0.2, 0.01, 0.2, 0.2].map((x) => d.read(x))).toEqual([false, false, false, false]);
+    expect(d.read(0.2)).toBe(true);
+    expect(d.read(0.2)).toBe(false);
+    d.read(0);
+    expect([0.2, 0.2, 0.2].map((x) => d.read(x))).toEqual([false, false, true]);
   });
 });
