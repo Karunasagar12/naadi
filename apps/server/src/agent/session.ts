@@ -35,7 +35,7 @@ import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor, callHint } from './prompts.js';
 import { guardClaims, guardComfort } from './claims.js';
 import { convoText, type ConvoLine } from './convo-log.js';
-import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
+import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, signOfLife, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
 import { operatorLines } from '../call/operator-lines.js';
@@ -137,7 +137,7 @@ const SENTENCE_QUIET_MS = 900;
 
 export type Step = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
 export type ListeningStatus = 'on' | 'off' | 'agent_down';
-export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
+export type ButtonAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset' | 'yes' | 'no';
 /** Reasons the session itself adds to the gate's `RefusalReason`s. */
 export type SessionRefusal = 'caller_still_speaking' | 'handled_by_fallback' | 'not_floor_holder' | 'link_limit' | 'send_failed';
 type AnyRefusal = RefusalReason | SessionRefusal;
@@ -300,6 +300,8 @@ const BUTTON_TEXT: Record<ButtonAction, string> = {
   ready: 'my hands are ready',
   resume: 'start CPR again',
   reset: 'start over',
+  yes: 'yes (awake, or breathing normally)',
+  no: 'no (no response, or not breathing or not sure)',
 };
 
 type Answer = { choice: string; confidence: number };
@@ -364,6 +366,8 @@ export class AgentSession {
   private clipOpening = false;
   /** An instruction clip has played since compressions started, and when the last clip of any kind ended. */
   private instrThisCpr = false;
+  /** When the server itself last started compressions: the model's own late tool calls after it are "superseded", not refused. */
+  private serverStartAt: number | null = null;
   private lastClipEndAt = 0;
   private pacingH: unknown = null;
   /** A correction clip (keep going) that was held back because a confirming question was playing or its window was open. */
@@ -1282,6 +1286,8 @@ export class AgentSession {
       : action === 'ready' ? { type: 'READY', now }
       : action === 'resume' ? { type: 'RESUME', now }
       : action === 'reset' ? { type: 'RESET' }
+      // The two answer buttons on the question screens: the same intents as saying yes or no, and only while a question is open.
+      : (action === 'yes' || action === 'no') && (this.agent.coach.phase === 'ASK_RESPONSIVE' || this.agent.coach.phase === 'ASK_BREATHING') ? { type: 'INTENT', intent: action === 'yes' ? 'YES' : 'NO', source: 'button', now }
       : null;
     if (!ev) return;
     const phaseBefore = this.agent.coach.phase;
@@ -1745,7 +1751,7 @@ export class AgentSession {
     const d = this.delegations.get(delegationId);
     // An unknown or forgotten delegation cannot be checked: refused as stale (fail closed).
     if (!d || d.tainted) {
-      this.refuseHere(callId, name, 'stale', `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the situation had moved on`, gen);
+      this.refuseHere(callId, name, 'stale', this.serverStartAt !== null && this.d.now() - this.serverStartAt <= 8_000 ? `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} superseded by server start (the model's own late call)` : `${TOOL_LABEL[safeToolName(name)] ?? 'tool call'} refused: the situation had moved on`, gen);
       return;
     }
     if (this.fallbackSeqs.has(d.seq)) {
@@ -2049,11 +2055,15 @@ export class AgentSession {
     const prev = this.prevUtt;
     const joined = prev && this.d.now() - prev.doneAt <= ASK_JOIN_MS ? `${prev.text} ${u.text}` : null;
     const heard = matchIntent(u.text, this.lang) ? u.text : joined && matchIntent(joined, this.lang) ? joined : u.text;
-    if (isHedged(heard, this.lang) || (joined !== null && isHedged(joined, this.lang))) return;
-    const intent = matchIntent(heard, this.lang)?.intent;
-    const kind: StopKind | null = intent === 'BREATHING' ? 'breathing' : intent === 'AMBULANCE' ? 'crew' : null;
+    // A sign of life (coughing, moving, eyes opening, "breathing I think") raises the confirming question at once, even when
+    // the caller is unsure: only the question is raised, and the stop still needs a clear answer after it.
+    const sign = signOfLife(u.text);
+    const hedged = isHedged(heard, this.lang) || (joined !== null && isHedged(joined, this.lang));
+    if (hedged && !sign) return;
+    const intent = hedged ? undefined : matchIntent(heard, this.lang)?.intent;
+    const kind: StopKind | null = intent === 'BREATHING' ? 'breathing' : intent === 'AMBULANCE' ? 'crew' : sign ? 'breathing' : null;
     if (!kind) return;
-    const out = this.serverTool({ tool: 'ask_stop_confirmation', kind }, 'server check: the caller said ' + (kind === 'breathing' ? 'they are breathing' : 'the crew is here') + ', confirming question asked, compressions continue');
+    const out = this.serverTool({ tool: 'ask_stop_confirmation', kind }, 'server check: the caller said ' + (kind === 'breathing' ? (sign && !intent ? 'there is a sign of life' : 'they are breathing') : 'the crew is here') + ', confirming question asked, compressions continue');
     if (!out.accepted) return;
     // The server has this utterance: the keyword fallback must not also act on it.
     const h = this.respTimers.get(u.seq);
@@ -2184,6 +2194,7 @@ export class AgentSession {
     return {
       compression_seconds: this.cprSecs(),
       another_person_here: f.secondPerson === null ? 'not known' : f.secondPerson,
+      alone: f.secondPerson === false,
       called_108: f.called108 === null ? 'not known' : f.called108,
       aed_mentioned: f.aedMentioned,
       caller_sounds_tired: f.tired,
@@ -2194,7 +2205,7 @@ export class AgentSession {
   /** Tell the voice what changed in the scene (not what the caller said: it hears that itself). Only when a fact changes. */
   private shareScene(): void {
     const f = this.scene;
-    const line = `Scene facts now: another person here: ${f.secondPerson === null ? 'not known' : f.secondPerson ? 'yes' : 'no'}; 108 called: ${f.called108 === null ? 'not known' : f.called108 ? 'yes' : 'no'}; AED mentioned: ${f.aedMentioned ? 'yes' : 'no'}; caller sounds tired: ${f.tired ? 'yes' : 'no'}. Use them quietly, do not read them out.`;
+    const line = `Scene facts now: ${f.secondPerson === false ? 'the caller is ALONE (never ask them to get someone to call 108: say speaker phone, and a second phone if in reach, otherwise keep pushing); ' : ''}another person here: ${f.secondPerson === null ? 'not known' : f.secondPerson ? 'yes' : 'no'}; 108 called: ${f.called108 === null ? 'not known' : f.called108 ? 'yes' : 'no'}; AED mentioned: ${f.aedMentioned ? 'yes' : 'no'}; caller sounds tired: ${f.tired ? 'yes' : 'no'}. Use them quietly, do not read them out.`;
     if (line === this.sharedScene || !this.sbUp) return;
     if (f.secondPerson === null && f.called108 === null && !f.aedMentioned && !f.tired) return;
     this.sharedScene = line;
@@ -2206,7 +2217,9 @@ export class AgentSession {
     if (action === 'ask_108') return this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : this.cprSecs() < ASK_108_AFTER_SECS / 2 ? 'too_early_let_them_start_pushing' : null;
     if (action === 'ask_swap') {
       if (this.scene.secondPerson === false) return 'caller_is_alone';
-      return this.lastSwapAskAt !== null && this.d.now() - this.lastSwapAskAt < 60_000 ? 'asked_a_moment_ago' : null;
+      // Not again within 90 s, and not once someone is already helping and a swap was asked before.
+      if (this.lastSwapAskAt !== null && this.d.now() - this.lastSwapAskAt < 90_000) return 'asked_a_moment_ago';
+      return this.scene.secondPerson === true && this.lastSwapAskAt !== null ? 'second_person_already_helping' : null;
     }
     if (action === 'aed_here') return this.aedAnswered ? 'already_answered' : null;
     return null;
@@ -2223,7 +2236,11 @@ export class AgentSession {
   private speakAction(action: 'ask_swap' | 'ask_108' | 'aed_here'): void {
     if (action === 'ask_108') {
       this.asked108 = true;
-      this.hint('Ask in one short sentence whether someone has called 108, and if not, to get someone to call now. Do not stop the pushing.');
+      this.hint(
+        this.scene.secondPerson === false
+          ? 'The caller is alone: do not ask them to get someone to call 108. Say in one short sentence: put the phone on speaker, and call 108 only if a second phone is within reach, otherwise keep pushing. Do not stop the pushing.'
+          : 'Ask in one short sentence whether someone has called 108, and if not, to get someone to call now. Do not stop the pushing.',
+      );
     } else if (action === 'ask_swap') {
       this.lastSwapAskAt = this.d.now();
       this.hint(
@@ -2297,6 +2314,7 @@ export class AgentSession {
     this.summaryNote = note;
     this.flushLedger(before);
     this.summaryNote = undefined;
+    if (call.tool === 'start_compressions' && r.outcome.accepted) this.serverStartAt = this.d.now();
     const asked = call.tool === 'ask_stop_confirmation' && r.outcome.accepted ? this.agent.confirmation?.id : undefined;
     this.runEffects(r.effects, asked);
     this.afterChange();
@@ -2550,6 +2568,8 @@ export class AgentSession {
     if (this.skipLine === id) return;
     // A phone call is not a practice run in the caller's ears: nobody says "this is practice, no alert is sent" to a frightened caller.
     if (this.transport && id === 'ALERT_PRACTICE') return;
+    // On the web coach the practice-mode line is never spoken either: it is noise in front of the hand-placement instruction.
+    if (this.freeFlow() && id === 'ALERT_PRACTICE') return;
     // The opening questions are never asked again once compressions run (a re-asked "are they responding?" over the count).
     if (this.transport && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
     const text = lineText(lang, id);
@@ -2584,7 +2604,13 @@ export class AgentSession {
       const item = { line: id, lang, ...(confirmationId !== undefined ? { confirmationId } : {}) };
       // The stop question goes next, ahead of instructions still waiting (rehearsal 2: it sat behind 20 s of clips).
       if (confirmationId !== undefined) this.clipQueue.unshift(item);
-      else this.clipQueue.push(item);
+      else if (id === 'POSITION' && this.freeFlow()) {
+        // The hand-placement instruction is the first thing heard when compressions start: ahead of anything still waiting
+        // (the opening questions are stale by now), and never 17 s late behind another clip.
+        this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'ALERT', 'ALERT_PRACTICE'].includes(c.line));
+        const at = this.clipQueue.findIndex((c) => c.confirmationId === undefined);
+        this.clipQueue.splice(at < 0 ? this.clipQueue.length : at, 0, item);
+      } else this.clipQueue.push(item);
       if (!this.clipPlaying) this.nextClip();
       return;
     }
@@ -2883,7 +2909,8 @@ export class AgentSession {
   private flushLedger(from: number): void {
     for (const e of this.agent.ledger.slice(from)) {
       const tool = safeToolName(e.tool);
-      this.pushLedger({ ...e, tool, summary: e.accepted && this.summaryNote ? this.summaryNote : summaryOf({ ...e, tool }, this.fallbackIntent) });
+      const superseded = !e.accepted && e.reason === 'stale' && this.serverStartAt !== null && this.d.now() - this.serverStartAt <= 8_000;
+      this.pushLedger({ ...e, tool, summary: e.accepted && this.summaryNote ? this.summaryNote : superseded ? `${TOOL_LABEL[tool] ?? 'tool call'} superseded by server start (the model's own late call; the server had already started compressions)` : summaryOf({ ...e, tool }, this.fallbackIntent) });
     }
     // The gate's own ledger is capped too, after the new entries were read.
     if (this.agent.ledger.length > MAX_LEDGER_ENTRIES) this.agent = { ...this.agent, ledger: this.agent.ledger.slice(-MAX_LEDGER_ENTRIES) };

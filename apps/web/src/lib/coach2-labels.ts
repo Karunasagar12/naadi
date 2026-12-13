@@ -221,6 +221,11 @@ export interface C2LiveLabels {
   connecting: string;
   cantHearButtons: string;
   handsReady: string;
+  /** The two answer buttons on the question screens (en and hi flows; written for all eight, not native-reviewed). */
+  answerAwake: string;
+  answerNoResponse: string;
+  answerBreathing: string;
+  answerNotBreathing: string;
   notBreathing: string;
   resume: string;
   tapForSound: string;
@@ -233,6 +238,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'Connecting…',
     cantHearButtons: "I can't hear you. Use the buttons.",
     handsReady: 'My hands are ready',
+    answerAwake: 'Yes, awake',
+    answerNoResponse: 'No response',
+    answerBreathing: 'Yes, breathing',
+    answerNotBreathing: 'Not breathing or not sure',
     notBreathing: 'They stopped breathing',
     resume: 'Start CPR again',
     tapForSound: 'Tap to turn the sound back on',
@@ -243,6 +252,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'जुड़ रहे हैं…',
     cantHearButtons: 'मुझे आपकी आवाज़ नहीं आ रही। बटन दबाइए।',
     handsReady: 'मेरे हाथ तैयार हैं',
+    answerAwake: 'हाँ, होश में हैं',
+    answerNoResponse: 'कोई जवाब नहीं',
+    answerBreathing: 'हाँ, साँस ले रहे हैं',
+    answerNotBreathing: 'साँस नहीं या पता नहीं',
     notBreathing: 'उन्होंने साँस लेना बंद कर दिया',
     resume: 'सीपीआर फिर शुरू करें',
     tapForSound: 'आवाज़ फिर चालू करने के लिए छुएँ',
@@ -253,6 +266,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'இணைக்கிறது…',
     cantHearButtons: 'உங்கள் குரல் கேட்கவில்லை. பொத்தான்களைப் பயன்படுத்துங்கள்.',
     handsReady: 'என் கைகள் தயார்',
+    answerAwake: 'ஆம், விழித்திருக்கிறார்',
+    answerNoResponse: 'பதில் இல்லை',
+    answerBreathing: 'ஆம், மூச்சு விடுகிறார்',
+    answerNotBreathing: 'மூச்சு இல்லை அல்லது தெரியவில்லை',
     notBreathing: 'அவர்கள் மூச்சு விடுவதை நிறுத்திவிட்டார்கள்',
     resume: 'CPR-ஐ மீண்டும் தொடங்கு',
     tapForSound: 'ஒலியை மீண்டும் இயக்கத் தொடுங்கள்',
@@ -263,6 +280,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'కనెక్ట్ అవుతోంది…',
     cantHearButtons: 'మీ మాట వినిపించడం లేదు. బటన్లను వాడండి.',
     handsReady: 'నా చేతులు సిద్ధంగా ఉన్నాయి',
+    answerAwake: 'అవును, స్పృహలో ఉన్నారు',
+    answerNoResponse: 'స్పందన లేదు',
+    answerBreathing: 'అవును, ఊపిరి తీసుకుంటున్నారు',
+    answerNotBreathing: 'ఊపిరి లేదు లేదా తెలియదు',
     notBreathing: 'వారు ఊపిరి తీసుకోవడం ఆపేశారు',
     resume: 'సీపీఆర్ మళ్ళీ మొదలుపెట్టండి',
     tapForSound: 'శబ్దాన్ని మళ్ళీ ఆన్ చేయడానికి తాకండి',
@@ -273,6 +294,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ…',
     cantHearButtons: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿಲ್ಲ. ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.',
     handsReady: 'ನನ್ನ ಕೈಗಳು ಸಿದ್ಧವಾಗಿವೆ',
+    answerAwake: 'ಹೌದು, ಎಚ್ಚರವಿದ್ದಾರೆ',
+    answerNoResponse: 'ಪ್ರತಿಕ್ರಿಯೆ ಇಲ್ಲ',
+    answerBreathing: 'ಹೌದು, ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ',
+    answerNotBreathing: 'ಉಸಿರಾಟ ಇಲ್ಲ ಅಥವಾ ಗೊತ್ತಿಲ್ಲ',
     notBreathing: 'ಅವರು ಉಸಿರಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ',
     resume: 'ಸಿಪಿಆರ್ ಮತ್ತೆ ಆರಂಭಿಸಿ',
     tapForSound: 'ಧ್ವನಿಯನ್ನು ಮತ್ತೆ ಆನ್ ಮಾಡಲು ಸ್ಪರ್ಶಿಸಿ',
@@ -283,6 +308,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'ബന്ധിപ്പിക്കുന്നു…',
     cantHearButtons: 'നിങ്ങളുടെ ശബ്ദം കേൾക്കുന്നില്ല. ബട്ടണുകൾ ഉപയോഗിക്കുക.',
     handsReady: 'എന്റെ കൈകൾ തയ്യാറാണ്',
+    answerAwake: 'അതെ, ബോധമുണ്ട്',
+    answerNoResponse: 'പ്രതികരണമില്ല',
+    answerBreathing: 'അതെ, ശ്വസിക്കുന്നുണ്ട്',
+    answerNotBreathing: 'ശ്വാസമില്ല അല്ലെങ്കിൽ ഉറപ്പില്ല',
     notBreathing: 'അവർ ശ്വസിക്കുന്നത് നിർത്തി',
     resume: 'സിപിആർ വീണ്ടും തുടങ്ങുക',
     tapForSound: 'ശബ്ദം വീണ്ടും ഓണാക്കാൻ തൊടുക',
@@ -293,6 +322,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'সংযোগ হচ্ছে…',
     cantHearButtons: 'আপনার কথা শুনতে পাচ্ছি না। বোতামগুলো ব্যবহার করুন।',
     handsReady: 'আমার হাত প্রস্তুত',
+    answerAwake: 'হ্যাঁ, জেগে আছেন',
+    answerNoResponse: 'সাড়া নেই',
+    answerBreathing: 'হ্যাঁ, শ্বাস নিচ্ছেন',
+    answerNotBreathing: 'শ্বাস নেই বা নিশ্চিত নই',
     notBreathing: 'উনি শ্বাস নেওয়া বন্ধ করেছেন',
     resume: 'সিপিআর আবার শুরু করুন',
     tapForSound: 'শব্দ আবার চালু করতে ছুঁয়ে দিন',
@@ -303,6 +336,10 @@ export const C2_LIVE: Record<Lang, C2LiveLabels> = {
     connecting: 'जोडत आहे…',
     cantHearButtons: 'तुमचा आवाज ऐकू येत नाही. बटणे वापरा.',
     handsReady: 'माझे हात तयार आहेत',
+    answerAwake: 'हो, शुद्धीवर आहेत',
+    answerNoResponse: 'प्रतिसाद नाही',
+    answerBreathing: 'हो, श्वास घेत आहेत',
+    answerNotBreathing: 'श्वास नाही किंवा खात्री नाही',
     notBreathing: 'त्यांनी श्वास घेणे थांबवले',
     resume: 'सीपीआर पुन्हा सुरू करा',
     tapForSound: 'आवाज पुन्हा सुरू करण्यासाठी स्पर्श करा',

@@ -142,3 +142,25 @@ describe('listen-fix: the voice answers a lost caller itself', () => {
     expect(en).toMatch(/Never stay silent after the caller has spoken/);
   });
 });
+
+describe('coach test fixes: language, solo caller, brevity', () => {
+  const live = (lang: 'en' | 'hi') => (buildSessionConfig(lang, 'm') as any).instructions as string;
+  const backend = (lang: 'en' | 'hi') => (buildSessionConfig(lang, 'm') as any).delegation.responses.instructions as string;
+  for (const lang of ['en', 'hi'] as const) {
+    it(`${lang}: the voice answers in the language of the caller's last two utterances; clips stay in the session language`, () => {
+      expect(live(lang)).toMatch(/language the caller used in their last two utterances/);
+      expect(live(lang)).toMatch(/recorded clips stay in the session language/);
+    });
+    it(`${lang}: a solo caller is never told to ask someone to call 108`, () => {
+      expect(live(lang)).toMatch(/alone, never tell them to ask someone to call 108/);
+      expect(live(lang)).toMatch(/speaker.*second phone/);
+      expect(backend(lang)).toMatch(/alone, never tell them to ask someone to call 108/);
+    });
+    it(`${lang}: brevity rules`, () => {
+      expect(live(lang)).toMatch(/one short sentence per reply, and never the same sentence twice/);
+      expect(live(lang)).toMatch(/108 has been called at most once/);
+      expect(live(lang)).toMatch(/within 90 seconds/);
+      expect(live(lang)).toMatch(/coughing, movement, eyes opening/);
+    });
+  }
+});

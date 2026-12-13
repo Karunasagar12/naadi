@@ -201,16 +201,13 @@ describe('effects from the gate', () => {
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
     expect(lastState()).toMatchObject({ phase: 'CPR', step: 'push', counting: true });
-    // ALERT_PRACTICE, POSITION, START play in order, each when the previous clip ended.
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
-    s.onClipEnded('ALERT_PRACTICE');
-    expect(plays()).toEqual(['ALERT_PRACTICE']); // the spoken count has 8 s to itself first
-    clock.advance(8100);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
+    // POSITION, START play in order, each when the previous clip ended (the practice line is never spoken on the web coach).
+    expect(plays()).toEqual(['POSITION']);
     s.onClipEnded('POSITION');
+    expect(plays()).toEqual(['POSITION']); // the spoken count has 8 s to itself first
     clock.advance(8100);
+    expect(plays()).toEqual(['POSITION', 'START']);
     s.onClipEnded('START');
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
     expect(store.get(incidentId)!.events.some((e) => e.kind === 'record' && e.record === 'cpr_started')).toBe(true);
     expect(outputs().at(-1)).toEqual({ ok: true });
   });
@@ -1038,11 +1035,9 @@ describe('second review', () => {
       await begin();
       await say('he is not breathing');
       await tool('start_compressions');
-      clock.advance(20_000); // the first clips are slow to finish
-      s.onClipEnded('ALERT_PRACTICE');
-      clock.advance(9000); // (POSITION waited for the spoken count's 8 s)
+      clock.advance(20_000); // the first clip is slow to finish
       s.onClipEnded('POSITION');
-      clock.advance(8100);
+      clock.advance(9000); // (START waited for the spoken count's 8 s)
       expect(s.playingClip).toBe('START');
       clock.advance(3000);
       await say('Push down hard and fast with the beat. Let the chest come back up each time.');
@@ -1101,8 +1096,6 @@ describe('second review', () => {
       await say('he is not breathing');
       await tool('start_compressions');
       clock.advance(1000);
-      s.onClipEnded('ALERT_PRACTICE');
-      clock.advance(8100);
       s.onClipEnded('POSITION');
       clock.advance(8100);
       expect(s.playingClip).toBe('START');
@@ -1359,6 +1352,30 @@ describe('stop version when the delegation predates the reply', () => {
       expect(thinking().some((t) => /push/i.test(t))).toBe(true);
     });
 
+    it("the model's own late tool calls after a server start are ledgered as superseded by server start, not as refusals (no behaviour change)", async () => {
+      await begin();
+      currentDelegation = 'dLate';
+      delegationCreated(currentDelegation);
+      fake.decisions.push(SIT('collapse_not_breathing', 0.95));
+      await say('my father collapsed he is not breathing');
+      await flush();
+      expect(lastState().phase).toBe('CPR');
+      await tool('start_compressions', {}, 'dLate');
+      await tool('report_breathing', { answer: 'not_normal' }, 'dLate');
+      await tool('record', { fact: 'collapsed' }, 'dLate');
+      const late = s.ledgerLog.filter((l) => !l.accepted && l.reason === 'stale');
+      expect(late.length).toBeGreaterThan(0);
+      for (const l of late) {
+        expect(l.summary).toMatch(/superseded by server start/);
+        expect(l.summary).not.toMatch(/moved on/);
+      }
+      expect(lastState().phase).toBe('CPR'); // nothing else changed
+      clock.advance(40_000);
+      await say('okay');
+      await tool('record', { fact: 'late' }, 'dLate');
+      expect(s.ledgerLog.filter((l) => l.reason === 'stale').at(-1)!.summary).toMatch(/moved on/); // a real refusal later is still a refusal
+    });
+
     it('uses the situation answer the Live trigger already gave for that utterance (no extra Decisions call)', async () => {
       await begin();
       const words = ['my', 'father', 'collapsed', 'not', 'breathing'];
@@ -1514,7 +1531,7 @@ describe('stop version when the delegation predates the reply', () => {
     it('a confirming clip goes ahead of the clips still waiting in the queue', async () => {
       await begin();
       await say('he collapsed and he is not breathing');
-      await tool('start_compressions'); // ALERT_PRACTICE, POSITION, START are now queued behind the first clip
+      await tool('start_compressions'); // POSITION is playing, START waits behind it
       await tool('ask_stop_confirmation', { kind: 'breathing' });
       const order: string[] = [];
       for (let i = 0; i < 8 && s.playingClip; i++) {
@@ -2026,12 +2043,12 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
     it('the question goes ahead of a clip still waiting, and the keyword fallback does not fire on that utterance afterwards', async () => {
       await begin();
       await say('he collapsed and he is not breathing');
-      await tool('start_compressions'); // ALERT_PRACTICE plays; POSITION and START wait behind it
-      expect(s.playingClip).toBe('ALERT_PRACTICE');
+      await tool('start_compressions'); // POSITION plays first; START waits behind it
+      expect(s.playingClip).toBe('POSITION');
       await say('he is breathing now');
-      s.onClipEnded('ALERT_PRACTICE');
+      s.onClipEnded('POSITION');
       const order = plays();
-      expect(order.indexOf('ASK_STOP_BREATHING')).toBe(1); // the next clip after the one already playing, ahead of POSITION and START
+      expect(order.indexOf('ASK_STOP_BREATHING')).toBe(1); // the next clip after the one already playing, ahead of START
       clock.advance(10_000);
       expect(s.ledgerLog.some((l) => l.reason === 'fallback_cannot_stop')).toBe(false);
     });
@@ -2039,13 +2056,38 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
     it.each([
       ['not breathing', 'he is not breathing'],
       ['a question', 'is he breathing'],
-      ['a guess', 'i think he is breathing maybe'],
       ['nothing to confirm', 'keep going what do I do'],
     ])('%s does not raise the question', async (_n, text) => {
       await toCpr();
       await say(text);
       expect(ledgerTools()).not.toContain('ask_stop_confirmation:ok');
       expect(of('play').some((e) => e.data.confirmationId !== undefined)).toBe(false);
+    });
+
+    it.each([
+      ['a guess', 'i think he is breathing maybe'],
+      ['breathing I think', 'he is breathing I think'],
+      ['coughing', 'he is coughing and moved his arm'],
+      ['eyes open', 'his eyes are open'],
+      ['moving (Hindi)', 'वो हिल रहा है और खांस रहा है'],
+      ['eyes open (Hindi)', 'उसने आँखें खोल दीं'],
+    ])('a sign of life (%s) raises the confirming question at once, and compressions go on', async (_n, text) => {
+      await toCpr();
+      await say(text);
+      expect(ledgerTools()).toContain('ask_stop_confirmation:ok');
+      expect(lastState().counting).toBe(true);
+      expect(ledgerTools()).not.toContain('stop_cpr:ok');
+    });
+
+    it.each([
+      ['not moving', 'he is not moving'],
+      ['no cough', 'there is no cough, nothing'],
+      ['eyes closed', 'his eyes are closed'],
+      ['Hindi, not moving', 'वो नहीं हिल रहा'],
+    ])('a negated or absent sign of life (%s) raises nothing', async (_n, text) => {
+      await toCpr();
+      await say(text);
+      expect(ledgerTools()).not.toContain('ask_stop_confirmation:ok');
     });
 
     it('not before compressions: in the opening questions the server does not ask a stop question', async () => {
@@ -2425,6 +2467,61 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(lastState().counting).toBe(true);
   });
 
+  it('a solo caller is never told to ask someone to call 108: speaker phone, a second phone if in reach, otherwise keep pushing; session_facts says alone', async () => {
+    await toCpr();
+    await say('I am alone');
+    await tool('session_facts');
+    expect(outputs().at(-1)).toMatchObject({ ok: true, another_person_here: false, alone: true });
+    clock.advance(30_000); // the server asks about 108 by itself after about 20 s
+    const h = thinking().filter((t) => /108/.test(t) && /Ask|alone/.test(t)).at(-1)!;
+    expect(h).toMatch(/alone/);
+    expect(h).toMatch(/speaker/);
+    expect(h).toMatch(/second phone/);
+    expect(h).not.toMatch(/get someone to call now/);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && /caller is ALONE/.test(String(m.content)))).toBe(true);
+  });
+
+  it('the 108 question is asked once and not again; the swap question not within 90 s, and not once a second person is already helping', async () => {
+    await toCpr();
+    clock.advance(30_000); // the server asks about 108 by itself after about 20 s
+    expect(thinking().filter((t) => /called 108/.test(t))).toHaveLength(1);
+    await say('okay');
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'already_known_or_asked' });
+    await say('okay');
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+    clock.advance(80_000);
+    await say('okay');
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'asked_a_moment_ago' });
+    await say('my brother is here');
+    clock.advance(20_000);
+    await say('okay');
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'second_person_already_helping' });
+  });
+
+  it('"no AED" is not recorded as an AED being here', async () => {
+    await toCpr();
+    await say('we do not have an AED');
+    await tool('session_facts');
+    expect(outputs().at(-1)).toMatchObject({ aed_mentioned: false });
+    expect(hasHint(/AED's own voice/)).toBe(false);
+    await say('AED nahi hai');
+    expect(hasHint(/AED's own voice/)).toBe(false);
+  });
+
+  it('the practice-mode line is never spoken on the web coach and the hand-placement clip is the first one', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(plays()[0]).toBe('POSITION');
+    s.onClipEnded('POSITION');
+    clock.advance(30_000);
+    expect(plays()).not.toContain('ALERT_PRACTICE');
+  });
+
   it('the reasoning model cannot ask about 108 in the first seconds of compressions (let them start pushing)', async () => {
     await begin();
     await say('he collapsed and he is not breathing');
@@ -2508,29 +2605,24 @@ describe('instruction clips are paced once compressions run', () => {
     await begin();
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
+    expect(plays()).toEqual(['POSITION']);
     clock.advance(5000);
-    s.onClipEnded('ALERT_PRACTICE');
-    clock.advance(7900);
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
-    clock.advance(300);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
     s.onClipEnded('POSITION');
     clock.advance(7900);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
+    expect(plays()).toEqual(['POSITION']);
     clock.advance(300);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
+    expect(plays()).toEqual(['POSITION', 'START']);
   });
 
   it('the confirming question still jumps the queue while an instruction clip waits', async () => {
     await begin();
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
-    s.onClipEnded('ALERT_PRACTICE');
+    s.onClipEnded('POSITION');
     expect(s.clipsWaiting).toBeGreaterThan(0);
     await say('he is breathing now');
     expect(plays().at(-1)).toBe('ASK_STOP_BREATHING');
-    expect(plays()).not.toContain('POSITION');
+    expect(plays()).not.toContain('START');
   });
 
   it('an instruction still waiting when the stop question opens is dropped: it never plays over the reply window or after the stop', async () => {
@@ -2538,8 +2630,6 @@ describe('instruction clips are paced once compressions run', () => {
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
     clock.advance(5000);
-    s.onClipEnded('ALERT_PRACTICE');
-    clock.advance(8100); // POSITION plays
     s.onClipEnded('POSITION'); // START is now held
     await say('he is breathing now');
     s.onClipEnded('ASK_STOP_BREATHING');
@@ -2959,5 +3049,34 @@ describe('the opt-in conversation log', () => {
     s.onMic('muted');
     expect(convo).toEqual([]);
     expect(JSON.stringify(logs)).not.toMatch(/secret words|father|here with you/);
+  });
+});
+
+
+describe('answer buttons on the question screens', () => {
+  it('"Yes, awake" and "No response" go through the machine like the spoken answers', async () => {
+    await begin();
+    s.onButton('yes');
+    expect(lastState().phase).toBe('CONSCIOUS');
+    make();
+    await begin();
+    s.onButton('no');
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    s.onButton('yes'); // "Yes, breathing"
+    expect(lastState().phase).toBe('RECOVERY');
+    make();
+    await begin();
+    s.onButton('no');
+    s.onButton('no'); // "Not breathing or not sure": CPR is the safe answer
+    expect(lastState().phase).toBe('POSITION');
+  });
+
+  it('the answer buttons do nothing once compressions have begun (a stray yes cannot start or stop anything)', async () => {
+    await toCpr();
+    const before = lastState();
+    s.onButton('yes');
+    s.onButton('no');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    expect(lastState().version).toBe(before.version);
   });
 });

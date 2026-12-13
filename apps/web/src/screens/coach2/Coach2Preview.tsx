@@ -5,6 +5,7 @@ import { savedLang } from '../../lib/prefs';
 import { c2 } from '../../lib/coach2-labels';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
 import type { AgentStep } from '../../lib/agent-client';
+import { isCalmLang } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 import type { SummaryResult } from '../../lib/coach2-handover';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
@@ -88,6 +89,8 @@ export default function Coach2Preview() {
       onStart={() => go(2)}
       onBreathing={stopPressed}
       onCrew={stopPressed}
+      onAnswer={() => go(n === STEPS.length ? 1 : n + 1)}
+      calm={isCalmLang(lang)}
       onPrimary={() => go(n === STEPS.length ? 1 : n + 1)}
       toast={toast ? c2(lang, 'toastPreview') : null}
       driver={

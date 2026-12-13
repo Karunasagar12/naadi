@@ -51,5 +51,8 @@ export const SCENARIOS = {
   'lost':         { langs: ['en'], secs: 70, steps: [{ say: 'dontKnow', at: 10 }, { say: 'pleaseHelp', at: 20 }, { say: 'fell', at: 30 }, { say: 'notBreathing', at: 40 }] },
   'flow-c':       { langs: ['en'], secs: 75, steps: openLate([]) },
   'flow-d':       { langs: ['en'], secs: 20, blockLive: true, steps: [] },
+  // coach-test-fixes: S10 signs of life mid-CPR, S03 solo caller with no AED
+  's10-signs':    { langs: ['en'], secs: 75, steps: open([{ say: 'coughed', afterCounting: 12 }, { say: 'eyesOpen', afterCounting: 26 }]) },
+  's03-solo':     { langs: ['en'], secs: 75, steps: open([{ say: 'alone', afterCounting: 8 }, { say: 'noAed', afterCounting: 20 }, { say: 'how108', afterCounting: 34 }]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

@@ -51,7 +51,7 @@ const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
 const MicZ = z.object({ state: z.enum(['ok', 'muted', 'ended', 'dead', 'denied']) });
 const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
-const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
+const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset', 'yes', 'no']) });
 
 const KEEPALIVE_MS = 15_000;
 /** Rehearsal trace helpers: a key-shaped string never reaches the log, and an incident id is shortened. */
