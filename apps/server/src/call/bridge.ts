@@ -3,7 +3,7 @@ import type { LiveCallSocket, OpenAIClient } from '../agent/openai.js';
 import { openingHint, readExactly } from '../agent/prompts.js';
 import type { AgentSession, AgentTimers } from '../agent/session.js';
 import { OWN_WORDS_GRACE_MS, type AgentTransport, type OperatorHooks } from '../agent/transport.js';
-import { bufferToPcm, downsample24to8, pcmToBuffer, peak, ulawDecode, ulawEncode, upsample8to24 } from './g711.js';
+import { bufferToPcm, downsample24to8, inboundFormat, inboundToPcm24, inboundToUlaw8k, peak, ulawEncode, type InboundFormat } from './g711.js';
 import { operatorLines } from './operator-lines.js';
 import type { VobizClient } from './vobiz.js';
 
@@ -57,8 +57,18 @@ export interface CallBridgeDeps {
 }
 
 /** The caller's own voice, on the inbound frames: how loud counts as speech, and how long a pause ends a turn. */
-export const CALLER_LOUD = 0.04;
+export const CALLER_LOUD = 0.012;
+/** Barge-in needs a clearly louder voice than a quiet line does (echo of the operator's own voice must not cut it off). */
+export const BARGE_LOUD = 0.05;
 export const CALLER_TURN_GAP_MS = 700;
+/** Before compressions start the operator is never silent longer than this (no caller turn), or this long after a caller turn. */
+export const SILENCE_NO_TURN_MS = 6000;
+export const SILENCE_AFTER_TURN_MS = 2500;
+/** A caller turn this long (loud audio) starts the machine even if no transcript has arrived. */
+export const CALLER_HEARD_MS = 300;
+const SILENCE_TICK_MS = 500;
+const MAX_SILENCE_PROMPTS = 4;
+
 /** Sustained caller speech this long over operator audio that is still queued at Vobiz: the queue is cleared (barge-in). */
 export const BARGE_IN_MS = 240;
 /** After a barge-in clear, operator frames already in flight are dropped for this long. */
@@ -126,11 +136,24 @@ export class CallBridge implements AgentTransport {
   // ----- call log and the caller's turns
   private streamAt = 0;
   private firstAudioLogged = false;
-  private callerTurn: { start: number; lastLoud: number; loudMs: number; barged: boolean } | null = null;
+  private callerTurn: { start: number; lastLoud: number; loudMs: number; bargeMs: number; barged: boolean } | null = null;
   /** A finished caller turn waiting for the operator's first audio after it. */
   private awaiting: { dur: number; endAt: number } | null = null;
   private fallbackUsed = false;
   private dropUntil = 0;
+  // ----- the caller's inbound audio, as Vobiz says it is
+  private inFmt: InboundFormat = { encoding: 'mulaw', sampleRate: 8000 };
+  private inDeclared = false;
+  private inFrames = 0;
+  private inBytes = 0;
+  private inPeak = 0;
+  private inFirstLen = 0;
+  private inChecked = false;
+  // ----- the silence watchdog
+  private silenceH: unknown = null;
+  private lastCallerLoud = 0;
+  private lastPromptAt = 0;
+  private prompts = 0;
 
   /** One call event line: `call <tag> <event> k=v ...`. Values are numbers or plain words, never text the caller said. */
   event(name: string, fields: Record<string, string | number> = {}): void {
@@ -264,7 +287,11 @@ export class CallBridge implements AgentTransport {
         }
         this.streamId = m.streamId;
         this.streamAt = this.d.now();
-        this.event('stream_started');
+        this.inDeclared = !!m.mediaFormat && typeof m.mediaFormat.encoding === 'string';
+        this.inFmt = inboundFormat(m.mediaFormat);
+        const enc = typeof m.mediaFormat?.encoding === 'string' ? m.mediaFormat.encoding : 'none';
+        this.event('stream_started', { encoding: enc, rate: typeof m.mediaFormat?.sampleRate === 'number' ? m.mediaFormat.sampleRate : 0, decoded_as: this.inFmt.encoding });
+        this.armSilence();
         if (this.startH != null) this.d.timers.clear(this.startH);
         this.startH = null;
         this.greet();
@@ -272,8 +299,25 @@ export class CallBridge implements AgentTransport {
         // Nothing reaches Live until a valid start has been seen: otherwise the caller could be heard but never answered.
         const s = this.sock;
         if (!s || !this.streamId || m.payload.length === 0) return;
-        this.watchCaller(m.payload);
-        s.sendAudio(this.format === 'pcmu' ? m.payload : pcmToBuffer(upsample8to24(ulawDecode(m.payload))));
+        if (this.inFrames === 0) {
+          this.inFirstLen = m.payload.length;
+          // No declared format: a 20 ms frame is 160 bytes of u-law, 320 of 8 kHz L16, 640 of 16 kHz L16.
+          if (!this.inDeclared && (m.payload.length === 320 || m.payload.length === 640)) {
+            this.inFmt = { encoding: 'l16', sampleRate: m.payload.length === 320 ? 8000 : 16000 };
+            this.event('inbound_format_inferred', { decoded_as: 'l16', rate: this.inFmt.sampleRate, first_frame_bytes: m.payload.length });
+          }
+        }
+        const ulaw = inboundToUlaw8k(m.payload, this.inFmt);
+        this.inFrames++;
+        this.inBytes += m.payload.length;
+        const pk = peak(ulaw);
+        if (pk > this.inPeak) this.inPeak = pk;
+        if (!this.inChecked && this.streamAt && this.d.now() - this.streamAt >= 3000) {
+          this.inChecked = true;
+          this.inboundEvent('inbound_audio_3s');
+        }
+        this.watchCaller(ulaw);
+        s.sendAudio(this.format === 'pcmu' ? ulaw : inboundToPcm24(m.payload, this.inFmt));
       }
     } catch {
       /* a bad frame never ends the call */
@@ -286,6 +330,43 @@ export class CallBridge implements AgentTransport {
   }
 
   // ---------- the Live side ----------
+
+  private inboundEvent(name: string): void {
+    this.event(name, { frames: this.inFrames, bytes: this.inBytes, first_frame_bytes: this.inFirstLen, max_peak_pct: Math.round(this.inPeak * 100), decoded_as: this.inFmt.encoding, rate: this.inFmt.sampleRate });
+  }
+
+  /** Before compressions start the caller never hears long silence: a written line is read if the voice has not spoken. */
+  private armSilence(): void {
+    if (this.silenceH != null || this.finished) return;
+    this.silenceH = this.d.timers.set(() => {
+      this.silenceH = null;
+      this.silenceTick();
+      if (!this.finished) this.armSilence();
+    }, SILENCE_TICK_MS);
+  }
+
+  private silenceTick(): void {
+    const t = this.d.now();
+    const sock = this.sock;
+    if (this.finished || !sock || !this.streamId || !this.greeted) return;
+    if (this.d.agent.agentState.coach.beatOn || this.closing) return;
+    // The caller is talking (a "turn" that never ends for 12 s is line noise, not a person: it does not hold the watchdog back).
+    if (this.callerTurn && t - this.callerTurn.lastLoud <= CALLER_TURN_GAP_MS && this.callerTurn.lastLoud - this.callerTurn.start < 12_000) return;
+    if (t < this.playEnd) return; // the operator is talking
+    if (this.says.length > 0) return; // a line is still waiting for its own words
+    if (this.prompts >= MAX_SILENCE_PROMPTS || t - this.lastPromptAt < 4000) return;
+    const noisy = this.callerTurn !== null && this.callerTurn.lastLoud - this.callerTurn.start >= 12_000;
+    const quietSince = Math.max(this.playEnd, this.streamAt, noisy ? this.callerTurn!.start + 12_000 : this.lastCallerLoud);
+    const due = this.awaiting ? t - this.awaiting.endAt >= SILENCE_AFTER_TURN_MS : t - quietSince >= SILENCE_NO_TURN_MS;
+    if (!due) return;
+    const l = operatorLines(this.d.agent.language);
+    const text = this.prompts === 0 ? l.firstQuestion : l.stillHere;
+    this.prompts++;
+    this.lastPromptAt = t;
+    this.fallbackUsed = true;
+    this.event('silence_prompt', { n: this.prompts, after: this.awaiting ? 'caller_turn' : 'no_turn' });
+    sock.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
+  }
 
   /** The caller's inbound frames: where their turns begin and end, and barge-in over operator audio still queued. */
   private watchCaller(ulaw: Buffer): void {
@@ -300,15 +381,17 @@ export class CallBridge implements AgentTransport {
         this.event('caller_turn', { dur_ms: this.awaiting.dur, reply_ms: 'none', reply: 'none' });
         this.awaiting = null;
       }
-      this.callerTurn = { start: t, lastLoud: t, loudMs: 0, barged: false };
+      this.callerTurn = { start: t, lastLoud: t, loudMs: 0, bargeMs: 0, barged: false };
       this.fallbackUsed = false; // a fallback line counts for the reply to the turn that was open when it was sent
     }
     const turn = this.callerTurn;
     turn.lastLoud = t;
+    this.lastCallerLoud = t;
+    if (peak(ulaw) > BARGE_LOUD) turn.bargeMs += ulaw.length / 8;
     turn.loudMs += ulaw.length / 8;
     // Barge-in: the caller talks over a voice whose audio is still queued at Vobiz. Live stops generating by itself, but
     // what it already streamed would play on for seconds: clear it now, and drop what is still in flight.
-    if (!turn.barged && turn.loudMs >= BARGE_IN_MS && this.streamId && this.playEnd > t + 150) {
+    if (!turn.barged && turn.bargeMs >= BARGE_IN_MS && this.streamId && this.playEnd > t + 150) {
       turn.barged = true;
       this.playEnd = t;
       this.dropUntil = t + BARGE_DROP_MS;
@@ -322,6 +405,7 @@ export class CallBridge implements AgentTransport {
     this.callerTurn = null;
     if (!c) return;
     this.awaiting = { dur: Math.round(c.lastLoud - c.start), endAt: c.lastLoud };
+    if (c.loudMs >= CALLER_HEARD_MS) this.d.agent.callerHeard();
   }
 
   /** Loud operator audio went out. */
@@ -531,6 +615,9 @@ export class CallBridge implements AgentTransport {
   private finish(reason: string): void {
     if (this.finished) return;
     this.finished = true;
+    this.inboundEvent('inbound_audio_total');
+    if (this.silenceH != null) this.d.timers.clear(this.silenceH);
+    this.silenceH = null;
     this.event('ended', { reason, total_s: Math.round((this.d.now() - this.startedAt) / 1000) });
     const sock = this.sock;
     this.sock = null;

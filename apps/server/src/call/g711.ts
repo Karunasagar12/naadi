@@ -80,3 +80,47 @@ export function downsample24to8(src: Int16Array): Int16Array {
   for (let i = 0; i < n; i++) out[i] = Math.round((src[i * 3]! + src[i * 3 + 1]! + src[i * 3 + 2]!) / 3);
   return out;
 }
+
+export interface InboundFormat {
+  /** What Vobiz says the caller's audio is: 'mulaw' (G.711 u-law), 'l16' (signed 16-bit little-endian PCM) or 'alaw'. */
+  encoding: 'mulaw' | 'l16' | 'alaw';
+  sampleRate: number;
+}
+
+/** Reads the `mediaFormat` of Vobiz's `start` event. Anything not understood is taken as what the Answer XML asked for: u-law 8 kHz. */
+export function inboundFormat(f: { encoding?: unknown; sampleRate?: unknown } | undefined): InboundFormat {
+  const enc = typeof f?.encoding === 'string' ? f.encoding.toLowerCase() : '';
+  const rate = typeof f?.sampleRate === 'number' && f.sampleRate >= 4000 && f.sampleRate <= 48000 ? Math.round(f.sampleRate) : 8000;
+  if (/l16|pcm16|linear|raw|wav/.test(enc) && !/pcmu|pcma/.test(enc)) return { encoding: 'l16', sampleRate: rate };
+  if (/alaw|pcma/.test(enc)) return { encoding: 'alaw', sampleRate: rate };
+  return { encoding: 'mulaw', sampleRate: 8000 };
+}
+
+/** Linear PCM at any rate to 8 kHz (the mean of each group of samples for whole ratios, nearest sample otherwise). */
+function toRate8k(src: Int16Array, rate: number): Int16Array {
+  if (rate === 8000) return src;
+  const ratio = rate / 8000;
+  const n = Math.floor(src.length / ratio);
+  const out = new Int16Array(n);
+  if (Number.isInteger(ratio)) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let k = 0; k < ratio; k++) sum += src[i * ratio + k]!;
+      out[i] = Math.round(sum / ratio);
+    }
+  } else for (let i = 0; i < n; i++) out[i] = src[Math.min(src.length - 1, Math.floor(i * ratio))]!;
+  return out;
+}
+
+/** The caller's frame as 8 kHz mu-law, whatever Vobiz sent: this is what the loudness check reads and what a mu-law Live session gets. */
+export function inboundToUlaw8k(payload: Buffer, f: InboundFormat): Buffer {
+  if (f.encoding === 'mulaw') return payload;
+  if (f.encoding === 'alaw') return payload; // not decoded: logged by the bridge, and passed on as it is
+  return ulawEncode(toRate8k(bufferToPcm(payload), f.sampleRate));
+}
+
+/** The caller's frame as 24 kHz PCM16 (little-endian bytes), for a Live session that would not take mu-law. */
+export function inboundToPcm24(payload: Buffer, f: InboundFormat): Buffer {
+  const pcm8 = f.encoding === 'l16' ? toRate8k(bufferToPcm(payload), f.sampleRate) : ulawDecode(payload);
+  return pcmToBuffer(upsample8to24(pcm8));
+}

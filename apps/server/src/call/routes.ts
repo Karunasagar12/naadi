@@ -1,4 +1,5 @@
 import { convoSink } from '../agent/convo-log.js';
+import path from 'node:path';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -102,7 +103,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       return baseSms.send(to, body);
     },
   };
-  const shortLinks = new ShortLinks();
+  const shortLinks = new ShortLinks(20_000, path.join(config.dataDir, 'shortlinks.json'), (id) => !!store.get(id));
   const publicUrl = config.publicUrl ? config.publicUrl.replace(/\/+$/, '') : null;
 
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => {

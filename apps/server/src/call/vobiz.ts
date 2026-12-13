@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  */
 
 export type StreamIn =
-  | { type: 'start'; callId: string; streamId: string }
+  | { type: 'start'; callId: string; streamId: string; mediaFormat?: { encoding?: unknown; sampleRate?: unknown } }
   | { type: 'media'; payload: Buffer }
   | { type: 'cleared' }
   | { type: 'other' };
@@ -344,8 +344,10 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
           return typeof p === 'string' ? { type: 'media', payload: Buffer.from(p, 'base64') } : { type: 'other' };
         }
         if (j.event === 'start') {
-          const { callId, streamId } = j.start ?? {};
-          return typeof callId === 'string' && typeof streamId === 'string' ? { type: 'start', callId, streamId } : { type: 'other' };
+          const { callId, streamId, mediaFormat } = j.start ?? {};
+          return typeof callId === 'string' && typeof streamId === 'string'
+            ? { type: 'start', callId, streamId, ...(mediaFormat && typeof mediaFormat === 'object' ? { mediaFormat: { encoding: mediaFormat.encoding, sampleRate: mediaFormat.sampleRate } } : {}) }
+            : { type: 'other' };
         }
         if (j.event === 'clearedAudio') return { type: 'cleared' };
         return { type: 'other' };

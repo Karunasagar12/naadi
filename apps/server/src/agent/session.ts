@@ -970,6 +970,21 @@ export class AgentSession {
     });
   }
 
+  /**
+   * The call's own loudness check heard the caller speak (a turn of some length): the machine starts now, even if no
+   * transcript has arrived (a call whose audio is not transcribed must not stay IDLE for ever).
+   */
+  callerHeard(): void {
+    this.guarded(() => {
+      if (this.closed || !this.callStartPending) return;
+      this.callStartPending = false;
+      this.skipLine = 'GREETING';
+      this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+      this.skipLine = null;
+      this.convo('call', { note: 'machine started: the caller was heard, no transcript yet' });
+    });
+  }
+
   /** The call is over: end the Live voice only. The machine, its timers and the count carry on (buttons only). */
   releaseLive(reason: string): void {
     // Only the call's own Live session: after the screen took the floor this is no longer the call's to end.
@@ -2363,6 +2378,8 @@ export class AgentSession {
     if (this.skipLine === id) return;
     // A phone call is not a practice run in the caller's ears: nobody says "this is practice, no alert is sent" to a frightened caller.
     if (this.transport && id === 'ALERT_PRACTICE') return;
+    // The opening questions are never asked again once compressions run (a re-asked "are they responding?" over the count).
+    if (this.transport && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
       this.confirmText.set(confirmationId, text);

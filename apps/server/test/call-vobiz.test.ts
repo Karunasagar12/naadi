@@ -25,7 +25,7 @@ describe('vobiz answer xml', () => {
 describe('vobiz stream codec', () => {
   const v = realVobiz({ authId: 'MA_TEST', authToken: TOKEN });
   it('parses start, media, dtmf, cleared and other events', () => {
-    expect(v.parse(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { callId: 'CALL1', streamId: 'STR1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } }))).toEqual({ type: 'start', callId: 'CALL1', streamId: 'STR1' });
+    expect(v.parse(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { callId: 'CALL1', streamId: 'STR1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } }))).toEqual({ type: 'start', callId: 'CALL1', streamId: 'STR1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } });
     const payload = Buffer.from([1, 2, 3, 250]);
     const m = v.parse(JSON.stringify({ event: 'media', streamId: 'STR1', media: { track: 'inbound', payload: payload.toString('base64') } }));
     expect(m.type).toBe('media');
