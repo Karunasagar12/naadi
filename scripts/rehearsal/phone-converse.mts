@@ -70,6 +70,18 @@ function onWire(u: Buffer): Buffer {
   return b;
 }
 
+// NO_TRANSCRIPTS=1: the caller's input transcripts and the Decisions verdicts never reach the session (the Live voice still hears
+// the caller): proves the voice can lead by report_situation alone.
+function noTranscripts<T extends { connectLive: (...a: any[]) => any }>(o: T): T {
+  if (!process.env.NO_TRANSCRIPTS) return o;
+  return {
+    ...o,
+    connectLive: (session: unknown, ...rest: unknown[]) => {
+      const l = o.connectLive(session, ...rest);
+      return { ...l, onEvent: (cb: (e: any) => void) => l.onEvent((ev: any) => (/input_transcript|input_audio_transcription|decision\.event/.test(String(ev?.type)) ? undefined : cb(ev))) };
+    },
+  };
+}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naadi-phonecall-'));
 const config = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), PUBLIC_URL: 'http://127.0.0.1:0', OPENAI_API_KEY: KEY } as any);
 const store = new Store(dir, config.retentionMs);
@@ -79,7 +91,7 @@ const logs: string[] = [];
 const origLog = console.log;
 let app: Awaited<ReturnType<typeof buildApp>>;
 const cfg2 = loadConfig({ DATA_DIR: dir, WEB_DIR: '', COOKIE_SECRET: 'x'.repeat(32), PUBLIC_URL: 'http://127.0.0.1:18199', OPENAI_API_KEY: KEY } as any);
-app = await buildApp({ config: cfg2, store, synth: null, agent: { openai: realOpenAI(KEY) }, call: { vobiz, sms }, logger: { level: 'info', stream: { write: (s: string) => logs.push(redact(s)) } as any } });
+app = await buildApp({ config: cfg2, store, synth: null, agent: { openai: noTranscripts(realOpenAI(KEY)) }, call: { vobiz, sms }, logger: { level: 'info', stream: { write: (s: string) => logs.push(redact(s)) } as any } });
 await app.listen({ port: 18199, host: '127.0.0.1' });
 const base = 'http://127.0.0.1:18199';
 
@@ -144,6 +156,9 @@ const SCENES: Record<string, string[]> = {
   d: ["My mother has chest pain, but she's talking to me.", 'Okay, thank you.'],
   e: ['My baby is not breathing!', 'Please help me.'],
   f: ["There's been a road accident, a man is bleeding.", 'Okay.'],
+  g: ['He is responding, please send help!', 'Okay.'],
+  h: ['Hello?', 'Hello?', 'Hello, can you hear me?'],
+  i: ['My father collapsed and he is not breathing!', 'Okay, I am doing it.'],
 };
 const L = SCENES[scenario]!;
 const clips = await Promise.all(L.map((t, i) => tts(t, String(i))));

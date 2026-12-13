@@ -71,6 +71,10 @@ export const REPLY_WITHIN_MS = 3000;
 /** A call whose audio is never transcribed: a caller who was heard but has produced no transcript this long is treated as needing the steps. */
 /** The situation verdict a call acts on to start coaching or to redirect (a collapse, another emergency, a child). */
 export const CALL_START_MIN_CONFIDENCE = 0.6;
+/** The kinds the Live voice may report before compressions on a call. */
+const REPORT_KINDS = ['adult_collapse', 'awake_or_breathing', 'other_emergency', 'child', 'not_emergency', 'cannot_tell'];
+/** After a redirect with no further word from the caller or the voice, the call ends this long later. */
+export const REDIRECT_END_MS = 25_000;
 export const NO_TRANSCRIPT_START_MS = 8000;
 /** After the direct question, this long with still no transcript: the operator says it cannot hear the caller. */
 export const NO_TRANSCRIPT_GIVE_UP_MS = 15_000;
@@ -214,7 +218,7 @@ export const FIXED_LINES: readonly LineId[] = [
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
   'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim', 'server_check',
-  'floor', 'call', 'send_link', 'end_call', 'mic_gate', 'coach_action', 'session_facts',
+  'floor', 'call', 'send_link', 'end_call', 'report_situation', 'mic_gate', 'coach_action', 'session_facts',
 ]);
 
 /**
@@ -287,6 +291,7 @@ const TOOL_LABEL: Record<string, string> = {
   call: 'phone call',
   send_link: 'text message',
   end_call: 'end call',
+  report_situation: 'situation report',
   coach_action: 'coach action',
 };
 
@@ -468,6 +473,11 @@ export class AgentSession {
   private inputDeltaCount = 0;
   private readonly typeCounts = new Map<string, number>();
   private redirected = false;
+  private heardAt = 0;
+  private disagreedOnce = false;
+  private liveReport: { kind: string; at: number } | null = null;
+  private lastTranscriptVerdict: (Answer & { at: number }) | null = null;
+  private redirectH: unknown = null;
   private transcriptSeen = false;
   private linkAutoAt = 0;
   /** The operator's last words (the voice's own transcript), for telling whether a bare yes answers a question about a collapse. */
@@ -1030,11 +1040,13 @@ export class AgentSession {
   callerHeard(): void {
     this.guarded(() => {
       if (this.closed || !this.callStartPending || this.heardTimer != null) return;
+      this.heardAt = this.d.now();
       // A greeting or a "hello" is not an emergency: the machine waits for what the caller says. Only if the call's audio is never
       // transcribed (nothing arrives in a while) is the caller who was heard treated as one who needs the steps.
       this.heardTimer = this.setT(() => {
         this.heardTimer = null;
-        if (this.closed || !this.callStartPending || this.transcriptSeen) return;
+        // The voice has already reported the situation (it leads without transcripts): nothing to ask.
+        if (this.closed || !this.callStartPending || this.transcriptSeen || this.liveReport) return;
         this.noTranscript();
       }, NO_TRANSCRIPT_START_MS);
     });
@@ -1051,9 +1063,10 @@ export class AgentSession {
     this.convo('call', { note: 'no transcript of the caller', types: this.liveTypes() });
     this.d.log?.({ evt: 'transcript_missing', session: this.sessionId, types: this.liveTypes() });
     this.lastOperatorWords = 'Has someone collapsed?';
-    this.hint('The caller can be heard but nothing they say is coming through. Ask only this, slowly and simply: "Has someone collapsed?" Do not give any other instruction.');
+    this.hint('Ask only this, slowly and simply: "Has someone collapsed?" Do not give any other instruction.');
     this.setT(() => {
-      if (this.closed || !this.callStartPending || this.transcriptSeen || !op || !tr) return;
+      // If the voice has been answering the caller since they were heard, it does hear them: it is leading, and nothing is wrong.
+      if (this.closed || !this.callStartPending || this.transcriptSeen || !op || !tr || this.liveReport || this.lastVoiceAt > this.heardAt) return;
       const text = operatorLines(this.lang).cannotHear;
       this.convo('call', { note: 'still no transcript: cannot hear, pointing to the link and 108', types: this.liveTypes() });
       this.autoLink();
@@ -1857,6 +1870,11 @@ export class AgentSession {
       this.replyToModel(callId, { ok: true, ...this.sceneReport() }, gen);
       return;
     }
+    // The Live voice's own read of the call before compressions: what the caller's words describe, as it heard them.
+    if (name === 'report_situation') {
+      this.reportSituation(callId, args, gen);
+      return;
+    }
     // The operator's own tools are not the gate's: they send a text or end the call, and never touch the machine.
     if (name === 'send_link' || name === 'end_call') {
       await this.operatorTool(callId, name, args, gen);
@@ -2508,6 +2526,8 @@ export class AgentSession {
     if (!ans || this.closed || !this.callStartPending) return;
     this.noteVerdict(u.seq, ans.choice);
     this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
+    this.transcriptSeen = true;
+    this.lastTranscriptVerdict = { ...ans, at: this.d.now() };
     if (this.agent.callerSeq !== u.seq) return; // the caller has spoken again: that sentence has its own check
     // On a call someone who says "he has collapsed" is taken at a lower bar than the web's: the cost of coaching a call that did not
     // need it is small, the cost of silence is not. Ending a call still needs the full bar.
@@ -2523,7 +2543,17 @@ export class AgentSession {
       this.redirectCaller(ans.choice, ans);
       return;
     }
-    if (bar && (ans.choice === 'collapse_unclear' || ans.choice === 'collapse_not_breathing')) {
+    // The Live voice, which heard the caller itself, said something else a moment ago: the two disagree, so nothing starts on the
+    // transcript alone; the direct question is asked once more (the voice's next report, or a clear yes, settles it).
+    const lr = this.liveReport;
+    if (down && lr && this.d.now() - lr.at <= 20_000 && lr.kind !== 'adult_collapse' && lr.kind !== 'cannot_tell' && !this.disagreedOnce) {
+      this.disagreedOnce = true;
+      this.convo('call', { note: 'live and transcript disagree: not started, asking again', live: lr.kind, transcript: ans.choice });
+      this.lastOperatorWords = 'Has someone collapsed?';
+      this.hint('Ask only this, slowly and simply: "Has someone collapsed, and are they not responding?" Wait for the answer.');
+      return;
+    }
+    if (down) {
       this.startCallMachine('situation verdict', { verdict: ans.choice, confidence: ans.confidence });
       await this.serverStart(u, ans);
       return;
@@ -2542,7 +2572,7 @@ export class AgentSession {
     const l = operatorLines(this.lang);
     const text = kind === 'child' ? l.childPatient : l.otherEmergency;
     this.redirected = true;
-    this.convo('call', { note: 'redirected: not an adult collapse', kind, confidence: ans.confidence });
+    this.convo('call', { note: 'redirected: not an adult collapse', redirect: kind, confidence: ans.confidence });
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool: 'call', accepted: true,
       phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary: `call redirected to 108 or 112: ${kind}`,
@@ -2550,6 +2580,84 @@ export class AgentSession {
     this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
     this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(this.lang, text) });
     this.callSaysOwn(tr, 'NO_MATCH', this.lang, text);
+    // The call does not need a transcript to end: one more exchange, then a polite close unless the person collapses meanwhile.
+    this.cancelRedirect();
+    this.redirectH = this.setT(() => {
+      this.redirectH = null;
+      if (this.closed || !this.redirected || !this.callStartPending) return;
+      this.endCallPolitely('other_emergency', ans);
+    }, REDIRECT_END_MS);
+  }
+
+  /**
+   * On a call the Live voice leads before compressions: it calls report_situation with what it heard (it hears the caller whether
+   * or not a transcript ever reaches us). The decision table is applied here; the transcript-based verdict is a second opinion, and
+   * when the two disagree about STARTING, nothing starts and the operator asks the direct question again (a second report of an
+   * adult collapse after that is taken as the answer). Nothing here can stop compressions, and nothing runs once they have begun.
+   */
+  private reportSituation(callId: string, args: Record<string, unknown>, gen: number): void {
+    const kind = typeof args.kind === 'string' ? args.kind : '';
+    const evidence = typeof args.evidence === 'string' ? args.evidence.slice(0, 300) : '';
+    const ok = (extra: Record<string, unknown> = {}) => this.replyToModel(callId, { ok: true, ...extra }, gen);
+    const refuse = (reason: AnyRefusal, summary: string, extra: Record<string, unknown> = {}) => {
+      this.pushLedger({ at: this.d.now(), version: this.agent.version, tool: 'report_situation', accepted: false, reason, phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary });
+      this.replyToModel(callId, { ok: false, reason, ...extra }, gen);
+    };
+    if (!this.transport || this.floorOf !== 'call' || !this.operator) return refuse('origin_not_allowed', 'situation report refused: only the phone call has it');
+    if (!REPORT_KINDS.includes(kind)) return refuse('bad_arguments', 'situation report refused: unknown kind');
+    if (this.agent.coach.cprStartedAt != null || !this.callStartPending) return refuse('wrong_phase', 'situation report refused: the coaching has already started');
+    this.convo('call', { note: 'live report', report: kind, evidence });
+    this.liveReport = { kind, at: this.d.now() };
+    const note = (accepted: boolean, summary: string) =>
+      this.pushLedger({ at: this.d.now(), version: this.agent.version, tool: 'report_situation', accepted, phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary });
+    if (kind === 'cannot_tell') {
+      note(true, 'situation report: cannot tell yet, keep asking');
+      return ok({ next: 'keep talking: ask who needs help and what happened' });
+    }
+    if (kind === 'adult_collapse') {
+      const ts = this.recentTranscriptVerdict();
+      const contradicts = ts !== null && ['responsive_or_breathing', 'other_emergency', 'child', 'not_an_emergency'].includes(ts.choice);
+      if (contradicts && !this.disagreedOnce) {
+        this.disagreedOnce = true;
+        note(false, `situation report adult_collapse not acted on: the transcript says ${ts!.choice}; asked the direct question again`);
+        this.convo('call', { note: 'live and transcript disagree: not started, asking again', live: kind, transcript: ts!.choice });
+        this.lastOperatorWords = 'Has someone collapsed?';
+        this.hint('Ask only this, slowly and simply: "Has someone collapsed, and are they not responding?" Wait for the answer.');
+        return refuse('wrong_phase', 'situation report disagrees with the transcript: ask again', { ask: 'Has someone collapsed, and are they not responding?' });
+      }
+      this.cancelRedirect();
+      this.redirected = false;
+      note(true, 'situation report: adult collapse');
+      this.startCallMachine('live report', { report: kind, ...(contradicts ? { overrode: ts!.choice } : {}) });
+      return ok({ next: 'coaching has started: say the step the app gives you' });
+    }
+    if (kind === 'not_emergency') {
+      const ts = this.recentTranscriptVerdict();
+      if (ts && (ts.choice === 'collapse_unclear' || ts.choice === 'collapse_not_breathing')) {
+        note(false, 'situation report not_emergency not acted on: the transcript says a collapse');
+        this.hint('Ask only this, slowly and simply: "Has someone collapsed?"');
+        return refuse('wrong_phase', 'situation report disagrees with the transcript: ask again');
+      }
+      note(true, 'situation report: not an emergency');
+      ok();
+      this.endCallPolitely('not_emergency', { choice: 'not_an_emergency', confidence: 1 });
+      return;
+    }
+    // awake_or_breathing, other_emergency, child: the 108 or 112 redirect, no steps, no text; one more exchange, then a polite close.
+    note(true, `situation report: ${kind}`);
+    this.redirectCaller(kind === 'child' ? 'child' : 'other_emergency', { choice: kind, confidence: 1 });
+    return ok({ next: 'you have told them to call 108 or 112: stay on the line, give no instructions' });
+  }
+
+  /** What the transcript check said about the caller's latest words, if it is recent and sure. */
+  private recentTranscriptVerdict(): Answer | null {
+    const v = this.lastTranscriptVerdict;
+    return v && this.d.now() - v.at <= 20_000 && v.confidence >= SITUATION_MIN_CONFIDENCE ? v : null;
+  }
+
+  private cancelRedirect(): void {
+    if (this.redirectH != null) this.d.timers.clear(this.redirectH);
+    this.redirectH = null;
   }
 
   private endCallPolitely(reason: 'not_emergency' | 'other_emergency', ans: Answer): void {
@@ -2980,7 +3088,7 @@ export class AgentSession {
       // On a call, once the person is reported awake or breathing, no timer carries the call on to the position or compressions.
       // On a call silence never advances the questions: the question is asked once more, then it waits for an answer (the silence
       // watchdog and the caller's own words are what move a call), so a quiet caller is not marched to hand placement.
-      if (id === 'answer' && this.transport && this.agent.coach.unanswered >= 1 && (this.agent.coach.phase === 'ASK_RESPONSIVE' || this.agent.coach.phase === 'ASK_BREATHING')) return;
+      if (id === 'answer' && this.transport && (this.agent.coach.phase === 'ASK_RESPONSIVE' || this.agent.coach.phase === 'ASK_BREATHING')) return;
       if (id === 'answer' && this.transport && (this.agent.coach.phase === 'CONSCIOUS' || this.agent.coach.phase === 'RECOVERY')) return;
       if (id === 'answer' && this.transport && (this.callerSpeaking() || this.d.now() - this.lastCallerDoneAt < CALL_REASK_QUIET_MS)) {
         this.setTimer(id, 500);

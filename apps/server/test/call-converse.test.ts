@@ -204,45 +204,16 @@ describe('during the steps', () => {
     expect(asks[2]).toMatch(/do not say it the same way again/);
   });
 
-  /** Seconds after the machine started at which the unanswered timer first fires, with nobody speaking. */
-  async function dueAfterStart(): Promise<number> {
+  it('no machine timer re-asks or advances a question on a call: the voice asks again in its own words, the machine waits for a report', async () => {
     await caller('my husband has collapsed', { choice: 'collapse_unclear' });
-    const t0 = clock.now();
-    for (let i = 0; i < 400 && s.agentState.coach.unanswered === 0; i++) clock.advance(50);
-    expect(s.agentState.coach.unanswered).toBe(1);
-    return clock.now() - t0;
-  }
-
-  it('a timer-driven re-ask waits for 2 s after the caller has spoken, and then goes on', async () => {
-    const due = await dueAfterStart();
-    s.close();
-    // the same call again, but the caller says "um okay" so that it ends 300 ms before the timer is due
-    beforeEachAgain();
-    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
-    const t0 = clock.now();
-    clock.advance(due - 1500);
-    await caller('um okay'); // 200 ms of words + 700 ms of quiet: ends about 600 ms before the timer is due
-    expect(clock.now() - t0).toBeGreaterThan(due - 1000);
-    clock.advance(700); // the timer is now due, but the caller spoke less than 2 s ago
+    const asks = () => thinking().filter((t) => /shoulders/i.test(t)).length;
+    const before = asks();
+    clock.advance(10 * 60_000);
+    expect(asks()).toBe(before);
     expect(s.agentState.coach.unanswered).toBe(0);
-    clock.advance(2500);
-    expect(s.agentState.coach.unanswered).toBe(1);
+    expect(['ASK_RESPONSIVE', 'ASK_BREATHING']).toContain(s.agentState.coach.phase); // only the keyword fallback may move it, never a timer
   });
 });
-
-function beforeEachAgain() {
-  clock = makeClock();
-  fake = fakeOpenAI();
-  sms = fakeSms();
-  closing = [];
-  convo = [];
-  const incidentId = store.create('practice', 'en').id;
-  s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip', convo: (l: any) => void convo.push(l) });
-  sock = liveSocket();
-  const tr: AgentTransport = { kind: 'call', sayFixed: () => new Promise(() => {}), mute: () => {}, close: () => {}, closeWithLine: async (text) => void closing.push(text) };
-  const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000 });
-  s.startCall(sock.sb, tr, { sessionId: 'live_c', operator: op });
-}
 
 describe('other emergencies, children and the awake patient', () => {
   it('(d) "my mother has chest pain but she is talking" gets the redirect once, no steps, no text; one more exchange, then a polite close', async () => {
@@ -326,5 +297,89 @@ describe('no march on timers', () => {
     clock.advance(10 * 60_000);
     expect(['ASK_RESPONSIVE', 'ASK_BREATHING']).toContain(s.agentState.coach.phase); // never POSITION or CPR on silence
     expect(s.agentState.coach.beatOn).toBe(false);
+  });
+});
+
+
+describe('the Live voice leads by report_situation (no transcripts needed)', () => {
+  let rn = 0;
+  const report = async (kind: string, evidence = 'caller words') => {
+    const d = `dr${++rn}`;
+    sock.emit({ type: 'session.delegation.created', delegation: { id: d, type: 'delegation', target: 'responses' } });
+    sock.emit({ type: 'response.event', delegation_id: d, event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `cr${rn}`, name: 'report_situation', arguments: JSON.stringify({ kind, evidence }) } } });
+    await flush();
+  };
+  const lastOut = () => sock.sent.filter((m) => m.type === 'response.item.create').map((m) => JSON.parse(m.item.output)).at(-1);
+
+  it('adult_collapse with no transcript at all starts the coaching and texts the link; the reason is the live report', async () => {
+    await report('adult_collapse', 'my father collapsed and he is not breathing');
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(lastOut()).toMatchObject({ ok: true });
+    expect(sms.sent).toHaveLength(1);
+    expect(started()[0]).toMatchObject({ reason: 'live report', report: 'adult_collapse' });
+    expect(s.ledgerLog.some((l) => l.tool === 'report_situation' && l.accepted)).toBe(true);
+  });
+
+  it('awake_or_breathing: the 108 or 112 line, no steps, no text, then a polite close without any transcript', async () => {
+    await report('awake_or_breathing', 'he is responding, please send help');
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.otherEmergency))).toBe(true);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(sms.sent).toHaveLength(0);
+    expect(stepHints()).toEqual([]);
+    expect(closing).toEqual([]);
+    clock.advance(26_000);
+    expect(closing).toEqual([OPERATOR_LINES.en.endOtherEmergency]);
+  });
+
+  it('child and other_emergency get their lines; a later adult_collapse report still starts the coaching', async () => {
+    await report('child', 'my baby is not breathing');
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.childPatient))).toBe(true);
+    await report('adult_collapse', 'no wait, it is my father, he collapsed');
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    clock.advance(60_000);
+    expect(closing).toEqual([]);
+  });
+
+  it('not_emergency closes politely; cannot_tell and a greeting change nothing', async () => {
+    await report('cannot_tell', 'hello');
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(closing).toEqual([]);
+    await report('not_emergency', 'wrong number');
+    expect(closing).toEqual([OPERATOR_LINES.en.endNotEmergency]);
+  });
+
+  it('refuses an unknown kind, and refuses everything once the coaching has started', async () => {
+    await report('banana');
+    expect(lastOut()).toMatchObject({ ok: false, reason: 'bad_arguments' });
+    await report('adult_collapse');
+    await report('adult_collapse');
+    expect(lastOut()).toMatchObject({ ok: false, reason: 'wrong_phase' });
+  });
+
+  it('disagreement: the voice says adult_collapse but the transcript (sure) says the person is awake: nothing starts, the direct question is asked again; the voice then confirms and it starts', async () => {
+    await caller('he is awake and talking, he just fell', { choice: 'responsive_or_breathing', confidence: 0.95 });
+    await report('adult_collapse', 'he fell');
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(lastOut()).toMatchObject({ ok: false, ask: expect.stringContaining('Has someone collapsed') });
+    expect(thinking().some((t) => /Has someone collapsed, and are they not responding\?/.test(t))).toBe(true);
+    expect(sms.sent).toHaveLength(0);
+    await report('adult_collapse', 'yes he is not responding');
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it('disagreement the other way: the transcript says collapse but the voice reported awake a moment ago: no start on the transcript alone', async () => {
+    await report('awake_or_breathing', 'he is responding');
+    await caller('my father collapsed', { choice: 'collapse_unclear', confidence: 0.9 });
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(thinking().some((t) => /Has someone collapsed, and are they not responding\?/.test(t))).toBe(true);
+  });
+
+  it('nothing here stops compressions: after the start the tool is refused and the count is untouched', async () => {
+    await report('adult_collapse');
+    await report('awake_or_breathing', 'he woke up');
+    expect(s.agentState.coach.beatOn).toBe(false);
+    expect(lastOut()).toMatchObject({ ok: false, reason: 'wrong_phase' });
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
   });
 });
