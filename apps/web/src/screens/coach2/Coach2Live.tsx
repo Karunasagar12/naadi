@@ -3,14 +3,14 @@ import { DEFAULT_BPM, type Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
 import { connectTextAgent, sttListener } from '../../lib/coach2-text';
-import { ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
+import { CallerDuck, ClipDuckCap, cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
 import { WakeLockKeeper } from '../../lib/wake-lock';
 import { AudioResume } from '../../lib/coach2-audio-resume';
 import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count';
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
-import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
+import { COUNT_ALOUD_DEFAULT, clearSavedCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
 import { isCalmLang, CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { MicMonitor, type MicState } from '../../lib/coach2-mic';
@@ -60,7 +60,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const liveLimit = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const [countAloud, setCountAloud] = useState(readCountAloud);
+  const [countAloud, setCountAloud] = useState(COUNT_ALOUD_DEFAULT);
   const aloudRef = useRef(countAloud);
   aloudRef.current = countAloud;
   // Made inside the Start tap (the only moment a browser lets sound begin); the clips decode while the steps run.
@@ -69,6 +69,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const [summary, setSummary] = useState<SummaryResult | 'loading'>('loading');
 
   useEffect(() => {
+    clearSavedCountAloud();
     document.title = 'Naadi';
     return resume.subscribe(setBlocked);
   }, [resume]);
@@ -202,6 +203,20 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
             for (const v of buf) mx = Math.max(mx, Math.abs(v));
             monitor.energy(mx, performance.now());
           }, 500);
+          // Caller speech always wins: a clip (but never the confirming question) is cut off and the Live voice muted for a moment,
+          // so the phone's echo canceller releases the microphone. The microphone track itself is never touched.
+          const duck = new CallerDuck();
+          const dbuf = new Float32Array(an.fftSize);
+          const iv2 = window.setInterval(() => {
+            if (disposed.current) return clearInterval(iv2);
+            an.getFloatTimeDomainData(dbuf);
+            let mx = 0;
+            for (const v of dbuf) mx = Math.max(mx, Math.abs(v));
+            if (duck.read(mx)) {
+              clipRef.current?.duck();
+              muterRef.current?.muteFor(2000);
+            }
+          }, 100);
         } catch {
           /* no analyser: the track events still work */
         }
@@ -285,6 +300,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
 
   const start = () => {
     if (connecting) return;
+    // A new emergency always begins with the count read aloud, whatever it was switched to before.
+    setCountAloud(COUNT_ALOUD_DEFAULT);
+    aloudRef.current = COUNT_ALOUD_DEFAULT;
     setConnecting(true);
     const audioEl = audioRef.current!;
     // Everything that needs the tap's permission starts now, before any await.
@@ -532,7 +550,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         elapsed={elapsed}
         count={count}
         countNote={!isClipLang(lang)}
-        countAloud={isClipLang(lang) ? { on: countAloud, onChange: (v) => { setCountAloud(v); writeCountAloud(v); if (!v) cancelAllSpeech(); } } : null}
+        countAloud={isClipLang(lang) ? { on: countAloud, onChange: (v) => { setCountAloud(v); if (!v) cancelAllSpeech(); } } : null}
         summary={summary}
         reportUrl={leashToken ? `${window.location.origin}/r/${leashToken}` : null}
         connecting={connecting}

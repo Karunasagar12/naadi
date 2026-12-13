@@ -191,6 +191,16 @@ export class ClipPlayer {
   private waiting: PlayEvent[] = [];
   constructor(private readonly d: ClipDeps) {}
 
+  /**
+   * The caller started speaking: a clip that is not the confirming question is cut off at once (so the phone's echo canceller
+   * releases the microphone). The confirming question keeps playing.
+   */
+  duck(): boolean {
+    if (!this.playing || this.confirming) return false;
+    this.abortActive?.();
+    return true;
+  }
+
   async play(ev: PlayEvent): Promise<void> {
     if (this.playing && this.confirming) {
       this.waiting.push(ev); // queued behind the question
@@ -296,5 +306,28 @@ export class ClipDuckCap {
     }
     const cap = durationMs !== null ? durationMs + DUCK_SLACK_MS : DUCK_UNKNOWN_CAP_MS;
     return nowMs - this.since <= cap;
+  }
+}
+
+/** The caller is speaking when the microphone is above this level for this many reads in a row (100 ms apart). */
+export const CALLER_DUCK_LEVEL = 0.05;
+export const CALLER_DUCK_READS = 3;
+
+/** Feeds mic levels; true once when sustained caller speech begins (and again only after a quiet read). */
+export class CallerDuck {
+  private run = 0;
+  private fired = false;
+  read(maxAbs: number): boolean {
+    if (maxAbs > CALLER_DUCK_LEVEL) {
+      this.run++;
+      if (this.run >= CALLER_DUCK_READS && !this.fired) {
+        this.fired = true;
+        return true;
+      }
+    } else {
+      this.run = 0;
+      this.fired = false;
+    }
+    return false;
   }
 }

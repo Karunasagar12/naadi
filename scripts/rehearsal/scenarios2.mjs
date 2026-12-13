@@ -54,5 +54,8 @@ export const SCENARIOS = {
   // coach-test-fixes: S10 signs of life mid-CPR, S03 solo caller with no AED
   's10-signs':    { langs: ['en'], secs: 75, steps: open([{ say: 'coughed', afterCounting: 12 }, { say: 'eyesOpen', afterCounting: 26 }]) },
   's03-solo':     { langs: ['en'], secs: 75, steps: open([{ say: 'alone', afterCounting: 8 }, { say: 'noAed', afterCounting: 20 }, { say: 'how108', afterCounting: 34 }]) },
+  // talk-less: a caller who answers only after 14 s of silence, and one who talks over the coach
+  'late-answer':  { langs: ['en'], secs: 60, steps: [{ say: 'collapse', at: 14 }] },
+  'talk-over':    { langs: ['en'], secs: 45, steps: [{ say: 'dontKnow', at: 2 }, { say: 'pleaseHelp', at: 4 }, { say: 'collapse', at: 7 }] },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

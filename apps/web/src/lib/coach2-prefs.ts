@@ -1,8 +1,15 @@
-/** The "Count aloud" switch, remembered in this browser. Every storage touch is wrapped: it can throw or be empty. */
+/**
+ * The "Count aloud" switch. It is ON on every first visit and after every new Start: the choice is no longer remembered
+ * between visits (a remembered "off" from an earlier try made the switch show OFF on a new emergency). Switching it off
+ * only lasts until the next Start. Every storage touch is wrapped: storage can throw or be empty.
+ */
 export interface KV {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
+  removeItem?(k: string): void;
 }
+
+export const COUNT_ALOUD_DEFAULT = true;
 
 const KEY = 'naadi.coach2.countAloud';
 
@@ -14,19 +21,11 @@ function defaultStore(): KV | null {
   }
 }
 
-/** On unless the person turned it off. */
-export function readCountAloud(store: KV | null = defaultStore()): boolean {
+/** Forget the "off" an older version of this page saved, so it can never switch the count off again. */
+export function clearSavedCountAloud(store: KV | null = defaultStore()): void {
   try {
-    return store?.getItem(KEY) !== 'off';
+    store?.removeItem?.(KEY);
   } catch {
-    return true;
-  }
-}
-
-export function writeCountAloud(on: boolean, store: KV | null = defaultStore()): void {
-  try {
-    store?.setItem(KEY, on ? 'on' : 'off');
-  } catch {
-    /* not remembered: the switch still works for this visit */
+    /* nothing saved, or storage is blocked: the default is on anyway */
   }
 }
