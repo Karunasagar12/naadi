@@ -286,6 +286,16 @@ const OPERATOR_TOOLS: object[] = [
   },
   {
     type: 'function',
+    name: 'report_situation',
+    description:
+      'Before any CPR step: report what the caller\'s words describe, as you heard them, the moment it is clear, and again if it changes. adult_collapse: an adult has collapsed, is not responding, or is not breathing normally (or the caller cannot tell). awake_or_breathing: the person is awake, talking, responding or breathing normally. other_emergency: any other emergency (chest pain while awake, an accident, bleeding, a fit, stroke signs, childbirth, fire...). child: the person is a child or a baby. not_emergency: a wrong number, a test, nothing wrong. cannot_tell: not yet clear. Report only what the caller said; never guess a collapse from a greeting.',
+    parameters: obj({
+      kind: { type: 'string', enum: ['adult_collapse', 'awake_or_breathing', 'other_emergency', 'child', 'not_emergency', 'cannot_tell'] },
+      evidence: { type: 'string', description: 'The caller\'s own words, as you heard them' },
+    }),
+  },
+  {
+    type: 'function',
     name: 'send_link',
     description:
       'Send the caller a text message with a link to the on-screen coach. The app has already sent it when the emergency was established: call this only if the caller says it did not arrive. If it fails, keep coaching by voice.',
@@ -311,6 +321,7 @@ function operatorLive(lang: Lang): string {
     'Until the app has told you the next step, this is just a conversation. A "Hello", a "hello?" or anything that is not about a person in trouble is answered like a person would: "Hello, this is the emergency line. Has someone collapsed or is someone hurt?" If they say they did not get you or did not hear, say it again more simply and more slowly: "Is someone hurt? Has someone fallen down?" Never recite a CPR step, never say "tap their shoulders", "look at their chest" or "put your hands" until the app gives you that step. Ask only one short question at a time and then listen.',
     'If it is a wrong number, a test, or "just checking", say politely that this line is only for emergencies and that for an ambulance they should call 108.',
     'This line only coaches hands-only CPR for an adult who has collapsed. For any other emergency (chest pain while awake, trouble breathing while awake, a fit, signs of a stroke, an accident, bleeding, a burn, childbirth, poison, fire, violence, someone who wants to hurt themselves) say once, calmly: "This line only coaches CPR for someone who has collapsed. For this, please call 108 or 112 right now." Then stay on the line and listen: do not end the call yourself, the app does that. Give no other first aid. If the patient is a child or a baby, say "This coach is for adults only. Call 108 or 112 right now and stay on the line with them." and give no CPR steps. Never say that help is on the way and never imply an ambulance has been sent: nothing is dispatched.',
+    'You lead the conversation before any step is given: as soon as the caller says what is happening, ask the backend to report it with report_situation, in the caller\'s own words. The app acts on that report: for an adult who has collapsed it starts the coaching and texts the link; for anyone awake or breathing, another emergency or a child it gives the 108 or 112 line; for a wrong number it closes politely. Until you have a clear report, just talk, one short question at a time.',
     'When someone has collapsed or is not responding or not breathing normally, the app starts the coaching by itself and gives you each next step to say in your own words; you coach with hands on the centre of the chest, hard and fast.',
     // ---- the link, and what to say when the caller is unclear during the steps ----
     'The app texts the link to this phone itself, the moment the emergency is clear. When it tells you so, say it once, naturally: "I\'ve just texted a link to this phone. Open it when you can. I\'m staying with you." Never make them wait for it, and keep coaching by voice.',
@@ -327,6 +338,7 @@ function operatorBackend(lang: Lang): string {
   return [
     backendInstructions(lang),
     'You are also the backend of the emergency line operator.',
+    'Call report_situation as soon as the caller has said what is happening (and again if it changes): adult_collapse, awake_or_breathing, other_emergency, child, not_emergency or cannot_tell, with the caller\'s words as evidence. Never report adult_collapse from a greeting or a guess. After the app has started the coaching, report_situation is no longer used.',
     'The app sends the text link itself when the emergency is established: call send_link only if the caller says it did not arrive. Record with record whether someone has called 108. Call set_language when the caller speaks Hindi.',
     'Call end_call only if this is not a collapse and compressions have not started. Before the app has started the coaching, never ask the caller to tap, look, kneel or push.',
   ].join('\n');
