@@ -68,3 +68,18 @@ The base URL is the callback URL with the query string removed. Missing or inval
 ## 8. Not verified by anyone yet
 
 No real call, number, signature or stream has been tried. The exact bytes of Vobiz's own signature on a real request (for example whether the value includes a trailing slash in the base URL) are checked only against the docs' formula.
+
+## 9. Observed on real calls (13 Dec 2026) and what Vobiz's docs say
+
+**Observed on real calls**
+- The start event of the 07:46 UTC call (the one that worked): top-level keys `event, sequenceNumber, start` (and `extra_headers` inside); `start` carried `accountId, callId, mediaFormat, streamId, tracks`; `mediaFormat` was `{ encoding: "audio/x-mulaw", sampleRate: 8000 }`. Media frames carried `chunk, payload, timestamp, track` inside `media`, with `streamId` at the top.
+- Declared format: `audio/x-mulaw`, 8000 Hz; decoded fine (2,884 frames on one call, peak about 19%).
+- Time zones in the callbacks: `SessionStart` is UTC; `StartTime`, `AnswerTime` and `EndTime` are IST.
+- Three calls on 13 Dec opened the media socket and ended `reason=no_start` with `frames=0` and no `socket_message` line: two from Vobiz media address 18.96.232.169 (07:16 UTC after 2 s, 08:30 UTC after 10 s) and one from 18.96.230.122 (08:32 UTC after 10 s). In all three the socket opened in the same second as the Answer webhook (the calls that worked opened it 2 to 3 s after). So it is not tied to one Vobiz node. What the socket carried, if anything, was not logged then; since this change every call logs the upgrade headers (names only), the first five frames of any kind, `socket_buffered`, `no_start_state`, and Vobiz's own stream status.
+
+**What Vobiz's docs say** (read by the coordinator; pages as named)
+- `<Stream>` attributes (vobiz.ai/docs/xml/stream, /xml/stream/initiate): `maxRetries` (default 0, max 10; each retry is a NEW websocket connection with a NEW streamId), `statusCallbackUrl` and `statusCallbackMethod` (POST), `bidirectional`, `keepCallAlive`, `contentType`. `&` in the stream URL must be written `&amp;`; invalid answer XML ends the call about a second after answering (HangupCauseCode 8011). Our answer XML now sets `maxRetries="3"` and the status callback, with the URL XML-escaped (tested).
+- Stream events (/xml/stream/stream-events): the `start` event fires once, immediately after the websocket opens, and nothing is required from the server first, so nothing is sent before it. `playAudio` is `{"event":"playAudio","streamId":"...","media":{"contentType":"audio/x-mulaw","sampleRate":8000,"payload":"<base64>"}}` (ours matches, `streamId` included); `clearAudio` takes the streamId.
+- Status callback events (/xml/stream/stream-events): `StartStream, PlayedStream, ClearedAudio, StopStream, DegradedStream, DroppedStream`, with an `Error` text on failures. We log one INFO line per event (event, stream id length, signed or not, error text capped at 120 characters), never From or To (`POST /api/call/stream-status`).
+- Websocket guidance (/integrations/websockets, /xml/overview/best-practices): the handshake is not signed; Vobiz's own Python example pings every 20 s, which is what we do once frames have come.
+- Retries are accepted: while the call is active a new socket for the same stream key is taken when the previous one closed or never delivered a frame; the Live connection and session are kept and playAudio goes to the new streamId (`stream_reconnected`). A second socket while the first delivers frames is refused.

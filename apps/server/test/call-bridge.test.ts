@@ -448,9 +448,9 @@ describe('a stream with no valid start (4)', () => {
     clock.advance(5000);
     expect(ended).toEqual([]);
   });
-  it('no start and no frame in 10 s: the socket is closed and the slot freed', async () => {
+  it('no start and no frame in 30 s: the socket state is logged, then the socket is closed and the slot freed', async () => {
     await bridge.start();
-    clock.advance(9900);
+    clock.advance(29_900);
     expect(ended).toEqual([]);
     clock.advance(200);
     expect(ended).toEqual(['no_start']);

@@ -1,3 +1,7 @@
+import { watchStreamSocket } from './stream-socket.js';
+
+/** After a stream socket closes, how long the call waits for Vobiz's retry before it ends. */
+export const RECONNECT_GRACE_MS = 3000;
 import { convoSink } from '../agent/convo-log.js';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -71,6 +75,10 @@ interface CallRec {
   ended: boolean;
   expireH: unknown;
   bridge: CallBridge | null;
+  /** The stream socket now in charge of the call, its frame counter, and how many sockets this call has had. */
+  sock?: WebSocket | undefined;
+  early?: { frames(): number } | undefined;
+  attempt?: number;
   answeredAt: number;
   xml: string;
 }
@@ -191,19 +199,75 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       if (!c.used) finish(c);
     }, STREAM_KEY_MS);
     const streamUrl = `${publicUrl.replace(/^http/, 'ws')}/api/call/stream?c=${encodeURIComponent(inc.id)}&k=${encodeURIComponent(key)}`;
-    c.xml = vobiz.answerXml(streamUrl);
+    c.xml = vobiz.answerXml(streamUrl, `${publicUrl}/api/call/stream-status`);
     return reply.type('text/xml; charset=utf-8').send(c.xml);
   });
 
   app.get<{ Querystring: { c?: string; k?: string } }>('/api/call/stream', { websocket: true }, (socket: WebSocket, req) => {
+    // First statement: frames that arrive while the rest of this handler builds the session and the bridge are held, then replayed.
+    let cur: CallRec | undefined;
+    // A socket that closes without ever delivering a frame may be replaced by a retry (maxRetries): the call ends only if no new
+    // socket takes over within RECONNECT_GRACE_MS. A socket that was already replaced never ends it.
+    const early = watchStreamSocket(socket, req, timers, (b) => {
+      if (!cur || cur.sock !== socket) return;
+      // A stream that delivered frames and closed is a finished call. One that never delivered anything may be retried by Vobiz.
+      if ((cur.early?.frames() ?? 0) > 0) {
+        b.onVobizClosed();
+        return;
+      }
+      timers.set(() => {
+        if (cur!.sock === socket) b.onVobizClosed();
+      }, RECONNECT_GRACE_MS);
+    });
     const c = typeof req.query.c === 'string' ? byIncident.get(req.query.c) : undefined;
     const k = typeof req.query.k === 'string' ? req.query.k : '';
+    cur = c;
     // The handshake is not signed by Vobiz: the one-time key in the URL is the check. Nothing opens before it passes.
-    if (!c || c.used || c.ended || !k || !safeEqual(k, c.key)) {
+    if (!c || c.ended || !k || !safeEqual(k, c.key)) {
       socket.close(1008, 'refused');
       return;
     }
+    if (c.used) {
+      // A retry of the stream: accepted while the call is active and the previous socket has closed or never delivered a frame.
+      const prev = c.sock;
+      const alive = !!prev && prev.readyState === 1 && (c.early?.frames() ?? 0) > 0;
+      if (!c.bridge || alive || (c.attempt ?? 1) >= 11) {
+        socket.close(1008, 'refused');
+        return;
+      }
+      c.attempt = (c.attempt ?? 1) + 1;
+      c.sock = socket;
+      c.early = early;
+      try {
+        if (prev && prev.readyState === 1) prev.close(1000, 'replaced');
+      } catch {
+        /* already gone */
+      }
+      const b = c.bridge;
+      const ok = b.adoptSocket(
+        (t) => {
+          if (socket.readyState === 1) socket.send(t);
+        },
+        () => {
+          try {
+            socket.close(1000, 'done');
+          } catch {
+            /* already closed */
+          }
+        },
+        c.attempt,
+      );
+      if (!ok) {
+        socket.close(1008, 'ended');
+        return;
+      }
+      early.attach(b);
+      return;
+    }
     c.used = true;
+    c.sock = socket;
+    c.early = early;
+    c.attempt = 1;
     if (c.expireH != null) timers.clear(c.expireH);
     const inc = store.get(c.incidentId);
     if (!inc || !vobiz || !publicUrl) {
@@ -258,7 +322,15 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       },
       endVobiz: () => {
         try {
-          socket.close();
+          socket.close(1000, 'done');
+          // A clean hangup: if the peer does not answer the close, drop the socket.
+          timers.set(() => {
+            try {
+              if (socket.readyState !== 3) (socket as unknown as { terminate(): void }).terminate();
+            } catch {
+              /* gone */
+            }
+          }, 3000);
         } catch {
           /* already closed */
         }
@@ -268,14 +340,13 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       maxMs: config.callMaxMinutes * 60_000,
       onEnded: () => finish(c),
       log: (line) => app.log.info(line),
+      socketState: () => `ready:${socket.readyState}.frames:${early.frames()}.bytes:${(socket as unknown as { _socket?: { bytesRead?: number } })._socket?.bytesRead ?? -1}`,
       tag: createHash('sha256').update(c.callId).digest('hex').slice(0, 8),
     });
     bridgeRef = bridge;
     c.bridge = bridge;
     agent.setHandover(inc.id, () => bridge.closeWithLine(operatorLines(session.language).handoverClose, CLOSING_LINE_MS));
-    socket.on('message', (d) => bridge.onVobizMessage(d.toString()));
-    socket.on('close', () => bridge.onVobizClosed());
-    socket.on('error', () => bridge.onVobizClosed());
+    early.attach(bridge);
     void bridge.start().then((ok) => {
       if (!ok) bridge.end('live_unavailable');
     });
@@ -292,6 +363,27 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     if (!t || !inc) return reply.redirect('/', 302);
     const q = new URLSearchParams({ i: t.incidentId, t: t.token, lang: t.lang === 'hi' ? 'hi' : 'en' });
     return reply.redirect(`/coach2#${q.toString()}`, 302);
+  });
+
+  /**
+   * Vobiz's stream status callback (statusCallbackUrl on <Stream>): StartStream, PlayedStream, ClearedAudio, StopStream,
+   * DegradedStream, DroppedStream. Signed like the other callbacks when the signature headers are present; unsigned ones are
+   * accepted only for a call that is active here, and rate limited. One INFO line per event; never a number.
+   */
+  const statusRate = new RateLimiter(60, 2);
+  app.post('/api/call/stream-status', async (req, reply) => {
+    if (!vobiz || !publicUrl) return reply.code(404).send({ error: 'not_found' });
+    if (!statusRate.take(ctx.address(req), now())) return reply.code(429).send({ error: 'slow_down' });
+    const form = formOf(req.body);
+    const h = req.headers;
+    const signed = Object.keys(h).some((x) => x.toLowerCase().startsWith('x-vobiz-signature'));
+    const known = form.CallUUID ? byCallId.get(form.CallUUID) : undefined;
+    if (signed ? !vobiz.verifyWebhook(h, form, `${publicUrl}/api/call/stream-status`, verifyCtx(req)) : !known) return reply.code(403).send({ error: 'forbidden' });
+    const word = (v: string | undefined, n: number) => (v ?? '').replace(/[^A-Za-z0-9 _.:,;()'\/-]/g, '_').slice(0, n);
+    const tag = known ? createHash('sha256').update(known.callId).digest('hex').slice(0, 8) : '-';
+    const sid = form.StreamID ?? form.StreamId ?? '';
+    app.log.info(`call ${tag} stream_status event=${word(form.Event, 24) || 'none'} stream=${sid ? `len${sid.length}` : 'none'} signed=${signed ? 1 : 0} error=${word(form.Error, 120) || 'none'}`);
+    return reply.code(200).send('ok');
   });
 
   app.post('/api/call/hangup', async (req, reply) => {

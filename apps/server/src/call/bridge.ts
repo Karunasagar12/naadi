@@ -47,8 +47,10 @@ export interface CallBridgeDeps {
   reconnectMs?: number;
   /** The call is ended if no voice is heard this long after the stream starts, or after a reconnect (default 6 s). */
   noVoiceMs?: number;
-  /** The stream is closed if neither a `start` nor any frame arrives this long after it opened (default 10 s). */
+  /** The stream is closed if neither a `start` nor any frame arrives this long after it opened (default 30 s). */
   startWaitMs?: number;
+  /** A one-line description of the stream socket (ready state, frames and bytes seen), for the log when no start comes. */
+  socketState?: () => string;
   onEnded?: (reason: string) => void;
   /** One INFO line per call event (never a transcript, a number or a value). Optional. */
   log?: (line: string) => void;
@@ -192,8 +194,15 @@ export class CallBridge implements AgentTransport {
     // A stream that never sends a valid start is not a call we can answer: closed, and its slot freed.
     this.startH = d.timers.set(() => {
       this.startH = null;
-      if (!this.streamId) this.finish('no_start');
-    }, d.startWaitMs ?? 10_000);
+      if (this.streamId) return;
+      // Vobiz may open the socket before the caller's leg is connected: say what the socket looked like before giving up.
+      try {
+        this.event('no_start_state', { waited_ms: d.startWaitMs ?? 30_000, state: this.d.socketState?.() ?? 'unknown', msgs: this.msgSeen });
+      } catch {
+        /* logging never breaks a call */
+      }
+      this.finish('no_start');
+    }, d.startWaitMs ?? 30_000);
   }
 
   // ---------- starting ----------
@@ -311,6 +320,31 @@ export class CallBridge implements AgentTransport {
         if (!this.streamId) this.beginStream(undefined, undefined, false);
         this.onCallerFrame(m.payload);
       }
+    } catch {
+      /* a bad frame never ends the call */
+    }
+  }
+
+  /**
+   * Vobiz retried the stream: a NEW socket (and a new streamId) for the same call. The session and the Live connection stay;
+   * playAudio goes to the new socket and the next start event is accepted.
+   */
+  adoptSocket(send: (text: string) => void, end: () => void, attempt: number): boolean {
+    if (this.finished) return false;
+    this.d.sendToVobiz = send;
+    this.d.endVobiz = end;
+    this.streamId = null;
+    this.msgSeen = 0;
+    this.event('stream_reconnected', { attempt });
+    return true;
+  }
+
+  /** Raw audio that arrived as a binary frame of a known frame size: media in the default format, on the ids we issued. */
+  onVobizAudio(audio: Buffer): void {
+    try {
+      if (this.finished) return;
+      if (!this.streamId) this.beginStream(undefined, undefined, false);
+      this.onCallerFrame(audio);
     } catch {
       /* a bad frame never ends the call */
     }

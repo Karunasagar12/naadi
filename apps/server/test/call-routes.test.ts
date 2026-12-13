@@ -234,6 +234,66 @@ describe('the stream socket', () => {
     expect(fake.created).toHaveLength(0); // no WebRTC session: the call used its own socket
   });
 
+  it('frames sent the instant the socket opens (before the route has built the bridge) still reach it: the 07:46 call shape, start then media', async () => {
+    const a = await answer();
+    const ws = new WebSocket(`${wsBase}/api/call/stream?c=${a.id}&k=${a.key}`);
+    sockets.push(ws);
+    const got: string[] = [];
+    ws.on('message', (d) => got.push(d.toString()));
+    ws.on('open', () => {
+      // the start event with every field the real one carried, then media frames, all in the same tick as the open
+      ws.send(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { accountId: 'A1', callId: 'CALL-1', streamId: 'S1', tracks: ['inbound'], mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 }, extra_headers: '' } }));
+      for (let i = 1; i <= 3; i++) ws.send(JSON.stringify({ event: 'media', sequenceNumber: i, streamId: 'S1', media: { chunk: i, payload: Buffer.alloc(160, 0xaa).toString('base64'), timestamp: String(i * 20), track: 'inbound' } }));
+    });
+    await until(() => fake.liveSockets.length === 1);
+    await until(() => live().audioIn.length >= 1);
+    live().emitAudio(Buffer.alloc(160, 0x10));
+    await until(() => got.some((g) => JSON.parse(g).event === 'playAudio'));
+  });
+
+  it('a retry: a second socket for the same call is accepted when the first never delivered a frame, and the call goes on with the new streamId', async () => {
+    const a = await answer();
+    const first = openStream(a.id!, a.key!);
+    await first.opened; // opens and says nothing
+    const second = openStream(a.id!, a.key!);
+    await second.opened;
+    second.send({ event: 'start', start: { callId: 'CALL-1', streamId: 'S2', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } });
+    await until(() => fake.liveSockets.length === 1);
+    second.send({ event: 'media', streamId: 'S2', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
+    await until(() => live().audioIn.length === 1);
+    live().emitAudio(Buffer.alloc(160, 0x10));
+    await until(() => second.got.some((g) => JSON.parse(g).event === 'playAudio'));
+    expect(JSON.parse(second.got.find((g) => JSON.parse(g).event === 'playAudio')!)).toMatchObject({ streamId: 'S2' });
+    expect(second.isClosed()).toBe(false);
+  });
+
+  it('a second socket is refused while the first is alive and delivering frames', async () => {
+    const a = await answer();
+    const first = openStream(a.id!, a.key!);
+    await first.opened;
+    first.send(START);
+    await until(() => fake.liveSockets.length === 1);
+    first.send({ event: 'media', streamId: 'S1', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
+    await until(() => live().audioIn.length === 1);
+    const second = openStream(a.id!, a.key!);
+    await until(() => second.isClosed());
+    expect(first.isClosed()).toBe(false);
+  });
+
+  it('the answer XML asks for retries and a status callback, and the stream-status route logs one line per event', async () => {
+    const a = await answer();
+    expect(a.text).toContain('maxRetries="3"');
+    expect(a.text).toContain('statusCallbackUrl="https://naadi.test/api/call/stream-status"');
+    const post = (f: Record<string, string>, signed: boolean) => {
+      const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
+      if (signed) Object.assign(headers, vobiz.sign(`${PUBLIC}/api/call/stream-status`, f));
+      return fetch(`${base}/api/call/stream-status`, { method: 'POST', headers, body: form(f) });
+    };
+    expect((await post({ Event: 'DroppedStream', CallUUID: 'NOPE', StreamID: 'x' }, false)).status).toBe(403); // unsigned and unknown
+    expect((await post({ Event: 'DegradedStream', CallUUID: 'CALL-1', StreamID: 'abc123', Error: 'no frames from caller', From: '+919876501234' }, false)).status).toBe(200);
+    expect((await post({ Event: 'StopStream', CallUUID: 'CALL-1', timestamp: String(clock.now()) }, true)).status).toBe(200);
+  });
+
   it('malformed frames from Vobiz never end the call', async () => {
     const a = await answer();
     const st = openStream(a.id!, a.key!);
