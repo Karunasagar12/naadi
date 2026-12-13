@@ -28,6 +28,11 @@ export const LINES = {
     alone: 'I am alone here, there is no one else.',
     noAed: 'There is no AED nearby.',
     how108: 'How do I call 108 on my phone?',
+    // agent-adapts
+    dadA: "My dad collapsed, he's not responding, I think he's not breathing.",
+    ohGod: 'Oh god, what do I do?',
+    dunno: "I don't know, I don't know, please help.",
+    chestNo: 'No, his chest is not moving.',
   },
   hi: {
     collapse: 'हेलो? मेरे पिताजी गिर गए हैं। वो जवाब नहीं दे रहे और साँस नहीं ले रहे।',

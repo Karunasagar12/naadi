@@ -57,5 +57,7 @@ export const SCENARIOS = {
   // talk-less: a caller who answers only after 14 s of silence, and one who talks over the coach
   'late-answer':  { langs: ['en'], secs: 60, steps: [{ say: 'collapse', at: 14 }] },
   'talk-over':    { langs: ['en'], secs: 45, steps: [{ say: 'dontKnow', at: 2 }, { say: 'pleaseHelp', at: 4 }, { say: 'collapse', at: 7 }] },
+  'adapt-a':      { langs: ['en'], secs: 50, steps: [{ say: 'dadA', at: 2 }] },
+  'adapt-b':      { langs: ['en'], secs: 70, steps: [{ say: 'ohGod', at: 2 }, { say: 'ohGod', at: 10 }, { say: 'dunno', at: 20 }, { say: 'chestNo', at: 32 }] },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };
