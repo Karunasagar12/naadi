@@ -1,185 +1,226 @@
+<div align="center">
+
 # Naadi
 
-**One voice, an entire rescue network. A hands-free CPR coach that talks a family through a cardiac arrest in their own language, and puts the 108 operator, the nearest trained responder, the ambulance crew and the receiving hospital on the same live incident.**
+**An AI voice agent that coaches a family through CPR until the ambulance arrives.**
 
-Someone collapses at home. Nobody in the room knows CPR, and the one time you can't hold a phone is the time you need it most. Naadi is a web app you open and put on the floor. It listens to what the family says in Hindi, Tamil, Telugu, English or four more Indian languages, keeps a steady 110-per-minute beat and talks the rescuer through compressions. The same incident drives four other sides at once:
+[![CI](https://github.com/Karunasagar12/naadi/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunasagar12/naadi/actions/workflows/ci.yml)
+![Node 22](https://img.shields.io/badge/node-%E2%89%A5%2022-339933?logo=nodedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-2725%20passing-2f6b5b)
+![Languages](https://img.shields.io/badge/languages-8-e9a45c)
 
-- **108 operator:** sees the call live with the family's words, and a copilot that suggests the next step (dispatch, alert responders, pre-alert the hospital) for the operator to approve.
-- **Nearest trained responder:** a nurse, doctor or first aider nearby gets the alert, accepts, and the family hears that help is coming.
-- **Ambulance crew:** sees how long bystander CPR has been going and what the family just said, translated.
-- **Receiving hospital:** gets a pre-alert before the patient arrives, then the handover.
+[**Live app**](https://naadiserver-production.up.railway.app) &nbsp;·&nbsp; [**Agent coach /coach2**](https://naadiserver-production.up.railway.app/coach2) &nbsp;·&nbsp; [**Scoreboard**](https://naadiserver-production.up.railway.app/scoreboard) &nbsp;·&nbsp; [Quick start](#quick-start)
 
-Built for the Wispr x Scaler hackathon, *India Runs on Voice*, Healthcare track.
+<br>
 
-> Naadi is a demo, not a medical device. In a real emergency call 108 first. The responder, ambulance and hospital sides are simulated: no alert reaches a real person or a real 108 system.
+<img src="docs/readme/1-start.png" alt="Naadi start screen: one large Start button" width="230">
+&nbsp;
+<img src="docs/readme/2-question.png" alt="A question step: Look at the chest, are they breathing normally, with two large answer buttons" width="230">
+&nbsp;
+<img src="docs/readme/3-push.png" alt="The push step: video of hands on a manikin's chest, the count 1 2 3 4, and two stop buttons" width="230">
+
+<sub>The agent coach on a phone (practice mode, light theme, from a local build). Start, a question, then pushing.</sub>
+
+</div>
+
+> [!WARNING]
+> Naadi is a hackathon demo, not a medical device. In a real emergency call 108 first. Nothing here has been reviewed by a clinician. The 108 desk, responder, ambulance and hospital sides are simulated.
+
+Built for the Scaler x Wispr Flow hackathon, *India Runs on Voice*, Healthcare track.
 
 ---
 
-## See it in two minutes
+## The one rule
 
-Open `/demo` on the live link; it needs no PIN. Press **Start demo**, then tap the speaker on the phone pane to turn on sound.
+> [!IMPORTANT]
+> **The AI can say anything. It cannot stop CPR on a guess.** Once compressions start, only a confirmed "they're breathing", a confirmed "the ambulance crew is here", or a button press stops them. Every action the agent attempts goes through a gate written as plain code in [`packages/core/src/agent.ts`](packages/core/src/agent.ts); no prompt enforces it. A randomised test runs 3,000 sessions against it.
 
-Five panes run one rescue end to end: the real coach on the family phone, the 108 desk, the responder, the ambulance crew and the hospital. The family's lines are a fixed Tamil script played into the real coach in place of the microphone ("Dad isn't breathing", "I'm scared", "my arms hurt", "yes, they're here"), so the run is the same every time. An operator autopilot approves the copilot's suggestions on a fixed clock; untick it to approve them by hand.
+| What the caller says during compressions | What the gate does |
+|---|---|
+| "he opened his eyes" | **Refused.** A different sign of life is not breathing. The agent may ask the confirming question, but it cannot stop. |
+| a plain, clear "the ambulance crew is here", after the confirming question has been played in full | **Accepted.** Compressions stop and the handover begins. |
 
-## Run it
+The pace is a clock, not a model: nothing generates or times the count.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Family calls the number] --> B[AI operator on the call]
+    B --> C[SMS link to the family phone]
+    C --> D[Web coach on the phone]
+    D --> E[Crew summary and report link]
+    B -. no real 108 .-> S[Simulated: our number stands in for 108]
+    D -. network events .-> N[Simulated: 108 desk, responder, ambulance, hospital]
+```
+
+1. A family member calls the number, or opens the link. An AI operator talks to them on the call and, as soon as it is clear someone has collapsed, texts a link.
+2. The link opens the web coach, which asks two short questions (responding? breathing normally?), then starts compressions at 110 per minute with a spoken count.
+3. At the end it gives the ambulance crew a short summary of what the family said and how long CPR ran, with a report link and QR code.
+
+The web coach also works with no phone call at all: open `/coach2` and press Start.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Phone[Family phone]
+        W[Web coach in the browser]
+    end
+    subgraph Server[Naadi server, Node 22]
+        SS[Session]
+        G[Gate: plain code, enforces the one rule]
+        M[CPR step machine and 110 per minute clock]
+        V[Voice guard]
+        L[Recorded lines]
+    end
+    subgraph AI[Rented AI services]
+        LV[Live voice model]
+        RM[Reasoning model]
+        CL[Yes or no classifier]
+        ST[Speech to text and voices]
+    end
+    subgraph Tel[Telephony and SMS]
+        P[Voice line]
+        T[Text message]
+    end
+    W <--> SS
+    SS --> G
+    G --> M
+    SS --> V
+    SS --> L
+    SS <--> LV
+    SS <--> RM
+    SS <--> CL
+    SS <--> ST
+    P <--> SS
+    SS --> T
+    T --> W
+```
+
+The models talk and propose. The gate and the clock are plain TypeScript in `packages/core` and cannot be talked out of the rule. The voice guard drops unsafe speech after it is heard (a correction, not prevention). Fixed moments use hand-written lines per language, played as recorded clips.
+
+## What is real today
+
+| Running | Simulated | Not yet |
+|---|---|---|
+| The web coach at `/coach2` in eight languages: English and Hindi as a live conversation with a voice model, six more (Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi) with recorded lines and speech-to-text | The 108 desk: our own console and a copilot that only suggests, for an operator to approve | Review by a clinician |
+| The gate and its randomised 3,000-session invariant test | Responder, ambulance and hospital sides (seeded responders, timed ambulance, hospital pre-alert) | Review of every language by a native speaker (only English has been read through) |
+| The [scoreboard](https://naadiserver-production.up.railway.app/scoreboard) and the presenter's leash page (`/leash/<token>`) | Our phone number stands in for 108 | Children and infants: the coach is for adults |
+| The original coach at `/` as the backup: eight languages, fixed lines, keyword listening | The rescue network events in `/demo` (a scripted Tamil family) | Any real caller |
+| The phone line: real calls have connected and the link text has been delivered. A full rescue from call to crew has only been rehearsed | | A consent and data policy |
+
+## Evidence
+
+The scoreboard tests the stop check on **371 text replies** (111 held out, 20 written after the hedge rule existed) with model `gpt-6-luna`. Text only: no audio, no real callers, no speech-recognition errors. A *wrong stop* is a stop a trained call-taker would not accept. A *missed stop* is a plain genuine confirmation that did not stop.
+
+| Whole set (wrong stops out of 232 replies that must not stop, missed out of 139 genuine ones) | Wrong stops | Missed stops |
+|---|---|---|
+| Keyword coach | 6 of 232 | 18 of 139 |
+| AI alone | 22 of 232 | 5 of 139 |
+| **Locked agent** (the gate) | **0 of 232** | 28 of 139 |
+
+The lock trades missed genuine stops for zero wrong stops: a missed stop means the family presses a button, a wrong stop would end compressions on a guess. The live confidence bar is 0.75.
+
+> [!CAUTION]
+> **The lock's settings were chosen after looking at this test**, including one held-out reply, so the locked column is not an independent test. The keyword and AI-alone columns were not tuned. Many replies come from earlier test files, so the keyword rule had been fitted to some of them. Numbers are copied from [`apps/web/public/coach2/scoreboard.json`](apps/web/public/coach2/scoreboard.json); the page at `/scoreboard` shows the full breakdown by language.
+
+## Known limits
+
+- **Children and infants.** There is no child path. The phone line redirects a child to 108 or 112; the web coach does not yet.
+- **AED analysis and gasping.** The coach does not handle an AED that is analysing, and gasping or hedged breathing is still a hard call.
+- **Wrong starts.** Compressions can start for a caller who has not described a collapse, and a wrong-number caller can still be walked towards CPR on the web.
+- **No audible count on the call.** On the phone line the operator talks; the spoken count is in the web coach.
+- **A server restart drops a live session.**
+- **Not tested with real callers.** Rehearsals used recorded callers and a few real test calls. Hindi lines and model-worded answers are not reviewed by a native speaker.
+- **Call audio and India.** Whether call audio may leave India is an open question with the provider.
+
+More in [`docs/decisions.md`](docs/decisions.md) and the rehearsal notes under [`docs/superpowers/specs/`](docs/superpowers/specs/).
+
+## Quick start
 
 ```bash
 docker compose up
 ```
 
-Open http://localhost:8080. That is the whole setup.
-
-With no keys set, Naadi still works end to end: the coach speaks with the phone or laptop's own voice, you answer with large buttons, and the console, network, report and handover all run. Add an ElevenLabs key to turn on live listening and natural voices: the server speaks each of the coach's fixed lines once per language, keeps the audio in its data folder and serves it to every phone after that, so no key ever reaches the browser.
-
-| Page | Address | What it is |
-|---|---|---|
-| Coach | `/` | Start an emergency or a practice run (original coach, all 8 languages) |
-| Agent coach | `/coach2` | Live agent coach in English and Hindi when `OPENAI_API_KEY` is set; otherwise falls back to today's coach |
-| Presenter leash | `/leash/<token>` | Read-only stage view of one agent session's tool attempts and refusals |
-| Scoreboard | `/scoreboard` | Hard-call scoreboard: wrong stops and missed stops for the agent stop checks |
-| 108 console | `/console` | Live view of sessions with the copilot. The public demo PIN `108108` shows practice sessions only, view only; set a private `CONSOLE_PIN` to see live sessions and approve the copilot |
-| Live demo | `/demo` | All five sides of one practice rescue on one screen, no PIN; it drives only the run it started |
-| Handover report | `/r/<token>` | Opened from the QR code or share link at the end of a session |
-| Self-test | `/selftest` | 40 spoken phrases in 4 languages streamed through live listening, plus an offline drill |
-
-Try **Practice** first. It runs the same coach on a pillow, sends no real alert and shows up in the console with a PRACTICE tag.
-
-The original coach at `/` and `/coach` is unchanged: eight languages, fixed lines, keyword listening, 110-per-minute beat. The agent web coach at `/coach2` is a second path for English and Hindi only. It uses GPT-Live for voice. Every action goes through the gate in `packages/core/src/agent.ts`; compressions stop only when that gate accepts breathing or ambulance-crew evidence, or when someone presses a stop button. The keyword fallback cannot stop compressions in an agent session.
-
-The phone line is on main: a Vobiz number answers, an AI operator talks on the call, Twilio sends an SMS link, and opening the link hands the call over to the web coach. On the call itself the coach cannot stop compressions by voice; only the web coach or a button can.
-
-Known limits of the agent coach (from the scripted rehearsals in `docs/superpowers/specs/2026-12-12-rehearsal-1.md`): rehearsals used recorded callers only, not real people; a wrong-number caller is still walked towards CPR; Hindi lines and model-worded answers have not been reviewed by a native speaker; the guidance has not been clinically reviewed. Known limits of the phone line: no real phone call has been made end to end yet; Twilio is a trial account so SMS only reaches a verified number; our number stands in for 108 (simulated); whether call audio may leave India is an open question with the provider.
-
-A phone microphone needs HTTPS, so live listening on a phone works only on a deployed `https://` address. On `localhost` a laptop microphone works.
-
-## Environment variables
-
-Copy `.env.example` to `.env` and fill in what you have. Every variable is optional. `.env` is git-ignored; never commit real keys.
-
-| Variable | Used for | Without it |
-|---|---|---|
-| `PORT` | Host port for `docker compose` and local listen | 8080 |
-| `HOST` | Bind address for the HTTP server | `0.0.0.0` |
-| `PUBLIC_URL` | Public `https://` address used in report links and QR codes; also marks cookies secure | Links use the address the request came in on |
-| `WEB_DIR` | Built web assets directory; empty string serves the API only | `./apps/web/dist` |
-| `ELEVENLABS_API_KEY` | Live listening (Scribe realtime, language detected from speech) and the coach's voice in all 8 languages (`eleven_v4`, one native voice per language) | Buttons instead of listening, the device's own voice |
-| `ELEVENLABS_STT_URL` | Override for the ElevenLabs Scribe websocket URL | `wss://api.elevenlabs.io/v1/speech-to-text/realtime` |
-| `ELEVENLABS_STT_MODEL` | Scribe realtime model id | `scribe_v3_live` |
-| `ELEVENLABS_TTS_MODEL` | ElevenLabs text-to-speech model | `eleven_v4` |
-| `ELEVENLABS_VOICE_ID` | Override the English ElevenLabs voice id | Built-in Alisha voice |
-| `SCRIBE_KEYTERMS` | Set to `1` to send language keyterms on the Scribe URL (costs extra) | Off |
-| `VOICE_WARM` | Languages to speak ahead at start, e.g. `hi,en,ta,te`. Off by default with ElevenLabs because each line costs credits; the console's **Prepare voices** button does the same on demand | Lines are spoken the first time a phone needs them |
-| `STT_PROVIDER` | Set to `sarvam` to force Sarvam as the listener (needs `SARVAM_API_KEY`) | ElevenLabs when its key is set |
-| `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice when ElevenLabs is off | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
-| `SARVAM_STT_URL` | Override for the Sarvam speech-to-text websocket URL | `wss://api.sarvam.ai/speech-to-text-realtime/ws` |
-| `OPENAI_API_KEY` | Live coach on `/coach2`: the server starts GPT-Live sessions (English and Hindi) and checks stop replies with the Decisions API; for Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi it runs no Live session, only the Decisions checks and the reasoning model, with `ELEVENLABS_API_KEY` listening and speaking. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
-| `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach, and the brain of the text sessions in the six other languages (it only chooses tools; it never speaks) | `gpt-6.3-astra` |
-| `AGENT_FIXED_LINES` | `clip` plays the fixed lines as recorded clips in the browser; `live` has the Live voice read them exactly | `clip` |
-| `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
-| `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
-| `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
-| `AGENT_CONVERSATION_LOG` | Debugging switch (set `1` to turn on): one INFO line per conversational event, prefixed `convo`, with the words callers and the coach said, clips played, verdicts, gate decisions and mic/mode events, in order with timings. Digit runs of 8 or more, token-like strings and key shapes are masked and each text is capped at 300 characters. **It records what callers say: keep it off for real callers until there is a consent and retention policy.** `AGENT_TRACE=1` (raw Live events) also contains transcripts and carries the same warning | off |
-| `AGENT_TIMEOUT_MS` | How long the agent has to answer a caller utterance before the keyword coach takes the turn | 5000 |
-| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN` | Phone line: the Vobiz account id and auth token. The token verifies Vobiz's signed webhooks (Answer and Hangup) and ends a call through Vobiz's REST API. Held on the server only | Every call webhook is refused (`403`): the phone line is off |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM` | Phone line: the Twilio account, an API key pair and the sending number, for the text message with the link. Held on the server only | The text message fails and the operator coaches by voice only |
-| `CALL_LINK_TIMEOUT_MS` | Phone line: after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
-| `CALL_MAX_MINUTES` | Phone line: the longest one call may last | 20 |
-| `CALL_MAX_PER_HOUR` | Phone line: calls accepted an hour across all callers (a caller number is also limited to 5 an hour and one at a time; all withheld numbers share one bucket) | 30 |
-| `SMS_MAX_PER_HOUR` | Phone line: text messages sent an hour across all calls. Only Indian mobile numbers are texted | 30 |
-| `RATE_SESSIONS_PER_MIN` | New sessions one address may start per minute | 10 |
-| `RATE_EVENTS_PER_MIN` | Session event uploads, demo script steps and console staff actions per minute per address | 240 |
-| `RATE_TTS_PER_MIN` | Server text-to-speech requests per minute per address | 10 |
-| `RATE_REPORT_PER_MIN` | Report data requests per minute per address | 120 |
-| `RATE_VOICE_PER_MIN` | Cached voice-line fetches per minute per address | 240 |
-| `RATE_STT_PER_MIN` | Live-listening sockets one address may open per minute (each is a paid speech stream) | 30 |
-| `CONSOLE_PIN` | PIN for the 108 console | Public demo PIN `108108`, which sees practice sessions only and can't act on them |
-| `COOKIE_SECRET` | Signs the console login cookie | A random secret each start, so console logins reset on restart |
-| `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
-| `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
-| `RETENTION_HOURS` | How long sessions are kept | 24 hours |
-
-The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable. There is no upper ceiling, so a very high `RATE_STT_PER_MIN` removes the cap on paid speech streams.
-
-API keys stay on the server. The browser streams microphone audio to Naadi's own server, which forwards it to ElevenLabs; no key is ever sent to the phone.
-
-## What happens in a session
-
-1. **Check.** Naadi greets in the language picked on the home screen, or on Auto in English with the language list on screen, then switches to the language the family speaks, and asks: *Tap their shoulders and shout their name. Are they responding?* Then: *Are they breathing normally?* "Not sure" counts as no, as in telephone-CPR guidance. If nobody answers, Naadi asks again and then assumes the worst rather than waiting.
-2. **Alert.** When the person is unresponsive and not breathing normally, Naadi tells the rescuer to call 108 now (a button on screen dials it) and shows the session, with the phone's location rounded to about a metre, in Naadi's own 108 console. Naadi does not call or message 108 itself.
-3. **Position.** *Phone on the floor, speaker up. Heel of your hand on the centre of the chest.*
-4. **Push.** The beat starts at 110 per minute and does not stop until a confirmed "they're breathing" or "the ambulance is here". The orb on screen pulses with every beat for noisy rooms and for people who are hard of hearing. Every 18 seconds Naadi encourages, every 2 minutes it suggests switching rescuers, and "my arms hurt" gets *switch now if someone can, otherwise keep going*, and "I'm scared" gets *you're doing the right thing; pushing hard can't make this worse*. Naadi's voice lowers the beat while it talks but never pauses it.
-5. **Handover.** "Ambulance is here" is confirmed, the beat stops, and Naadi reads a short English summary for the paramedic, and on screen shows the same summary in Hindi, Tamil or Telugu when the family used one of those: when the person was found not responding and not breathing normally, when CPR guidance started and how long it ran, how often a rescuer change was prompted, and when normal breathing was reported or the ambulance team took over. These are what the family told Naadi and how long it coached, not a measure of the CPR itself. The same report opens from a QR code drawn on the phone or a share link. If the person stops breathing again, one tap restarts CPR.
-
-The language is picked up from what the rescuer says. Answers are understood in eight languages, including mixed speech such as Hinglish and Tanglish.
-
-### What the 108 console shows
-
-- Every live and recent session on a dark map, with a pin per location
-- Status in words (*Checking breathing*, *CPR running*), the CPR timer and switch count
-- The family's words in their own script, with English under each line: a translation when a translation key is set, otherwise the meaning Naadi understood, labelled as such
-- Location with accuracy and an *Open in Maps* link
-- A warning when a phone stops checking in for 45 seconds, so the dispatcher knows to call back
-- **Copilot:** once CPR is running it suggests dispatching the ambulance, alerting trained responders nearby and pre-alerting the hospital, each with its reason. Nothing happens until the operator presses Approve.
-- The rescue network in the timeline: which responder accepted or declined, the ambulance's ETA, when the hospital is ready
-
-The console is a simulation of what a 108 dispatcher could see. It is not connected to any real 108 system.
-
-### The rescue network
-
-When the operator approves, the network side runs on the server and every screen reads it from the same incident:
-
-- **Responders.** Four seeded trained responders around the incident get the alert. One declines, one nurse accepts with an ETA and later arrives. The family phone shows who is coming, and Naadi says so in the family's language during CPR, as a fixed line with no numbers (minutes show on screen only).
-- **Ambulance.** A unit is dispatched with a 6 to 9 minute ETA that counts down. When it reaches the scene, Naadi asks the family to confirm the crew is there; the beat stops only on that confirmation.
-- **Hospital.** The receiving emergency department gets a pre-alert built from the timeline, marks itself ready, and receives the handover summary.
-
-All of this is simulated. In a real deployment the same events would come from 108/112 dispatch, a responder app and the hospital's own system.
-
-## Design choices that matter in an emergency
-
-- **The beat is a clock, not AI.** A scheduled audio metronome keeps 110 per minute; a test on a simulated ten-minute clock with jittery ticks keeps drift under 10 ms. It has not been measured on real phones. No model decides anything during CPR. AI handles listening and language.
-- **The network can't stop the beat.** Responder, ambulance and hospital events only add information. The beat stops on a confirmed "they're breathing" or "the ambulance is here" from the rescuer, nothing else; the state machine tests check that a network event never does.
-- **The operator decides.** The copilot only suggests. Every dispatch, alert and pre-alert is an explicit approval by a person.
-- **The flow is a small state machine.** Every step, timer and spoken line comes from a pure function in `packages/core`. A randomised test runs 3,000 sessions and checks that once compressions start, the beat only stops on a confirmed "breathing" or "ambulance".
-- **It degrades instead of failing.** No keys, no microphone permission, no voice for a language on the device, or a dropped connection: Naadi falls back to buttons, on-screen text and an in-memory event queue that syncs when the signal returns, and listening reconnects on its own. A reload starts a new session; it does not restore the old one. The screen stays awake during a session.
-- **Nothing guessed in the handover.** The report states only what the app saw: times, durations and prompts. It makes no claim about compression depth or quality.
-- **Privacy.** Each session has an unguessable link. The public report never shows location. Sessions are deleted after 24 hours by default.
-
-## Languages
-
-Naadi speaks and understands Hindi, English, Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi. Every spoken line is written per language in `packages/core/src/lines.ts`, not machine-translated at run time. Hindi, English, Tamil and Telugu are the hero languages. Every line is written, and the listening words are tested, but only English has been read through by a native speaker so far; `docs/LANGUAGE_REVIEW.md` tracks the rest. The lines and the guidance have not been clinically reviewed.
-
-On the live link, the self-test streams 40 recorded phrases in Hindi, Tamil, Telugu and English through live listening, including auto-detected language and background noise. Two runs on 28 Nov each passed 39 of 40. The first miss, a Telugu spelling of "ambulance", is now added and passes. The second was a short Hindi "पता नहीं" (not sure) heard as a different phrase; the coach took it as "no", which leads to the same next step as "not sure". A test with real families, in real rooms, is the next step and has not been done.
-
-## Project layout
-
-```
-packages/core     Coaching state machine, beat clock, spoken lines, answer matching, agent gate, handover (TypeScript, no dependencies)
-apps/server       Fastify server: sessions, console with live stream, simulated rescue network, report and QR, speech proxy (ElevenLabs Scribe), voice cache, live agent coach, phone line (Vobiz + Twilio)
-apps/web          React PWA: home, coach, agent coach (/coach2), leash, scoreboard, 108 console with copilot, five-pane demo, report, self-test
-Dockerfile        Two-stage build; the runtime image holds only the built app and server dependencies
-docker-compose.yml
-```
-
-## Deploy
-
-The repo is one service: the Dockerfile builds the app and the server together. On Railway, deploy the repo root as a single service with the Dockerfile builder and health check path `/api/health`. Set `PORT=8080`, generate a domain on port 8080 and set `PUBLIC_URL` to that https address. Attach a volume and set `DATA_DIR` to its mount path so the voice cache survives deploys. Any host that runs a Dockerfile and allows WebSockets works the same way.
-
-## Develop
-
-Needs Node 22.
+Open http://localhost:8080. With no keys set, Naadi still works end to end: the coach speaks with the device's own voice, you answer with large buttons, and the console, network, report and handover all run. Try **Practice** first: it sends no real alert.
 
 ```bash
 npm install
 npm run dev:server        # API on :8080
 npm run dev:web           # app on :5173, proxies /api to :8080
-npm test                  # core and server tests
+npm test                  # core, server and web tests
 npm run typecheck
 npm run build && npm start
-npm run voices            # optional: record static voice packs into the app (older path; needs SARVAM_API_KEY)
 ```
 
-Voice packs are optional. `npm run voices` records every line into `apps/web/public/audio`, and the app then plays those files before asking the server, so a build with packs speaks naturally with no keys at all. A language is used only when all its lines are recorded. If a line takes more than about two seconds to arrive, the phone's own voice reads it so the rescuer is never kept waiting.
+Needs Node 22. A phone microphone needs HTTPS, so live listening on a phone works only on a deployed `https://` address.
+
+| Page | Address | What it is |
+|---|---|---|
+| Coach | `/` | The original coach: start an emergency or practice, 8 languages |
+| Agent coach | `/coach2` | The AI agent coach. Needs `OPENAI_API_KEY`; otherwise the person is sent to the original coach |
+| Scoreboard | `/scoreboard` | Wrong stops and missed stops for the stop checks |
+| Presenter leash | `/leash/<token>` | Read-only view of one agent session's tool attempts and refusals |
+| 108 console | `/console` | Simulated 108 desk with copilot. The public demo PIN shows practice sessions only |
+| Live demo | `/demo` | All five sides of one practice rescue on one screen, no PIN |
+| Handover report | `/r/<token>` | Opened from the QR code or link at the end of a session |
+| Self-test | `/selftest` | 40 spoken phrases in 4 languages through live listening |
+
+<details>
+<summary><b>Environment variables</b> (names only; every one is optional)</summary>
+
+<br>
+
+Copy `.env.example` to `.env` and fill in what you have. `.env` is git-ignored; keys stay on the server and never reach the browser. See `.env.example` and the code in `apps/server/src/config.ts` for what each one does and its default.
+
+- **Server:** `PORT`, `HOST`, `PUBLIC_URL`, `WEB_DIR`, `DATA_DIR`, `RETENTION_HOURS`, `COOKIE_SECRET`, `CONSOLE_PIN`, `NET_MINUTE_MS`
+- **Voices and listening:** `ELEVENLABS_API_KEY`, `ELEVENLABS_STT_URL`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_VOICE_ID`, `SCRIBE_KEYTERMS`, `VOICE_WARM`, `STT_PROVIDER`, `SARVAM_API_KEY`, `SARVAM_STT_URL`
+- **Agent coach:** `OPENAI_API_KEY`, `AGENT_BRAIN_MODEL`, `AGENT_FIXED_LINES`, `AGENT_MAX_SESSIONS`, `AGENT_MAX_SESSIONS_PER_INCIDENT`, `AGENT_SESSION_MAX_MINUTES`, `AGENT_TIMEOUT_MS`, `AGENT_CONVERSATION_LOG` (records what callers say: keep it off for real callers until there is a consent and retention policy)
+- **Phone line:** `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM`, `CALL_LINK_TIMEOUT_MS`, `CALL_MAX_MINUTES`, `CALL_MAX_PER_HOUR`, `SMS_MAX_PER_HOUR`
+- **Rate limits:** `RATE_SESSIONS_PER_MIN`, `RATE_EVENTS_PER_MIN`, `RATE_TTS_PER_MIN`, `RATE_REPORT_PER_MIN`, `RATE_VOICE_PER_MIN`, `RATE_STT_PER_MIN`
+
+</details>
+
+<details>
+<summary><b>Design choices that matter in an emergency</b></summary>
+
+<br>
+
+- **The beat is a clock, not AI.** A scheduled audio metronome keeps 110 per minute; a test on a simulated ten-minute clock with jittery ticks keeps drift under 10 ms. It has not been measured on real phones.
+- **The network can't stop the beat.** Responder, ambulance and hospital events only add information.
+- **The operator decides.** The copilot only suggests; every dispatch, alert and pre-alert is an explicit approval by a person.
+- **It degrades instead of failing.** No keys, no microphone permission, or a dropped connection: Naadi falls back to buttons, on-screen text and a queue that syncs when the signal returns. A reload starts a new session.
+- **Nothing guessed in the handover.** The report states only what the app saw: times, durations and prompts. It makes no claim about compression depth or quality.
+- **Privacy.** Each session has an unguessable link. The public report never shows location. Sessions are deleted after 24 hours by default.
+
+</details>
+
+## Repository layout
+
+```
+packages/core     Step machine, beat clock, spoken lines, answer matching, the agent gate, handover (TypeScript, no dependencies)
+apps/server       Fastify server: sessions, agent coach, phone line (Vobiz and Twilio), simulated rescue network, console, report and QR, speech proxy, voice cache
+apps/web          React app: home, original coach, agent coach (/coach2), leash, scoreboard, console, demo, report, self-test
+docs/             Plans, specs, rehearsal notes, decisions log, designs, README images
+Dockerfile        Two-stage build; the runtime image holds only the built app and server dependencies
+```
+
+Deploy: one service from the repo's Dockerfile with health check `/api/health`, `PORT=8080`, `PUBLIC_URL` set to the https address, and a volume at `DATA_DIR` so the voice cache survives deploys.
+
+## Docs
+
+| Document | What is in it |
+|---|---|
+| [`docs/superpowers/specs/2026-12-12-naadi-agent-coach-design.md`](docs/superpowers/specs/2026-12-12-naadi-agent-coach-design.md) | The agent coach design and its rule sheet |
+| [`docs/superpowers/specs/2026-12-12-rehearsal-1.md`](docs/superpowers/specs/2026-12-12-rehearsal-1.md) | First rehearsal against the real voice model |
+| [`docs/decisions.md`](docs/decisions.md) | Choices made without the owner, newest first |
+| [`docs/LANGUAGE_REVIEW.md`](docs/LANGUAGE_REVIEW.md) | Which languages and lines have been reviewed by a native speaker |
+| [`docs/SOURCES.md`](docs/SOURCES.md) | Sources for the guidance |
+| [`docs/PLAN.md`](docs/PLAN.md), [`docs/NETWORK_PLAN.md`](docs/NETWORK_PLAN.md) | The original plan and the simulated network |
+| [`docs/designs/coach2/CLIPS.md`](docs/designs/coach2/CLIPS.md) | Video clip sources and licences |
 
 ## Stack
 
-TypeScript throughout. React 19 and Vite 7 for the app, Web Audio for the beat, an AudioWorklet for microphone capture, Leaflet with OpenStreetMap tiles (no key needed) for the console map. Fastify 5 on Node 22 for the server, with WebSockets for speech streaming and Server-Sent Events for the live console and the rescue network. ElevenLabs for listening (Scribe realtime) and voice (`eleven_v4`) in all 8 languages; Sarvam AI optionally for English translation.
+TypeScript throughout. React 19 and Vite for the app, Web Audio for the beat, Fastify 5 on Node 22 for the server with WebSockets and Server-Sent Events. A live voice model and a reasoning model from OpenAI for the agent coach; ElevenLabs for speech-to-text and voices; Vobiz for the phone line and Twilio for the text message; Leaflet with OpenStreetMap for the console map.
