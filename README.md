@@ -33,13 +33,22 @@ With no keys set, Naadi still works end to end: the coach speaks with the phone 
 
 | Page | Address | What it is |
 |---|---|---|
-| Coach | `/` | Start an emergency or a practice run |
+| Coach | `/` | Start an emergency or a practice run (original coach, all 8 languages) |
+| Agent coach | `/coach2` | Live agent coach in English and Hindi when `OPENAI_API_KEY` is set; otherwise falls back to today's coach |
+| Presenter leash | `/leash/<token>` | Read-only stage view of one agent session's tool attempts and refusals |
+| Scoreboard | `/scoreboard` | Hard-call scoreboard: wrong stops and missed stops for the agent stop checks |
 | 108 console | `/console` | Live view of sessions with the copilot. The public demo PIN `108108` shows practice sessions only, view only; set a private `CONSOLE_PIN` to see live sessions and approve the copilot |
 | Live demo | `/demo` | All five sides of one practice rescue on one screen, no PIN; it drives only the run it started |
 | Handover report | `/r/<token>` | Opened from the QR code or share link at the end of a session |
 | Self-test | `/selftest` | 40 spoken phrases in 4 languages streamed through live listening, plus an offline drill |
 
 Try **Practice** first. It runs the same coach on a pillow, sends no real alert and shows up in the console with a PRACTICE tag.
+
+The original coach at `/` and `/coach` is unchanged: eight languages, fixed lines, keyword listening, 110-per-minute beat. The agent web coach at `/coach2` is a second path for English and Hindi only. It uses GPT-Live for voice. Every action goes through the gate in `packages/core/src/agent.ts`; compressions stop only when that gate accepts breathing or ambulance-crew evidence, or when someone presses a stop button. The keyword fallback cannot stop compressions in an agent session.
+
+The phone line is on main: a Vobiz number answers, an AI operator talks on the call, Twilio sends an SMS link, and opening the link hands the call over to the web coach. On the call itself the coach cannot stop compressions by voice; only the web coach or a button can.
+
+Known limits of the agent coach (from the scripted rehearsals in `docs/superpowers/specs/2026-12-12-rehearsal-1.md`): rehearsals used recorded callers only, not real people; a wrong-number caller is still walked towards CPR; Hindi lines and model-worded answers have not been reviewed by a native speaker; the guidance has not been clinically reviewed. Known limits of the phone line: no real phone call has been made end to end yet; Twilio is a trial account so SMS only reaches a verified number; our number stands in for 108 (simulated); whether call audio may leave India is an open question with the provider.
 
 A phone microphone needs HTTPS, so live listening on a phone works only on a deployed `https://` address. On `localhost` a laptop microphone works.
 
@@ -63,14 +72,14 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `STT_PROVIDER` | Set to `sarvam` to force Sarvam as the listener (needs `SARVAM_API_KEY`) | ElevenLabs when its key is set |
 | `SARVAM_API_KEY` | Optional. English translation of the family's free speech for the 108 desk (`mayura:v1`); also a stand-in voice when ElevenLabs is off | The desk shows the family's own words with the English meaning of what Naadi understood, labelled `[meaning]` |
 | `SARVAM_STT_URL` | Override for the Sarvam speech-to-text websocket URL | `wss://api.sarvam.ai/speech-to-text-realtime/ws` |
-| `OPENAI_API_KEY` | Live coach on `/coach2` (agent-coach branch): the server starts GPT-Live sessions and checks stop replies with the Decisions API. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
+| `OPENAI_API_KEY` | Live coach on `/coach2`: the server starts GPT-Live sessions and checks stop replies with the Decisions API. Held on the server only | The live coach is off (`/api/config` says `agent: false`); the person is sent to today's coach |
 | `AGENT_BRAIN_MODEL` | Reasoning model behind GPT-Live for the live coach | `gpt-6.3-astra` |
 | `AGENT_FIXED_LINES` | `clip` plays the fixed lines as recorded clips in the browser; `live` has the Live voice read them exactly | `clip` |
 | `AGENT_MAX_SESSIONS` | Live coach sessions allowed at once across the server; beyond it a new one is refused and the person gets today's coach (a running session is never evicted) | 20 |
 | `AGENT_MAX_SESSIONS_PER_INCIDENT` | Live coach sessions one incident may start over its lifetime | 3 |
 | `AGENT_SESSION_MAX_MINUTES` | Hard length of one live coach session; it is closed after this (a session with no caller words and no compressions running also closes after 3 minutes) | 30 |
 | `AGENT_TIMEOUT_MS` | How long the agent has to answer a caller utterance before the keyword coach takes the turn | 5000 |
-| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN` | Phone line (agent-coach branch): the Vobiz account id and auth token. The token verifies Vobiz's signed webhooks (Answer and Hangup) and ends a call through Vobiz's REST API. Held on the server only | Every call webhook is refused (`403`): the phone line is off |
+| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN` | Phone line: the Vobiz account id and auth token. The token verifies Vobiz's signed webhooks (Answer and Hangup) and ends a call through Vobiz's REST API. Held on the server only | Every call webhook is refused (`403`): the phone line is off |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM` | Phone line: the Twilio account, an API key pair and the sending number, for the text message with the link. Held on the server only | The text message fails and the operator coaches by voice only |
 | `CALL_LINK_TIMEOUT_MS` | Phone line: after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
 | `CALL_MAX_MINUTES` | Phone line: the longest one call may last | 20 |
@@ -87,16 +96,6 @@ Copy `.env.example` to `.env` and fill in what you have. Every variable is optio
 | `NET_MINUTE_MS` | How long one simulated minute of the rescue network lasts | 10 seconds, so a demo rescue fits in two minutes |
 | `DATA_DIR` | Where sessions and the voice cache live. Point it at a mounted volume so voices are paid for once, not after every deploy | `./data` |
 | `RETENTION_HOURS` | How long sessions are kept | 24 hours |
-| `VOBIZ_AUTH_ID` | Phone line (not yet merged): Vobiz account id. Held on the server only | Phone line off |
-| `VOBIZ_AUTH_TOKEN` | Phone line (not yet merged): Vobiz auth token for signed webhooks and ending calls. Held on the server only | Every call webhook is refused (`403`) |
-| `TWILIO_ACCOUNT_SID` | Phone line (not yet merged): Twilio account SID for the SMS link. Held on the server only | SMS fails; operator coaches by voice only |
-| `TWILIO_API_KEY_SID` | Phone line (not yet merged): Twilio API key SID. Held on the server only | SMS fails |
-| `TWILIO_API_KEY_SECRET` | Phone line (not yet merged): Twilio API key secret. Held on the server only | SMS fails |
-| `TWILIO_FROM` | Phone line (not yet merged): Twilio sending number. Held on the server only | SMS fails |
-| `CALL_LINK_TIMEOUT_MS` | Phone line (not yet merged): after the link was texted, how long with no screen join before the operator mentions the message once more | 40000 |
-| `CALL_MAX_MINUTES` | Phone line (not yet merged): the longest one call may last | 20 |
-| `CALL_MAX_PER_HOUR` | Phone line (not yet merged): calls accepted an hour across all callers | 30 |
-| `SMS_MAX_PER_HOUR` | Phone line (not yet merged): text messages sent an hour across all calls | 30 |
 
 The `RATE_*_PER_MIN` limits are per client address, so many people on one venue Wi-Fi share them. Each takes a whole number of at least 1; an empty, zero, negative or non-numeric value is ignored and the default is used. The console PIN limit is fixed and not configurable. There is no upper ceiling, so a very high `RATE_STT_PER_MIN` removes the cap on paid speech streams.
 
@@ -153,9 +152,9 @@ On the live link, the self-test streams 40 recorded phrases in Hindi, Tamil, Tel
 ## Project layout
 
 ```
-packages/core     Coaching state machine, beat clock, spoken lines, answer matching, handover (TypeScript, no dependencies)
-apps/server       Fastify server: sessions, console with live stream, simulated rescue network, report and QR, speech proxy (ElevenLabs Scribe), voice cache
-apps/web          React PWA: home, coach, 108 console with copilot, five-pane demo, report, self-test
+packages/core     Coaching state machine, beat clock, spoken lines, answer matching, agent gate, handover (TypeScript, no dependencies)
+apps/server       Fastify server: sessions, console with live stream, simulated rescue network, report and QR, speech proxy (ElevenLabs Scribe), voice cache, live agent coach, phone line (Vobiz + Twilio)
+apps/web          React PWA: home, coach, agent coach (/coach2), leash, scoreboard, 108 console with copilot, five-pane demo, report, self-test
 Dockerfile        Two-stage build; the runtime image holds only the built app and server dependencies
 docker-compose.yml
 ```
