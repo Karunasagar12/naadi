@@ -157,6 +157,21 @@ describe('sttListener', () => {
     return { handle, client, out, hh: () => hh, audio: () => audio, at: (ms: number) => { t = ms; } };
   }
 
+  it('a listening client whose start() rejects does not leave an unhandled rejection: the screen is told listening is off', async () => {
+    const unhandled: unknown[] = [];
+    const on = (e: unknown) => void unhandled.push(e);
+    process.on('unhandledRejection', on);
+    let hh: any = null;
+    const client = { start: vi.fn(() => Promise.reject(new Error('worklet'))), stop: vi.fn(), reconnect: vi.fn() };
+    const out: string[] = [];
+    sttListener({ ctx: {} as AudioContext, incident: { id: 'i', token: 't' }, lang: 'ta', client: (_a, x) => ((hh = x), client) })({ onStatus: (s) => out.push(s) });
+    await vi.advanceTimersByTimeAsync(10);
+    process.off('unhandledRejection', on);
+    expect(unhandled).toEqual([]);
+    expect(out).toEqual(['off']);
+    expect(hh).toBeTruthy();
+  });
+
   it('starts the original coach\'s listening client in that language', () => {
     const r = rig();
     expect(r.client.start).toHaveBeenCalled();

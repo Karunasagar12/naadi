@@ -292,6 +292,8 @@ export class AgentSession {
   private gate: MicGate | null = null;
   /** The caller was heard speaking in the last seconds of a confirming question: the next words after it are not a reply. */
   private midSentence: { qEnd: number | null } | null = null;
+  /** The question was already asked again once in this stop attempt (see `askAgainAfterMidSentence`). */
+  private reAsked = false;
   /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
   private liveEnded = false;
   private openaiClosed = false;
@@ -543,6 +545,21 @@ export class AgentSession {
       summary: 'spoke_during_question: the caller began during the question, so these words are not a reply; asking again',
     });
     if (!conf || !isConfirmPhase(this.agent.coach.phase)) return;
+    // Once per stop attempt. A caller who talks across the asked-again question too is not asked forever: the open question is
+    // closed (its keep-going line plays), the written "say it again, or tap a button" line is played, and the attempt is over.
+    if (this.reAsked) {
+      this.reAsked = false;
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'mic_gate', accepted: true,
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: 'spoke_during_question again: not asking a third time; keep going, use the button',
+      });
+      this.clearTimer('confirm');
+      this.applyEvent({ type: 'TIMER', id: 'confirm', now: this.d.now() }, 'timer');
+      this.playClip('NO_MATCH');
+      return;
+    }
+    this.reAsked = true;
     // The gate allows a new question only from compressions (or as the one retry after a refused reply), so the open question is
     // closed the way its own timer closes it (no spoken keep-going line: the next sound is the question itself), and a fresh
     // confirmation is asked, with a new id, so the answer is judged against the new question.
@@ -1363,7 +1380,7 @@ export class AgentSession {
     if (!match) return;
     // A guess is never evidence for a stop (the gate's rule), and the fallback must not be a way round it: a hedged
     // sentence that would confirm breathing or the crew's arrival is not fed to the machine, only ledgered as refused.
-    if (isHedged(text) && (match.intent === 'BREATHING' || match.intent === 'AMBULANCE' || match.intent === 'ARRIVED')) {
+    if (isHedged(text, this.lang) && (match.intent === 'BREATHING' || match.intent === 'AMBULANCE' || match.intent === 'ARRIVED')) {
       this.pushLedger({
         at: this.d.now(), version: this.agent.version, tool: 'fallback_intent', accepted: false, reason: 'reply_is_hedged',
         phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
@@ -1801,7 +1818,7 @@ export class AgentSession {
     const prev = this.prevUtt;
     const joined = prev && this.d.now() - prev.doneAt <= ASK_JOIN_MS ? `${prev.text} ${u.text}` : null;
     const heard = matchIntent(u.text, this.lang) ? u.text : joined && matchIntent(joined, this.lang) ? joined : u.text;
-    if (isHedged(heard) || (joined !== null && isHedged(joined))) return;
+    if (isHedged(heard, this.lang) || (joined !== null && isHedged(joined, this.lang))) return;
     const intent = matchIntent(heard, this.lang)?.intent;
     const kind: StopKind | null = intent === 'BREATHING' ? 'breathing' : intent === 'AMBULANCE' ? 'crew' : null;
     if (!kind) return;
@@ -2174,7 +2191,10 @@ export class AgentSession {
         this.setTimer('confirm', CONFIRM_HOLD_MS);
         return;
       }
-      if (id === 'confirm') this.confirmHolds = 0;
+      if (id === 'confirm') {
+        this.confirmHolds = 0;
+        this.reAsked = false; // the confirm window lapsed on its own: that stop attempt is over
+      }
       this.applyEvent({ type: 'TIMER', id, now: this.d.now() }, 'timer');
     }, ms));
   }

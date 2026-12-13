@@ -71,7 +71,7 @@ describe.each(SIX_LANGS)('the stop rule in %s', (lang) => {
     expect(r.state.coach.beatOn).toBe(false);
   });
   it.each(HEDGED_SENTENCES[lang])('refuses the guess "%s" and keeps the count going', (text) => {
-    expect(isHedged(text), text).toBe(true);
+    expect(isHedged(text, lang), text).toBe(true);
     // The guess would otherwise be read as a report: the hedge check is what stops it.
     for (const kind of ['breathing', 'crew'] as const) {
       const r = stopWith(lang, kind, text);
@@ -88,8 +88,8 @@ describe.each(SIX_LANGS)('the stop rule in %s', (lang) => {
     }
   });
   it('does not call a genuine report hedged', () => {
-    expect(isHedged(GENUINE[lang].breathing)).toBe(false);
-    expect(isHedged(GENUINE[lang].crew)).toBe(false);
+    expect(isHedged(GENUINE[lang].breathing, lang)).toBe(false);
+    expect(isHedged(GENUINE[lang].crew, lang)).toBe(false);
   });
   it('refuses a bare yes, a question, and a thing that is not the one asked about', () => {
     for (const t of NOT_THE_THING[lang].breathing) expect(stopWith(lang, 'breathing', t).outcome.accepted, t).toBe(false);

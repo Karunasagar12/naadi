@@ -28,6 +28,16 @@ describe('SttClient', () => {
     uninstallBrowser();
   });
 
+  it('if the audio worklet cannot load after the microphone was granted: no unhandled rejection, the microphone is released and the status is error, no socket', async () => {
+    const t = setup();
+    b = t.b;
+    t.audio.worklet.addModule.mockImplementationOnce(() => Promise.reject(new Error('worklet 404')));
+    await expect(t.client.start()).resolves.toBeUndefined();
+    expect(t.statuses).toEqual(['error']);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(t.b.stream.getTracks().every((tr: { stopped: boolean }) => tr.stopped)).toBe(true);
+  });
+
   it('reports denied when the microphone is refused, and opens no socket', async () => {
     const t = setup({ mic: 'denied' });
     b = t.b;

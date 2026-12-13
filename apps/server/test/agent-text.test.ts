@@ -430,6 +430,34 @@ describe('a text session', () => {
       expect(fake.decideCalls.slice(before).some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
     });
 
+    it('the re-ask has a limit: a caller who talks across the asked-again question too is told to keep going and use the button, not asked again', async () => {
+      const qEnd = await askedAndClosed();
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd }); // the re-ask happens
+      await flush();
+      const asks = plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length;
+      for (let i = 0; i < 8 && s.playingClip !== 'ASK_STOP_BREATHING'; i++) s.onClipEnded(s.playingClip!);
+      clock.advance(3000);
+      played();
+      s.onClipEnded('ASK_STOP_BREATHING');
+      const qEnd2 = s.micGate!.periods().at(-1)!.end ?? clock.now() + MIC_GUARD_MS;
+      clock.advance(MIC_GUARD_MS);
+      // the caller talks across this one too
+      s.textUtterance('எனக்கு தெரியல', null, during(qEnd2, 500));
+      await flush();
+      clock.advance(1500);
+      s.textUtterance(PHRASES.ta.breathing, clock.now() - 300, { duringQuestion: false, qEnd: qEnd2 });
+      await flush();
+      endClips(); // the keep-going line ends, the button line follows
+      expect(plays().filter((p) => p.line === 'ASK_STOP_BREATHING').length).toBe(asks); // no third question
+      expect(plays().some((p) => p.line === 'NO_MATCH' && p.lang === 'ta')).toBe(true);
+      expect(ledger().some((l) => /not asking a third time/.test(l.summary))).toBe(true);
+      expect(state().counting).toBe(true);
+      expect(s.agentState.coach.phase).toBe('CPR');
+    });
+
     it('a mid-sentence flag ends with its question: a report made after the window lapsed is not held against it', async () => {
       const qEnd = await askedAndClosed();
       s.textUtterance('எனக்கு தெரியல', null, during(qEnd, 500));

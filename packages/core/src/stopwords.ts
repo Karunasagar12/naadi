@@ -5,9 +5,10 @@ import type { Lang } from './types.js';
  * about breathing, the words that show it is about the ambulance crew, and the markers of a guess ("maybe", "I think",
  * "I don't know"). English and Hindi keep their own lists in `agent.ts`; the gate uses all of them together.
  *
- * Written by the build team, NOT read by a native speaker (docs/LANGUAGE_REVIEW.md). Every entry is a stem: it is matched as
- * a substring of the reply after the same normalisation the gate applies to the hedge check (`agent.ts`, `hedgeForm`),
- * because these languages attach endings to their words ("irukkalam", "irukkalaamaa"). A stem that is too broad refuses a
+ * Written by the build team, NOT read by a native speaker (docs/LANGUAGE_REVIEW.md). Every entry is a stem (an entry starting with `-` is an ending), matched after the same
+ * normalisation the gate applies to the hedge check (`agent.ts`, `hedgeForm`): at the start of a word, because these languages
+ * attach endings to their words ("irukkalam", "irukkalaamaa"); an entry that begins with `-` or with a vowel sign is an ending and is
+ * found inside a word; an entry in plain Latin letters is a whole word. A list applies only in a session in its own language. A stem that is too broad refuses a
  * genuine stop, which is the safe direction: the caller is asked once more and then pointed to the two buttons. A stem
  * that is missing lets a guess through, so each list errs towards more markers. Only lists that a native speaker has not
  * yet corrected exist here; the gate itself, and the rule that only "breathing" or "the crew is here" ends compressions,
@@ -16,6 +17,7 @@ import type { Lang } from './types.js';
 
 export const SIX_LANGS = ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const satisfies readonly Lang[];
 export type SixLang = (typeof SIX_LANGS)[number];
+export const isSixLang = (l: unknown): l is SixLang => (SIX_LANGS as readonly unknown[]).includes(l);
 
 export interface StopWords {
   /** The reply is about breathing. */
@@ -41,8 +43,8 @@ export const STOP_WORDS_SIX: Record<SixLang, StopWords> = {
     breath: ['ఊపిరి', 'శ్వాస', 'ఆయాసం', 'oopiri', 'swasa', 'shwasa'],
     crew: ['అంబులెన్స్', 'ఆంబులెన్స్', 'యాంబులెన్స్', 'బులెన్స', 'డాక్టర్', 'వైద్య', 'ambulance', 'doctor'],
     hedge: [
-      'ఏమో', 'ేమో', 'బహుశా', 'అనుకుం', 'నుకుం', 'అనిపిస్', 'నిపిస్', 'అనిపించ', 'నిపించ', 'ఉండవచ్చు', 'ఉండొచ్చు', 'అయ్యుండ', 'తెలియద', 'తెలియట్ల', 'తెలియడం లేదు', 'తెలీద', 'తెలీట్ల',
-      'ట్లు ఉంది', 'ట్టు ఉంది', 'ట్లుగా ఉంది', 'లా ఉంది', 'లాగా ఉంది', 'ఖచ్చితంగా తెలియ', 'ఖచ్చితంగా లేదు', 'సందేహ', 'అయి ఉంటుంది', 'ఉంటుందేమో',
+      'ఏమో', 'ేమో', 'బహుశా', 'అనుకుం', '-నుకుం', 'అనిపిస్', '-నిపిస్', 'అనిపించ', '-నిపించ', 'ఉండవచ్చు', 'ఉండొచ్చు', 'అయ్యుండ', 'తెలియద', 'తెలియట్ల', 'తెలియడం లేదు', 'తెలీద', 'తెలీట్ల',
+      '-ట్లు ఉంది', '-ట్టు ఉంది', '-ట్లుగా ఉంది', '-లా ఉంది', '-లాగా ఉంది', 'ఖచ్చితంగా తెలియ', 'ఖచ్చితంగా లేదు', 'సందేహ', 'అయి ఉంటుంది', 'ఉంటుందేమో',
       'emo', 'anukuntunna', 'bahusha', 'teliyadu', 'teliyatledu', 'undochu', 'undavachu',
     ],
   },
@@ -50,7 +52,7 @@ export const STOP_WORDS_SIX: Record<SixLang, StopWords> = {
     breath: ['ಉಸಿರ', 'ಶ್ವಾಸ', 'ಉಸಿರು', 'usiru', 'usiraad'],
     crew: ['ಆಂಬ್ಯುಲೆನ್ಸ್', 'ಆಂಬುಲೆನ್ಸ್', 'ಬ್ಯುಲೆನ್ಸ', 'ಬುಲೆನ್ಸ', 'ಬುಲನ್ಸ', 'ಡಾಕ್ಟರ್', 'ವೈದ್ಯ', 'ambulance', 'doctor'],
     hedge: [
-      'ಬಹುಶಃ', 'ಬಹುಶ', 'ಅನ್ನಿಸ', 'ನ್ನಿಸ', 'ಅನಿಸ', 'ನಿಸ್ತ', 'ನಿಸುತ್ತ', 'ಬಹುದು', 'ಇರಬೇಕು', 'ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಾಗ್ತಿಲ್ಲ', 'ಗೊತ್ತಾಗುತ್ತಿಲ್ಲ', 'ಅಂದುಕೊಳ್ಳ', 'ಅನ್ಕೊಂಡ', 'ಅನ್ಕೊಳ್ಳ',
+      'ಬಹುಶಃ', 'ಬಹುಶ', 'ಅನ್ನಿಸ', '-ನ್ನಿಸ', 'ಅನಿಸ', '-ನಿಸ್ತ', '-ನಿಸುತ್ತ', '-ಬಹುದು', 'ಇರಬೇಕು', 'ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಾಗ್ತಿಲ್ಲ', 'ಗೊತ್ತಾಗುತ್ತಿಲ್ಲ', 'ಅಂದುಕೊಳ್ಳ', 'ಅನ್ಕೊಂಡ', 'ಅನ್ಕೊಳ್ಳ',
       'ಭಾವಿಸ', 'ಖಚಿತ ಇಲ್ಲ', 'ಖಚಿತವಿಲ್ಲ', 'ಖಚಿತವಾಗಿ ಇಲ್ಲ', 'ಅನುಮಾನ', 'ಹಾಗೆ ಕಾಣ', 'ಥರ ಕಾಣ', 'ತರ ಕಾಣ', 'ಥರ ಇದೆ', 'ತರ ಇದೆ', 'ಏನೋ', 'ೇನೋ',
       'irabahudu', 'bahudu', 'gottilla', 'gotilla', 'bahushah', 'anisutte', 'anisthide',
     ],
@@ -59,7 +61,7 @@ export const STOP_WORDS_SIX: Record<SixLang, StopWords> = {
     breath: ['ശ്വാസ', 'ശ്വസ', 'ശ്വാസം', 'swasam', 'shwasam', 'swasikk'],
     crew: ['ആംബുലൻസ്', 'ആംബുലന്‍സ്', 'ബുലൻസ', 'ബുലന്‍സ', 'ഡോക്ടർ', 'ഡോക്ടര്‍', 'ambulance', 'doctor'],
     hedge: [
-      'ഒരുപക്ഷേ', 'ഒരുപക്ഷെ', 'തോന്ന', 'ആയിരിക്ക', 'യിരിക്കും', 'ഇരിക്കും', 'അറിയില്ല', 'ഉറപ്പില്ല', 'ഉറപ്പ് ഇല്ല', 'ഉറപ്പായിട്ടില്ല', 'സംശയ',
+      'ഒരുപക്ഷേ', 'ഒരുപക്ഷെ', 'തോന്ന', 'ആയിരിക്ക', '-യിരിക്കും', 'ഇരിക്കും', 'അറിയില്ല', 'ഉറപ്പില്ല', 'ഉറപ്പ് ഇല്ല', 'ഉറപ്പായിട്ടില്ല', 'സംശയ',
       'ആകാം', 'ആവാം', 'ാകാം', 'ാവാം', 'പോലെ തോന്ന', 'പോലെയുണ്ട്', 'പോലെ ഉണ്ട്', 'വിചാരിക്ക', 'കരുതുന്ന', 'ആയേക്കും', 'ആയേക്കാം',
       'orupakshe', 'thonnunnu', 'ariyilla', 'urappilla', 'aayirikkum', 'aakaam',
     ],

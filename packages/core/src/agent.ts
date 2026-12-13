@@ -4,7 +4,7 @@ import { INTENTS, LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
 import { matchIntent } from './intents.js';
 import { NEWS_LINES } from './network.js';
-import { SIX_LANGS, STOP_WORDS_SIX } from './stopwords.js';
+import { STOP_WORDS_SIX, isSixLang } from './stopwords.js';
 
 /**
  * The agent gate. Every tool call from the AI agent passes through `applyTool`, a reducer around the
@@ -644,20 +644,23 @@ const BREATH_WORDS = [
   'breath', 'brething', 'breething', 'brithing', 'saans', 'sans', 'sanse', 'साँस', 'सांस', 'मूच', 'மூச்சு', 'moochu', 'mooch',
   'ఊపిరి', 'శ్వాస', 'oopiri', 'upiri', 'ಉಸಿರು', 'usiru', 'ശ്വാസം', 'shwasam', 'শ্বাস', 'shash', 'श्वास', 'shwas',
   'ब्रीदिंग', 'ब्रीथिंग', 'ब्रिदिंग', 'ब्रीदींग', 'ரீத்திங்', 'ரீதிங்', 'ரீத்தின்', 'బ్రీతింగ్', 'బ్రీథింగ్', 'బ్రీదింగ్',
-  // Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi (stopwords.ts): the same rule in every language.
-  ...SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].breath),
 ];
 /** Words that show the reply is about the ambulance or crew. */
 const CREW_WORDS = [
   'ambul', 'embul', 'ambal', 'ambil', 'paramedic', 'crew', '108', 'doctor', 'medical team', 'डॉक्टर', 'डाक्टर',
   'बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस', 'ம்புலன்', 'ம்புலென்', 'ம்புலேன்', 'బులెన్స', 'బులేన్స', 'బులన్స',
   'एम्बुलेंस', 'एंबुलेंस',
-  ...SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].crew),
 ];
 
-function namesTheThing(text: string, kind: StopKind): boolean {
+/**
+ * Whether the reply names the thing. English and Hindi (and the older lists of the other languages) are exactly as on main; the
+ * lists written for Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi (stopwords.ts) are applied only in a session in that
+ * language, and match at the start of a word (see `SixMatcher`), never as arbitrary substrings.
+ */
+function namesTheThing(text: string, kind: StopKind, lang: Lang): boolean {
   const t = text.normalize('NFC').toLowerCase();
-  return (kind === 'breathing' ? BREATH_WORDS : CREW_WORDS).some((w) => t.includes(w));
+  if ((kind === 'breathing' ? BREATH_WORDS : CREW_WORDS).some((w) => t.includes(w))) return true;
+  return isSixLang(lang) ? SIX_NAMES[lang][kind === 'breathing' ? 'breath' : 'crew'].matches(text) : false;
 }
 
 /** Refusals about what the reply said count towards the one retry; procedural ones do not. */
@@ -696,20 +699,49 @@ function hedgeForm(text: string, formatAs: ' ' | ''): string {
 }
 
 const HEDGE_FORMS: readonly string[] = HEDGE_MARKERS.map((m) => ` ${hedgeForm(m, ' ')} `);
-/** Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi attach endings to their words: their markers are stems, found anywhere in the text. */
-const HEDGE_STEMS: readonly string[] = SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].hedge).map((m) => hedgeForm(m, ' ')).filter((m) => m.length > 0);
+
+/**
+ * Matcher for the lists written for the six languages (they attach endings to their words, so entries are stems). An entry that
+ * is plain Latin letters is a whole word; an entry that begins with `-`, a vowel sign or another combining mark is an ending and is
+ * found inside a word; every other entry is found at the start of a word. Both readings of a format character are tried.
+ */
+class SixMatcher {
+  private readonly whole: string[] = [];
+  private readonly initial: string[] = [];
+  private readonly ending: string[] = [];
+  constructor(entries: readonly string[]) {
+    for (const e of entries) {
+      const f = hedgeForm(e, ' ');
+      if (!f) continue;
+      if (/^[a-z0-9 ]+$/.test(f)) this.whole.push(` ${f} `);
+      else if (e.startsWith('-') || /^\p{M}/u.test(f)) this.ending.push(f);
+      else this.initial.push(` ${f}`);
+    }
+  }
+  matches(text: string): boolean {
+    if (typeof text !== 'string') return false;
+    return (['', ' '] as const).some((formatAs) => {
+      const padded = ` ${hedgeForm(text, formatAs)} `;
+      return this.whole.some((m) => padded.includes(m)) || this.initial.some((m) => padded.includes(m)) || this.ending.some((m) => padded.includes(m));
+    });
+  }
+}
+const SIX_HEDGE = Object.fromEntries((Object.keys(STOP_WORDS_SIX) as Array<keyof typeof STOP_WORDS_SIX>).map((l) => [l, new SixMatcher(STOP_WORDS_SIX[l].hedge)])) as Record<keyof typeof STOP_WORDS_SIX, SixMatcher>;
+const SIX_NAMES = Object.fromEntries((Object.keys(STOP_WORDS_SIX) as Array<keyof typeof STOP_WORDS_SIX>).map((l) => [l, { breath: new SixMatcher(STOP_WORDS_SIX[l].breath), crew: new SixMatcher(STOP_WORDS_SIX[l].crew) }])) as Record<keyof typeof STOP_WORDS_SIX, { breath: SixMatcher; crew: SixMatcher }>;
 
 /**
  * True when the reply contains a doubt marker (see HEDGE_MARKERS), on whole words. A format character might be meant as
  * a space ("I<zero-width space>think") or as nothing (a zero-width joiner inside a Hindi word), so both readings are
  * checked. Never throws.
  */
-export function isHedged(text: string): boolean {
+export function isHedged(text: string, lang?: Lang): boolean {
   if (typeof text !== 'string') return false;
-  return (['', ' '] as const).some((formatAs) => {
+  // The English and Hindi markers apply in every language (as on main); a six-language list applies only in its own language.
+  const base = (['', ' '] as const).some((formatAs) => {
     const padded = ` ${hedgeForm(text, formatAs)} `;
-    return HEDGE_FORMS.some((m) => padded.includes(m)) || HEDGE_STEMS.some((m) => padded.includes(m));
+    return HEDGE_FORMS.some((m) => padded.includes(m));
   });
+  return base || (lang !== undefined && isSixLang(lang) && SIX_HEDGE[lang].matches(text));
 }
 
 function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx: ToolContext): Result {
@@ -739,7 +771,7 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   if (reply.confidence < STOP_MIN_CONFIDENCE) return fail('low_confidence');
 
   // A guess is not a confirmation, however sure the check is of the words.
-  if (isHedged(reply.text)) return fail('reply_is_hedged');
+  if (isHedged(reply.text, s.coach.lang)) return fail('reply_is_hedged');
 
   const matched = matchIntent(reply.text, s.coach.lang)?.intent;
   // The machine only accepts BREATHING for the breathing question and AMBULANCE for the crew
@@ -747,7 +779,7 @@ function stopCpr(s: AgentState, t: Extract<ToolCall, { tool: 'stop_cpr' }>, ctx:
   const wanted: Intent = t.kind === 'breathing' ? 'BREATHING' : 'AMBULANCE';
   // matchIntent alone is not enough: "yes he opened his eyes" reads as BREATHING. The reply must also
   // name the thing it confirms.
-  if (matched !== wanted || !namesTheThing(reply.text, t.kind)) return fail('reply_does_not_say_it');
+  if (matched !== wanted || !namesTheThing(reply.text, t.kind, s.coach.lang)) return fail('reply_does_not_say_it');
 
   const r = run(s.coach, [intentEv(wanted, ctx.now)]);
   return accept(s, t.tool, ctx, r.coach, r.effects, { confirmation: null });

@@ -84,7 +84,8 @@ export function sttListener(args: {
     };
     const make = args.client ?? ((a, hh) => new SttClient(a, args.incident, args.lang, hh));
     const client = make(audio, handlers as ConstructorParameters<typeof SttClient>[3]);
-    void client.start();
+    // A start that fails (the worklet cannot load) leaves listening off: the screen says so and the buttons keep working.
+    client.start().catch(() => h.onStatus('off'));
     return {
       stop: () => {
         clearInterval(poll);
