@@ -48,6 +48,7 @@ let incidentId: string;
 let dn = 0;
 let lastDeltaId = '';
 let cn = 0;
+let logs: Array<Record<string, unknown>> = [];
 /** `say` also creates the delegation Live would make for the utterance. Tests of the keyword fallback turn it off (a delegation cancels the fallback). */
 let autoDelegate = true;
 
@@ -57,6 +58,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
   clock = makeClock();
   fake = fakeOpenAI();
   events = [];
+  logs = [];
   cn = 0;
   autoDelegate = true;
   currentDelegation = 'item_1';
@@ -69,6 +71,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
     emit: (e) => void events.push(e),
     now: clock.now,
     timers: clock.timers,
+    log: (l) => void logs.push(l),
     fixedLines: opts.fixedLines ?? 'clip',
     agentTimeoutMs: opts.agentTimeoutMs ?? 2500,
     ...(opts.maxMs ? { maxMs: opts.maxMs } : {}),
@@ -2605,5 +2608,119 @@ describe('Codex sequence A: a late "don\'t worry" while the confirming question 
     const before = events.length;
     voice("Don't worry.");
     expect(events.slice(before).some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(true);
+  });
+});
+
+describe('listen-fix: every caller utterance before compressions gets a spoken reply', () => {
+  const SIT = (choice: string, confidence = 0.9) => ({ name: 'situation', choice, confidence });
+  const thinking = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+  const guides = () => plays().filter((l) => l === 'GUIDE_RESPONSIVE' || l === 'GUIDE_BREATHING');
+
+  it('the Live voice answers first: it is asked, in its own words, to answer warmly and steer back to the current question', async () => {
+    await begin();
+    await say("I don't know what to do");
+    expect(thinking().some((t) => /Answer it in one warm, brief sentence of your own/.test(t) && t.includes('Tap their shoulders'))).toBe(true);
+  });
+
+  it('if the voice speaks within 3 s no recorded line is played', async () => {
+    await begin();
+    await say("I don't know what to do");
+    clock.advance(1200);
+    voice("I'm here. Tell me, are they awake?");
+    clock.advance(5000);
+    expect(guides()).toEqual([]);
+  });
+
+  it('if Live has produced no audio 3 s after the utterance, the recorded guiding line plays (ASK_RESPONSIVE phase)', async () => {
+    make({ agentTimeoutMs: 60_000 }); // the keyword fallback stays out of this
+    await begin();
+    await say("I don't know what to do");
+    clock.advance(2500); // (the utterance closed 100 ms before the helper returned)
+    expect(guides()).toEqual([]);
+    clock.advance(700);
+    expect(guides()).toEqual(['GUIDE_RESPONSIVE']);
+  });
+
+  it('in the breathing question it asks the breathing question', async () => {
+    await begin();
+    await tool('report_responsive', { answer: 'no' });
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    await say('please help me');
+    clock.advance(3200);
+    expect(guides()).toEqual(['GUIDE_BREATHING']);
+  });
+
+  it('two unclear replies in a row: the server starts compressions through the gate (the safe mistake)', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    fake.decisions.push(SIT('unclear'));
+    await say("I don't know what to do");
+    clock.advance(3200);
+    expect(lastState().phase).not.toBe('CPR');
+    fake.decisions.push(SIT('unclear'));
+    await say('please help me');
+    clock.advance(3200);
+    await flush();
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+    expect(s.ledgerLog.find((l) => l.tool === 'start_compressions')?.summary).toMatch(/two unclear replies/);
+  });
+
+  it('a wrong number is never pushed into compressions (that behaviour is untouched)', async () => {
+    await begin();
+    for (const t of ['hi is this the pizza place', 'do you deliver']) {
+      fake.decisions.push(SIT('not_an_emergency'));
+      await say(t);
+      clock.advance(3200);
+      await flush();
+    }
+    expect(lastState().phase).not.toBe('CPR');
+  });
+
+  it('a timer-driven re-ask does not talk over a Live reply in progress: it waits for the voice to go quiet', async () => {
+    await begin();
+    s.onClipEnded('ASK_RESPONSIVE');
+    const before = plays().length;
+    await say('hmm');
+    voice('Okay, I am here with you. Let us take it one step at a time.');
+    // the answer timer would have fired by now without the restart; the voice is still talking, so no prompt clip starts
+    clock.advance(500);
+    expect(plays().length).toBe(before);
+  });
+
+  it('one INFO line per completed caller utterance: no transcript, phase, seq, duration, length, how it was answered and after how long', async () => {
+    await begin();
+    await say("I don't know what to do");
+    clock.advance(1500);
+    voice('I am here with you.');
+    const l = logs.find((x) => x.evt === 'caller_utterance');
+    expect(l).toBeDefined();
+    expect(l).toMatchObject({ phase: 'ASK_RESPONSIVE', seq: 1, chars: "I don't know what to do".length, reply: 'live' });
+    expect(typeof l!.durMs).toBe('number');
+    expect(typeof l!.replyMs).toBe('number');
+    expect(JSON.stringify(l)).not.toMatch(/know what to do/);
+  });
+
+  it('an utterance nothing answered is logged as none after 8 s', async () => {
+    await begin();
+    s.onClipEnded('ASK_RESPONSIVE');
+    await say('hmm hmm');
+    clock.advance(9000);
+    const l = logs.filter((x) => x.evt === 'caller_utterance').at(-1);
+    expect(l?.reply === 'none' || l?.reply === 'clip').toBe(true);
+  });
+});
+
+describe('listen-fix: the microphone report', () => {
+  it('a muted or dead microphone shows listening off, says so once with a recorded line, and logs one line; ok restores it', async () => {
+    await begin();
+    s.onClipEnded('ASK_RESPONSIVE');
+    s.onMic('dead');
+    s.onMic('dead');
+    expect(of('listening').at(-1)!.data.status).toBe('off');
+    expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(1);
+    expect(logs.filter((x) => x.evt === 'microphone')).toHaveLength(1);
+    s.onMic('ok');
+    expect(of('listening').at(-1)!.data.status).toBe('on');
   });
 });

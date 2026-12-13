@@ -48,6 +48,7 @@ export interface AgentRouteCtx {
 const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']), cprRunning: z.boolean().optional(), opened: z.boolean().optional() });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
+const MicZ = z.object({ state: z.enum(['ok', 'muted', 'ended', 'dead', 'denied']) });
 const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
 const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
 
@@ -196,6 +197,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       brainModel: ctx.config.agentBrainModel,
       maxMs: ctx.config.agentMaxMinutes * 60_000,
       agentTimeoutMs: ctx.config.agentTimeoutMs,
+      log: (l) => app.log.info(l, 'agent'),
       ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
     });
   };
@@ -365,6 +367,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   }
   action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true, true);
   action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false, true);
+  action('mic', MicZ, (s, b) => s.onMic(b.state), false);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
 
   // A browser that created a session and then failed to connect asks for it to end, so it does not hold a slot until the

@@ -63,6 +63,11 @@ const FLOW_TICK_MS = 4000;
 /** The written instruction clips (alert, position, start): once compressions run, only one plays, and the next waits this long after any clip ended. */
 const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START'];
 export const SPOKEN_COUNT_ALONE_MS = 8000;
+/** Before compressions every completed caller utterance gets a spoken reply: Live first, a recorded guiding line if Live has not spoken within this. */
+export const REPLY_WITHIN_MS = 3000;
+/** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
+const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
+const VOICE_WAIT_MAX_MS = 6000;
 /**
  * A text session's confirm window (the machine's is 7 s, counted from when the question's clip ends). The caller's reply is
  * only seen once Scribe has finalised it, about 0.8 s after they stop; in the Tamil run a 3.3 s reply that began 2 s after the
@@ -160,6 +165,8 @@ export interface AgentSessionDeps {
   agentTimeoutMs?: number;
   /** Opt-in debug hook (AGENT_TRACE=1): every Live event, with the server clock. Off in production. */
   trace?: (line: Record<string, unknown>) => void;
+  /** One INFO line per event worth counting in production (never a transcript). */
+  log?: (line: Record<string, unknown>) => void;
 }
 
 /** The agent coach's own stop questions: shorter than the machine's CONFIRM_* lines (which the old coach keeps using). */
@@ -345,6 +352,13 @@ export class AgentSession {
   private pacingH: unknown = null;
   /** A correction clip (keep going) that was held back because a confirming question was playing or its window was open. */
   private heldCorrection = false;
+  /** Caller utterances before compressions: when each ended and how it was answered (for the log and the 3 s rule). */
+  private utts = new Map<number, { phase: Phase; endedAt: number; chars: number; durMs: number; via?: 'live' | 'clip'; ms?: number; logged: boolean }>();
+  private lastAnswerMs = 0;
+  private unclearStreak = 0;
+  private lastSituation: string | null = null;
+  private micBad: string | null = null;
+  private voiceWaitSince: number | null = null;
   /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
   private openingClipPending = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
@@ -1378,7 +1392,10 @@ export class AgentSession {
     this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
     this.prevUtt = this.lastUtt!.fromCaller ? { text: u.text, doneAt: this.d.now() } : null;
-    if (this.lastUtt!.fromCaller && this.freeFlow()) this.noteScene(u.text);
+    if (this.lastUtt!.fromCaller && this.freeFlow()) {
+      this.noteScene(u.text);
+      this.trackUtterance(u, cur.seq);
+    }
     if (this.textBrain && this.lastUtt!.fromCaller) void this.thinkText(this.lastUtt!, this.textBrain);
   }
 
@@ -1487,6 +1504,7 @@ export class AgentSession {
     void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
     this.lastVoiceAt = this.d.now();
+    this.markReplied('live');
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
     const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
@@ -1910,6 +1928,78 @@ export class AgentSession {
     }
   }
 
+  // ---------- every caller utterance before compressions gets a spoken reply ----------
+
+  private logUtt(seq: number, via: 'live' | 'clip' | 'none'): void {
+    const r = this.utts.get(seq);
+    if (!r || r.logged) return;
+    r.logged = true;
+    this.d.log?.({ evt: 'caller_utterance', session: this.sessionId, phase: r.phase, seq, durMs: r.durMs, chars: r.chars, reply: via, replyMs: via === 'none' ? null : (r.ms ?? null) });
+    if (this.utts.size > 40) this.utts.delete(this.utts.keys().next().value!);
+  }
+
+  /** The voice (or a clip) has started speaking: every utterance still waiting for a reply was answered by it. */
+  private markReplied(via: 'live' | 'clip'): void {
+    const now = this.d.now();
+    for (const [seq, r] of this.utts) {
+      if (r.via || now < r.endedAt) continue;
+      r.via = via;
+      r.ms = now - r.endedAt;
+      this.logUtt(seq, via);
+    }
+  }
+
+  private trackUtterance(u: Utterance, seq: number): void {
+    const now = this.d.now();
+    const phase = this.agent.coach.phase;
+    this.utts.set(seq, { phase, endedAt: now, chars: u.text.length, durMs: Math.max(0, u.endedAt - u.at), logged: false });
+    this.setT(() => this.logUtt(seq, this.utts.get(seq)?.via ?? 'none'), 8000);
+    if (phase !== 'LISTEN' && phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING') return;
+    // The caller has the floor: a timer-driven re-ask starts counting again after this, so it cannot talk over the reply.
+    if (this.timerH.has('answer') || this.waiting.has('answer')) this.startTimer('answer', this.lastAnswerMs || 8000, true);
+    // Live answers first, in its own words, and steers back to the question.
+    const q = lineText(this.lang, phase === 'ASK_BREATHING' ? 'ASK_BREATHING' : 'ASK_RESPONSIVE');
+    this.hint(`The caller said something. Answer it in one warm, brief sentence of your own, then steer them back to the current question and ask it again in plain words: "${q}" If they sound lost, say you will guide them one step at a time. Do not count aloud.`);
+    this.setT(() => this.checkReplied(seq, phase), REPLY_WITHIN_MS);
+  }
+
+  /** 3 s after the utterance: Live has produced no audio, so the recorded guiding line plays. Two unclear utterances in a row move on the safe way. */
+  private checkReplied(seq: number, phase: Phase): void {
+    if (this.closed) return;
+    if (this.agent.coach.phase !== phase) this.unclearStreak = 0;
+    if (this.agent.coach.phase !== phase || this.agent.callerSeq !== seq) return;
+    const r = this.utts.get(seq);
+    const spoke = r?.via !== undefined || this.clipPlaying !== null || this.clipQueue.length > 0;
+    // Only an utterance that did not move the call on counts as unclear; a wrong number or an answer is never pushed into compressions.
+    const unclear = this.lastSituation === null || this.lastSituation === 'unclear' || this.lastSituation === 'collapse_unclear';
+    this.unclearStreak = unclear ? this.unclearStreak + 1 : 0;
+    if (this.unclearStreak >= 2 && (this.lastSituation === 'unclear' || this.lastSituation === 'collapse_unclear')) {
+      this.unclearStreak = 0;
+      const out = this.serverTool({ tool: 'start_compressions' }, 'two unclear replies in a row: starting compressions is the safe mistake');
+      if (out.accepted) this.hint('Compressions are starting now because you could not tell what is happening. Say one short sentence: put both hands on the centre of the chest and push hard and fast with the count. Do not count aloud.');
+      return;
+    }
+    if (!spoke) this.playClip(phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE');
+  }
+
+  /** The browser's microphone report (permission, muted track, ended track, digital silence for 10 s). */
+  onMic(state: 'ok' | 'muted' | 'ended' | 'dead' | 'denied'): void {
+    if (this.closed) return;
+    if (state === 'ok') {
+      if (this.micBad) {
+        this.micBad = null;
+        this.d.log?.({ evt: 'microphone', session: this.sessionId, state: 'ok' });
+        this.setListening('on');
+      }
+      return;
+    }
+    if (this.micBad === state) return;
+    this.micBad = state;
+    this.d.log?.({ evt: 'microphone', session: this.sessionId, state, note: 'the microphone delivers no usable audio: listening shown as off, buttons offered' });
+    this.setListening('off');
+    if (!this.transport && this.textBrain === null && !this.clipPlaying) this.playClip('NO_VOICE');
+  }
+
   // ---------- the free-flowing middle (web coach, English and Hindi) ----------
 
   /** The web coach's own session: not a phone call, not a text session. */
@@ -2090,6 +2180,7 @@ export class AgentSession {
       }
     }
     // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
+    if (ans) this.lastSituation = ans.choice;
     if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase) || this.agent.callerSeq !== u.seq) return;
     if (ans.confidence < SITUATION_MIN_CONFIDENCE) return;
     if (ans.choice === 'collapse_not_breathing') {
@@ -2177,6 +2268,7 @@ export class AgentSession {
         case 'ask':
           if (this.quiet) break;
           this.say(e.line, e.lang);
+          this.lastAnswerMs = e.timeoutMs;
           this.startTimer('answer', e.timeoutMs, true);
           break;
         case 'timer':
@@ -2263,6 +2355,21 @@ export class AgentSession {
     if (this.freeFlow() && this.instrThisCpr && this.agent.coach.phase !== 'CPR') {
       this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !INSTRUCTION_CLIPS.includes(c.line));
     }
+    const front = this.clipQueue[0];
+    // A prompt that asks again never talks over (or pre-empts) a Live reply that is in progress: it waits for the voice to go quiet.
+    if (front && front.confirmationId === undefined && this.freeFlow() && PROMPT_CLIPS.includes(front.line) && this.d.now() - this.lastVoiceAt < 1200) {
+      this.voiceWaitSince ??= this.d.now();
+      if (this.d.now() - this.voiceWaitSince < VOICE_WAIT_MAX_MS) {
+        this.clipPlaying = null;
+        if (this.pacingH != null) this.d.timers.clear(this.pacingH);
+        this.pacingH = this.setT(() => {
+          this.pacingH = null;
+          if (!this.clipPlaying) this.nextClip();
+        }, 500);
+        return;
+      }
+    }
+    this.voiceWaitSince = null;
     const head = this.clipQueue[0];
     if (head && head.confirmationId === undefined && INSTRUCTION_CLIPS.includes(head.line) && this.instrThisCpr && this.agent.coach.beatOn && this.freeFlow()) {
       const wait = this.lastClipEndAt + SPOKEN_COUNT_ALONE_MS - this.d.now();
@@ -2296,6 +2403,7 @@ export class AgentSession {
       if (!this.gate.open) this.midSentence = null; // a new question period: nothing carries over
       this.gate.questionSent();
     }
+    this.markReplied('clip');
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
   }
 

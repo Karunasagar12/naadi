@@ -132,3 +132,13 @@ describe('the free-flowing middle: prompts', () => {
     expect(names).not.toContain('session_facts');
   });
 });
+
+describe('listen-fix: the voice answers a lost caller itself', () => {
+  it('the Live instructions ask for a warm brief reply to every utterance before compressions, steering back to the question, and never silence', () => {
+    const en = cfg.instructions as string;
+    expect(en).toMatch(/Before compressions start, answer everything the caller says in one warm, brief sentence/);
+    expect(en).toMatch(/steer them back to the question/);
+    expect(en).toMatch(/I don't know what to do/);
+    expect(en).toMatch(/Never stay silent after the caller has spoken/);
+  });
+});
