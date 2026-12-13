@@ -695,8 +695,9 @@ describe('call events in the log: one INFO line each, with the call\'s short id,
     clock.advance(4000);
     bridge.end('operator_ended');
     expect(lines).toEqual([
-      'call abc12345 stream_started',
+      'call abc12345 stream_started encoding=none rate=0 decoded_as=mulaw',
       'call abc12345 first_operator_audio ms=1000',
+      'call abc12345 inbound_audio_total frames=0 bytes=0 first_frame_bytes=0 max_peak_pct=0 decoded_as=mulaw rate=8000',
       'call abc12345 ended reason=operator_ended total_s=5',
     ]);
   });
@@ -763,5 +764,138 @@ describe('call events in the log: one INFO line each, with the call\'s short id,
     for (let i = 0; i < 100; i++) live().emitAudio(LOUD);
     caller(1000, ulawEncode(new Int16Array(160).fill(300)));
     expect(lines).not.toContain('call abc12345 barge_in');
+  });
+});
+
+describe('what Vobiz really sends: the start event\'s mediaFormat decides how the caller\'s frames are read', () => {
+  const startWith = (mf: object) => JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: mf } });
+  const l16 = (rate: number, ms: number, amp = 12000) => {
+    const n = (rate * ms) / 1000;
+    const b = Buffer.alloc(n * 2);
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(amp * Math.sin((2 * Math.PI * 440 * i) / rate)), i * 2);
+    return b;
+  };
+  const mediaOf = (b: Buffer) => media(b);
+
+  it('L16 at 16 kHz is converted to 8 kHz mu-law before it reaches Live (decoded as u-law it would be noise)', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(startWith({ encoding: 'audio/x-l16', sampleRate: 16000 }));
+    bridge.onVobizMessage(mediaOf(l16(16000, 20)));
+    const sent = live().audioIn.at(-1)!;
+    expect(sent.length).toBe(160); // 20 ms of 8 kHz mu-law
+    const back = ulawDecode(sent);
+    expect(Math.max(...back.map(Math.abs))).toBeGreaterThan(9000); // the tone, not noise or silence
+    expect(lines[0]).toBe('call abc12345 stream_started encoding=audio_x-l16 rate=16000 decoded_as=l16');
+  });
+
+  it('L16 at 8 kHz works the same, and mu-law is passed through untouched', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(startWith({ encoding: 'audio/x-l16', sampleRate: 8000 }));
+    bridge.onVobizMessage(mediaOf(l16(8000, 20)));
+    expect(live().audioIn.at(-1)!.length).toBe(160);
+    bridge.onVobizMessage(mediaOf(LOUD));
+    // (still decoded as L16 on this stream: 160 bytes are 80 samples)
+    expect(live().audioIn.at(-1)!.length).toBe(80);
+  });
+
+  it('declared mu-law is passed through byte for byte', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(startWith({ encoding: 'audio/x-mulaw', sampleRate: 8000 }));
+    bridge.onVobizMessage(mediaOf(LOUD));
+    expect(live().audioIn.at(-1)!.equals(LOUD)).toBe(true);
+  });
+
+  it('no declared format: a 320-byte frame is taken as 8 kHz L16, a 160-byte frame as mu-law', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(START);
+    bridge.onVobizMessage(mediaOf(l16(8000, 20)));
+    expect(live().audioIn.at(-1)!.length).toBe(160);
+    expect(lines.some((l) => l.includes('decoded_as=l16'))).toBe(true);
+  });
+
+  it('logs how many inbound frames and bytes arrived, the first frame size and the peak, at 3 s and at the end', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(startWith({ encoding: 'audio/x-mulaw', sampleRate: 8000 }));
+    for (let i = 0; i < 200; i++) {
+      bridge.onVobizMessage(media(LOUD));
+      clock.advance(20);
+    }
+    expect(lines.some((l) => /inbound_audio_3s frames=1\d\d bytes=\d+ first_frame_bytes=160 max_peak_pct=\d+ decoded_as=mulaw rate=8000/.test(l))).toBe(true);
+    bridge.end('call_closed');
+    expect(lines.some((l) => /inbound_audio_total frames=200 bytes=32000/.test(l))).toBe(true);
+  });
+});
+
+describe('the caller never hears long silence before compressions start', () => {
+  const caller = (ms: number, buf = LOUD) => {
+    for (let t = 0; t < ms; t += 20) {
+      bridge.onVobizMessage(media(buf));
+      clock.advance(20);
+    }
+  };
+  const readsOf = () => live().sent.filter((m) => m.type === 'session.instructions.append' && String(m.content).includes('Read the following exactly')).map((m) => String(m.content));
+
+  it('after the greeting, 6 s with nothing heard: the operator asks the first question itself, then "still here" while it goes on', async () => {
+    await up();
+    live().emitAudio(LOUD); // the greeting
+    clock.advance(40);
+    for (let t = 0; t < 5500; t += 20) clock.advance(20);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(0);
+    for (let t = 0; t < 1500; t += 20) clock.advance(20);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(1);
+    expect(lines.some((l) => l.includes('silence_prompt n=1 after=no_turn'))).toBe(true);
+    for (let t = 0; t < 12_000; t += 20) clock.advance(20);
+    expect(readsOf().some((c) => c.includes("I'm still here"))).toBe(true);
+    expect(readsOf().length).toBeLessThanOrEqual(5); // bounded
+  });
+
+  it('a caller turn the voice did not answer within 2.5 s: the written line is read', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    clock.advance(40);
+    silence(300);
+    caller(600);
+    for (let t = 0; t < 1400; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(0);
+    for (let t = 0; t < 2400; t += 20) clock.advance(20);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(1);
+    expect(lines.some((l) => l.includes('after=caller_turn'))).toBe(true);
+  });
+
+  it('when the voice does reply in time, nothing is read', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    clock.advance(40);
+    caller(600);
+    for (let t = 0; t < 900; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
+    live().emitAudio(LOUD);
+    speak(1500);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(0);
+  });
+
+  it('never once compressions are running', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    (agent as any).agent = { ...(agent as any).agent, coach: { ...(agent as any).agent.coach, beatOn: true } };
+    for (let t = 0; t < 20_000; t += 20) clock.advance(20);
+    expect(readsOf().filter((c) => c.includes('Is someone hurt'))).toHaveLength(0);
+  });
+
+  it('a caller "turn" that never ends (steady line noise) does not keep the operator from speaking up', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    clock.advance(40);
+    caller(14_000); // loud noise, never a pause
+    caller(8000);
+    expect(readsOf().some((c) => c.includes('Is someone hurt') || c.includes("I'm still here"))).toBe(true);
+  });
+
+  it('the caller being heard starts the machine even when no transcript ever arrives', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    expect(agent.agentState.coach.phase).toBe('IDLE');
+    caller(600);
+    for (let t = 0; t < 900; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
+    expect(agent.agentState.coach.phase).not.toBe('IDLE');
   });
 });

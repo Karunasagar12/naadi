@@ -17,11 +17,19 @@ import { downsample24to8, ulawEncode, ulawDecode, bufferToPcm, peak } from '../.
 
 const KEY = process.env.OPENAI_API_KEY ?? '';
 if (!KEY) throw new Error('OPENAI_API_KEY missing: run with node --env-file=<private env file>');
-const [outDir, tag = 'run', lang = 'en'] = process.argv.slice(2);
+const [outDir, tag = 'run', lang = 'en', scenario = 'normal', fmt = 'mulaw'] = process.argv.slice(2);
+// fmt l16_16k_declared_mulaw sends L16 bytes while declaring u-law (the failure the owner's call looked like)
+// normal | short (a quiet "hello?" first, then the real sentence) ; fmt: mulaw | l16_16k | l16_8k (what Vobiz declares in `start`)
+process.env.AGENT_CONVERSATION_LOG = '1';
+const GAIN = scenario === 'short' ? 0.06 : 1;
 if (!outDir) throw new Error('usage: phone-call.mts <outDir> [tag] [lang]');
 fs.mkdirSync(path.join(outDir, 'tts'), { recursive: true });
 const redact = (s: string) => s.replaceAll(KEY, '[KEY]').replace(/sk-[A-Za-z0-9_-]{8,}/g, '[KEY]');
 
+const SHORT: Record<string, string[]> = {
+  en: ['Hello?', 'My father collapsed, he is not breathing!', 'Yes, my neighbour is calling now.', 'Okay, I am doing it.'],
+  hi: ['हेलो?', 'मेरे पिताजी गिर गए, साँस नहीं ले रहे!', 'हाँ, पड़ोसी फ़ोन कर रहे हैं।', 'ठीक है, कर रहा हूँ।'],
+};
 const LINES: Record<string, string[]> = {
   en: [
     'Hello? Please help, my father just collapsed, he is not responding!',
@@ -38,7 +46,7 @@ const LINES: Record<string, string[]> = {
 };
 
 async function tts(text: string, name: string): Promise<Buffer> {
-  const file = path.join(outDir, 'tts', `${lang}-${name}.ulaw`);
+  const file = path.join(outDir, 'tts', `${lang}-${scenario === 'short' ? 's' : ''}${name}.ulaw`);
   if (fs.existsSync(file)) return fs.readFileSync(file);
   const res = await fetch('https://api.openai.com/v1/audio/speech', {
     method: 'POST',
@@ -50,6 +58,15 @@ async function tts(text: string, name: string): Promise<Buffer> {
   const u = ulawEncode(downsample24to8(pcm24));
   fs.writeFileSync(file, u);
   return u;
+}
+/** The line as the quiet caller sends it, in the format Vobiz declares. */
+function onWire(u: Buffer): Buffer {
+  const pcm = ulawDecode(u).map((x) => Math.round(x * GAIN));
+  if (fmt === 'mulaw') return ulawEncode(pcm);
+  const up = fmt.startsWith('l16_16k') ? Int16Array.from({ length: pcm.length * 2 }, (_, i) => pcm[i >> 1]!) : pcm;
+  const b = Buffer.alloc(up.length * 2);
+  for (let i = 0; i < up.length; i++) b.writeInt16LE(up[i]!, i * 2);
+  return b;
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naadi-phonecall-'));
@@ -94,10 +111,11 @@ ws.on('message', (d) => {
 });
 const STREAM_ID = 'STREAM-REH';
 t0 = now();
-ws.send(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { callId: f.CallUUID, streamId: STREAM_ID, mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } }));
+ws.send(JSON.stringify({ event: 'start', sequenceNumber: 0, start: { callId: f.CallUUID, streamId: STREAM_ID, mediaFormat: fmt === 'mulaw' || fmt === 'l16_16k_declared_mulaw' ? { encoding: 'audio/x-mulaw', sampleRate: 8000 } : { encoding: 'audio/x-l16', sampleRate: fmt === 'l16_16k' ? 16000 : 8000 } } }));
 
 // The caller's microphone: silence (0xFF) every 20 ms unless a line is being sent.
-const SIL = Buffer.alloc(160, 0xff);
+const SIL = onWire(Buffer.alloc(160, 0xff));
+const FR = SIL.length; // bytes of one 20 ms frame on the wire
 let queue: Buffer[] = [];
 let callerSpeaking = false;
 const tick = setInterval(() => {
@@ -105,7 +123,7 @@ const tick = setInterval(() => {
   callerSpeaking = !!frame;
   ws.send(JSON.stringify({ event: 'media', streamId: STREAM_ID, media: { track: 'inbound', payload: (frame ?? SIL).toString('base64') } }));
 }, 20);
-const sendLine = (u: Buffer) => { for (let i = 0; i < u.length; i += 160) { const fr = Buffer.alloc(160, 0xff); u.copy(fr, 0, i, Math.min(u.length, i + 160)); queue.push(fr); } };
+const sendLine = (u: Buffer) => { const w = onWire(u); for (let i = 0; i < w.length; i += FR) { const fr = Buffer.alloc(FR); w.copy(fr, 0, i, Math.min(w.length, i + FR)); queue.push(fr); } };
 
 /** Time (ms since start) of the first loud outbound frame at or after `from`, and when the operator went quiet after it (gap of 700 ms). */
 const loudAfter = (from: number) => out.find((x) => x.t >= from && x.peak > 0.02)?.t ?? null;
@@ -118,7 +136,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (f: () => boolean, ms: number) => { const s = now(); while (!f() && now() - s < ms) await sleep(50); return f(); };
 
 const turns: any[] = [];
-const L = LINES[lang]!;
+const L = (scenario === 'short' ? SHORT : LINES)[lang]!;
 const clips = await Promise.all(L.map((t, i) => tts(t, String(i))));
 const first = await waitFor(() => loudAfter(0) !== null, 15_000);
 const firstAudio = loudAfter(0);
@@ -189,7 +207,7 @@ const lat = turns.map((t) => t.replyLatencyMs).filter((x): x is number => typeof
 const result = {
   tag, lang, firstOperatorAudioMs: firstAudio, turns, medianReplyLatencyMs: lat.length ? lat[Math.floor(lat.length / 2)] : null,
   bargeIn: { operatorStoppedAfterMs: stoppedAfter, clearAudioSent: cleared.length }, totalMs, smsSent: sms.sent.length, operatorAudioMs: Math.round(frames.length * 0) + Math.round(outBytes.reduce((a, b) => a + b.length, 0) / 8),
-  heardTranscript: redact(heard), callEvents: logs.map((l) => /"msg":"(call [0-9a-f]{8} [^"]*)"/.exec(l)?.[1]).filter(Boolean),
+  heardTranscript: redact(heard), callEvents: logs.map((l) => { try { return JSON.parse(l).msg as string; } catch { return ''; } }).filter((m) => m.startsWith('call ') || m.startsWith('convo ')).map((m) => m.slice(0, 260)),
 };
 fs.writeFileSync(path.join(outDir, `${tag}.${lang}.json`), JSON.stringify(result, null, 2));
 origLog(JSON.stringify(result, null, 2));

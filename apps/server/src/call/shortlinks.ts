@@ -1,4 +1,6 @@
 import { randomInt } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Lang } from '@naadi/core';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -19,7 +21,53 @@ interface Target {
  */
 export class ShortLinks {
   private readonly map = new Map<string, Target>();
-  constructor(private readonly max = 20_000) {}
+  private writeH: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * With a `file`, codes are written beside the incidents and read back at start, so a link survives a restart or a
+   * deploy (the file holds the same secrets the incidents file already holds: the data directory is private).
+   * `keep` drops codes whose incident is gone when they are read back.
+   */
+  constructor(
+    private readonly max = 20_000,
+    private readonly file?: string,
+    keep?: (incidentId: string) => boolean,
+  ) {
+    if (file && existsSync(file)) {
+      try {
+        const rows = JSON.parse(readFileSync(file, 'utf8'));
+        if (Array.isArray(rows)) {
+          for (const r of rows) {
+            if (Array.isArray(r) && typeof r[0] === 'string' && CODE_RE.test(r[0]) && r[1] && typeof r[1].incidentId === 'string' && typeof r[1].token === 'string' && (!keep || keep(r[1].incidentId)))
+              this.map.set(r[0], { incidentId: r[1].incidentId, token: r[1].token, lang: r[1].lang });
+          }
+        }
+      } catch {
+        /* an unreadable file is an empty one: links already sent stop working, nothing else breaks */
+      }
+    }
+  }
+
+  private persist(): void {
+    if (!this.file || this.writeH) return;
+    this.writeH = setTimeout(() => this.flush(), 100);
+    this.writeH.unref?.();
+  }
+
+  /** Writes the codes now (atomically). */
+  flush(): void {
+    if (this.writeH) clearTimeout(this.writeH);
+    this.writeH = null;
+    if (!this.file) return;
+    try {
+      mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify([...this.map.entries()]), { mode: 0o600 });
+      renameSync(tmp, this.file);
+    } catch {
+      /* a failed write must never break a call: the codes stay in memory */
+    }
+  }
 
   make(t: Target): string {
     for (;;) {
@@ -28,6 +76,7 @@ export class ShortLinks {
       if (this.map.has(code)) continue;
       if (this.map.size >= this.max) this.map.delete(this.map.keys().next().value!);
       this.map.set(code, t);
+      this.persist();
       return code;
     }
   }
@@ -38,5 +87,6 @@ export class ShortLinks {
 
   drop(code: string): void {
     this.map.delete(code);
+    this.persist();
   }
 }

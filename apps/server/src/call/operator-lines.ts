@@ -12,6 +12,10 @@ export interface OperatorLineSet {
   sms: string;
   /** The text sent when the call dropped with compressions running. `link` is appended after it. */
   dropped: string;
+  /** Said by the server itself if nothing usable was heard after the greeting: the caller never hears long silence. */
+  firstQuestion: string;
+  /** Said when the silence goes on (and for a caller turn the voice did not answer in time). */
+  stillHere: string;
   endNotEmergency: string;
   endOtherEmergency: string;
   /** Said once, as the screen takes over and the call ends. */
@@ -25,6 +29,8 @@ export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
     opening: "Emergency line. Tell me what's happened.",
     sms: 'Naadi CPR coach. Open:',
     dropped: 'Call dropped. Open:',
+    firstQuestion: 'Is someone hurt, or has someone collapsed?',
+    stillHere: "I'm still here. Tell me what's happened.",
     endNotEmergency: 'This line is only for emergencies. If you need an ambulance, call 108. Goodbye.',
     endOtherEmergency: 'Please call 108 right now. This line can only help with CPR. Goodbye.',
     handoverClose: 'The screen is taking over now. Keep pushing.',
@@ -35,6 +41,8 @@ export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
     // Roman letters on purpose: Devanagari would make the text UCS-2 (70 characters a segment), and a second segment was dropped by the carrier.
     sms: 'Naadi CPR coach. Open:',
     dropped: 'Call dropped. Open:',
+    firstQuestion: 'क्या कोई घायल है, या कोई गिर गया है?',
+    stillHere: 'मैं यहीं हूँ। बताइए, क्या हुआ?',
     endNotEmergency: 'यह लाइन सिर्फ़ आपातकाल के लिए है। एम्बुलेंस चाहिए तो 108 पर कॉल कीजिए। नमस्ते।',
     endOtherEmergency: 'अभी 108 पर कॉल कीजिए। यह लाइन सिर्फ़ CPR में मदद कर सकती है। नमस्ते।',
     handoverClose: 'अब स्क्रीन आपकी मदद करेगी। दबाते रहिए।',

@@ -129,3 +129,44 @@ describe('the request log never carries the short code or the stream key', () =>
     expect(all).not.toContain('incSECRET1');
   });
 });
+
+describe('short-link codes survive a restart', () => {
+  it('written beside the incidents, read back by a new ShortLinks, private file, dropped when the incident is gone', async () => {
+    const { mkdtempSync, rmSync, statSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const dir = mkdtempSync(path.join(tmpdir(), 'naadi-sl-'));
+    const file = path.join(dir, 'shortlinks.json');
+    try {
+      const a = new ShortLinks(100, file);
+      const c1 = a.make({ incidentId: 'inc1', token: 'tok1', lang: 'en' });
+      const c2 = a.make({ incidentId: 'gone', token: 'tok2', lang: 'hi' });
+      a.flush();
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      const b = new ShortLinks(100, file, (id) => id !== 'gone');
+      expect(b.get(c1)).toEqual({ incidentId: 'inc1', token: 'tok1', lang: 'en' });
+      expect(b.get(c2)).toBeUndefined();
+      const c = new ShortLinks(100, file);
+      expect(c.get(c2)).toEqual({ incidentId: 'gone', token: 'tok2', lang: 'hi' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('a debounced write happens by itself within a moment; a corrupt or missing file is an empty one', async () => {
+    const { mkdtempSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const dir = mkdtempSync(path.join(tmpdir(), 'naadi-sl-'));
+    const file = path.join(dir, 'shortlinks.json');
+    try {
+      const a = new ShortLinks(100, file);
+      a.make({ incidentId: 'i', token: 't', lang: 'en' });
+      await new Promise((r) => setTimeout(r, 250));
+      expect(existsSync(file)).toBe(true);
+      writeFileSync(file, '{ not json');
+      expect(new ShortLinks(100, file).get('AAAAAAAA')).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
