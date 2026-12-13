@@ -4,6 +4,7 @@ import { INTENTS, LANGS } from './types.js';
 import type { Intent, Lang } from './types.js';
 import { matchIntent } from './intents.js';
 import { NEWS_LINES } from './network.js';
+import { SIX_LANGS, STOP_WORDS_SIX } from './stopwords.js';
 
 /**
  * The agent gate. Every tool call from the AI agent passes through `applyTool`, a reducer around the
@@ -643,12 +644,15 @@ const BREATH_WORDS = [
   'breath', 'brething', 'breething', 'brithing', 'saans', 'sans', 'sanse', 'साँस', 'सांस', 'मूच', 'மூச்சு', 'moochu', 'mooch',
   'ఊపిరి', 'శ్వాస', 'oopiri', 'upiri', 'ಉಸಿರು', 'usiru', 'ശ്വാസം', 'shwasam', 'শ্বাস', 'shash', 'श्वास', 'shwas',
   'ब्रीदिंग', 'ब्रीथिंग', 'ब्रिदिंग', 'ब्रीदींग', 'ரீத்திங்', 'ரீதிங்', 'ரீத்தின்', 'బ్రీతింగ్', 'బ్రీథింగ్', 'బ్రీదింగ్',
+  // Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi (stopwords.ts): the same rule in every language.
+  ...SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].breath),
 ];
 /** Words that show the reply is about the ambulance or crew. */
 const CREW_WORDS = [
   'ambul', 'embul', 'ambal', 'ambil', 'paramedic', 'crew', '108', 'doctor', 'medical team', 'डॉक्टर', 'डाक्टर',
   'बुलेंस', 'बुलैंस', 'बुलेन्स', 'बुलैन्स', 'बुलन्स', 'बूलेंस', 'बुलांस', 'ம்புலன்', 'ம்புலென்', 'ம்புலேன்', 'బులెన్స', 'బులేన్స', 'బులన్స',
   'एम्बुलेंस', 'एंबुलेंस',
+  ...SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].crew),
 ];
 
 function namesTheThing(text: string, kind: StopKind): boolean {
@@ -692,6 +696,8 @@ function hedgeForm(text: string, formatAs: ' ' | ''): string {
 }
 
 const HEDGE_FORMS: readonly string[] = HEDGE_MARKERS.map((m) => ` ${hedgeForm(m, ' ')} `);
+/** Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi attach endings to their words: their markers are stems, found anywhere in the text. */
+const HEDGE_STEMS: readonly string[] = SIX_LANGS.flatMap((l) => STOP_WORDS_SIX[l].hedge).map((m) => hedgeForm(m, ' ')).filter((m) => m.length > 0);
 
 /**
  * True when the reply contains a doubt marker (see HEDGE_MARKERS), on whole words. A format character might be meant as
@@ -702,7 +708,7 @@ export function isHedged(text: string): boolean {
   if (typeof text !== 'string') return false;
   return (['', ' '] as const).some((formatAs) => {
     const padded = ` ${hedgeForm(text, formatAs)} `;
-    return HEDGE_FORMS.some((m) => padded.includes(m));
+    return HEDGE_FORMS.some((m) => padded.includes(m)) || HEDGE_STEMS.some((m) => padded.includes(m));
   });
 }
 

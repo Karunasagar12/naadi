@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
+import { connectTextAgent, sttListener } from '../../lib/coach2-text';
 import { cancelAllSpeech, countVolume, type ClipPlayer } from '../../lib/coach2-audio';
 import { browserCountSpeaker, createClipWiring } from '../../lib/coach2-wiring';
 import type { VoiceMuter } from '../../lib/voice-mute';
@@ -11,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, Outbox, reduceView, runStart, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, reduceView, runStart, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -50,6 +51,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   aloudRef.current = countAloud;
   // Made inside the Start tap (the only moment a browser lets sound begin); the clips decode while the steps run.
   const countAudio = useRef<{ ctx: AudioContext; clips: ReturnType<typeof loadCountClips> } | null>(null);
+  const textCtxRef = useRef<AudioContext | null>(null);
   const [summary, setSummary] = useState<SummaryResult | 'loading'>('loading');
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       connRef.current?.close();
       muterRef.current?.dispose();
       void countAudio.current?.ctx.close().catch(() => undefined);
+      void textCtxRef.current?.close().catch(() => undefined);
       void wake.stop();
     };
   }, [wake]);
@@ -128,11 +131,35 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     muterRef.current = muter;
     clipRef.current = clips;
     void wake.start();
+    // The six languages without a Live voice: the speech proxy listens and recorded clips speak. The audio context for the
+    // microphone feed is made here, inside the tap, like the count's.
+    const textCtx = isTextLang(lang) ? new AudioContext() : null;
+    textCtxRef.current = textCtx;
+    if (textCtx) {
+      void textCtx.resume().catch(() => undefined);
+      resume.watch(textCtx);
+    }
     void runStart({
       mic,
       createIncident: () => incidentForStart(timedFetch, lang, join, { stopped: () => disposed.current }),
       connect: (inc) =>
-        connectAgent({
+        textCtx
+          ? connectTextAgent({
+              incidentId: inc.id,
+              token: inc.token,
+              lang,
+              onEvent,
+              fetch: timedFetch,
+              EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
+              // The microphone is cut while a recorded clip plays, so the coach never hears its own question as the answer.
+              listen: sttListener({ ctx: textCtx, incident: inc, lang, playing: () => clipRef.current?.playing ?? false }),
+              onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
+            }).then((conn) => {
+              // The speech feed asks for its own microphone stream: the tap's is no longer needed.
+              void mic.then((m) => m.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+              return conn;
+            })
+          : connectAgent({
           incidentId: inc.id,
           token: inc.token,
           lang,

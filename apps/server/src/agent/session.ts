@@ -37,6 +37,7 @@ import { guardClaims } from './claims.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
+import type { TextBrain } from './text-transport.js';
 
 /**
  * One live coaching session for one incident. It turns Live events into calls on the agent gate
@@ -123,7 +124,8 @@ export interface AgentTimers {
 
 export interface AgentSessionDeps {
   incidentId: string;
-  lang: 'en' | 'hi';
+  /** English or Hindi for a Live session; any of the six other languages for a text session (`startText`). */
+  lang: Lang;
   openai: OpenAIClient;
   store: Store;
   emit: (ev: AgentStreamEvent) => void;
@@ -166,7 +168,12 @@ export function safeToolName(name: string): string {
 
 export const MAX_SUMMARY_CHARS = 120;
 
-const COUNT_WORDS = ['one', 'two', 'three', 'four', 'एक', 'दो', 'तीन', 'चार'];
+const COUNT_WORDS = [
+  'one', 'two', 'three', 'four', 'एक', 'दो', 'तीन', 'चार',
+  // The six other languages: a caller counting along with the pushes is not replying to a question.
+  'ஒன்று', 'இரண்டு', 'மூன்று', 'நான்கு', 'ఒకటి', 'రెండు', 'మూడు', 'నాలుగు', 'ಒಂದು', 'ಎರಡು', 'ಮೂರು', 'ನಾಲ್ಕು',
+  'ഒന്ന്', 'രണ്ട്', 'മൂന്ന്', 'നാല്', 'এক', 'দুই', 'তিন', 'চার', 'दोन', 'तीन', 'चार',
+];
 
 export function stepOfPhase(p: Phase): Step {
   switch (p) {
@@ -254,13 +261,15 @@ export class AgentSession {
 
   private agent: AgentState;
   /** The language of the machine's lines. A call's operator may switch it (set_language). */
-  private lang: 'en' | 'hi';
+  private lang: Lang;
   private sb: LiveSideband | null = null;
   private started = false;
   private closed = false;
   private expectedClose = false;
   private sbUp = false;
   private sbLost = false;
+  /** Set by `startText`: this session listens through text utterances, and its brain only chooses tools. */
+  private textBrain: TextBrain | null = null;
   /** The Live session ended (limit, idle). The machine, timers and buttons carry on: buttons-only mode. */
   private liveEnded = false;
   private openaiClosed = false;
@@ -439,6 +448,74 @@ export class AgentSession {
   }
 
   /**
+   * Starts a session with no Live voice (Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi). The caller's words arrive through
+   * `textUtterance`, already transcribed; `brain` is the reasoning model, which only chooses tools. Every spoken line is a
+   * recorded clip from lines.ts. Everything else (the gate, the server's start and stop checks, the keyword fallback, the
+   * timers, the ledger) is the same code a Live session runs.
+   */
+  startText(brain: TextBrain): void {
+    if (this.started) throw new Error('session already started');
+    this.started = true;
+    this.textBrain = brain;
+    this.utter = new Utterances();
+    this.connectedAt = this.d.now();
+    this.gen++;
+    this.floorOf = 'web';
+    this.persist({ kind: 'lang', lang: this.lang }, this.d.now());
+    this.listening = 'on';
+    this.emit({ event: 'listening', data: { status: 'on' } });
+    this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+    this.limitH = this.setT(() => this.endLive('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
+    this.armIdle();
+  }
+
+  /**
+   * One finished utterance from the caller, as text. The sequence and the clock are the server's own: `agoMs` (how long ago the
+   * caller began speaking, from the browser) only moves the start earlier, never later than now, so an utterance that began while
+   * the confirming question was still playing is judged as one that did. Returns false when this session cannot take it.
+   */
+  textUtterance(text: string, agoMs = 0): boolean {
+    if (!this.textBrain || this.closed || this.liveEnded || typeof text !== 'string') return false;
+    const clean = text.trim();
+    if (!clean) return false;
+    const now = this.d.now();
+    const ago = Number.isFinite(agoMs) ? Math.min(Math.max(agoMs, 0), 30_000) : 0;
+    const at = Math.max(now - ago, this.connectedAt);
+    this.armIdle();
+    this.onUtteranceStart(at);
+    this.onUtteranceDone({ text: clean.slice(0, 2000), at, endedAt: now });
+    return true;
+  }
+
+  /**
+   * The reasoning model chooses tools for this utterance. Its calls are fed through the very path a Live delegation's calls
+   * take, so the same rules apply: stale if the caller has spoken since, refused if the keyword fallback already took the turn,
+   * and every call through the gate. Its own words are never spoken. A failure leaves the keyword fallback to answer.
+   */
+  private async thinkText(u: NonNullable<AgentSession['lastUtt']>, brain: TextBrain): Promise<void> {
+    const id = `text:${this.cidPrefix}:${u.seq}`;
+    this.onDelegationCreated({ delegation: { id } });
+    let calls: Awaited<ReturnType<TextBrain>> = [];
+    try {
+      calls = await brain({ text: u.text, phase: this.agent.coach.phase, counting: this.agent.coach.beatOn, facts: this.agent.facts, lang: this.lang });
+    } catch {
+      this.pushLedger({
+        at: this.d.now(), version: this.agent.version, tool: 'server_check', accepted: false,
+        phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+        summary: 'reasoning model did not answer: nothing was changed, the keyword coach and the server checks carry on',
+      });
+      return;
+    }
+    if (this.closed) return;
+    calls.slice(0, 3).forEach((c, i) => {
+      this.onResponseEvent({
+        delegation_id: id,
+        event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: `${id}:${i}`, name: c.name, arguments: c.arguments } },
+      });
+    });
+  }
+
+  /**
    * A new Live session for an incident whose Live session ended or was lost. The machine, its timers, the case
    * file and the ledger carry on unchanged: only the AI voice and listening come back.
    */
@@ -575,7 +652,13 @@ export class AgentSession {
 
   /** The language of the machine's lines now (a call's operator may have switched it). */
   get language(): 'en' | 'hi' {
-    return this.lang;
+    // Only the phone line reads this, and a call is always English or Hindi.
+    return this.lang === 'hi' ? 'hi' : 'en';
+  }
+
+  /** A session with no Live voice: the caller's words arrive as text and every line is a recorded clip. */
+  get isText(): boolean {
+    return this.textBrain !== null;
   }
 
   /** A web session was prepared during a call and waits to take the floor. */
@@ -590,6 +673,7 @@ export class AgentSession {
 
   /** Fixed lines are clips in the browser, or read by the Live voice (always on a call). */
   private get fixedMode(): 'clip' | 'live' {
+    if (this.textBrain) return 'clip'; // nothing speaks in a text session except recorded clips
     return this.transport ? 'live' : this.d.fixedLines;
   }
 
@@ -1013,7 +1097,7 @@ export class AgentSession {
       this.d.timers.clear(h);
       this.respTimers.delete(seq!);
     }
-    if (this.listening === 'agent_down' && this.sbUp) this.setListening('on');
+    if (this.listening === 'agent_down' && (this.sbUp || this.textBrain)) this.setListening('on');
   }
 
   // ----- caller speech
@@ -1123,6 +1207,7 @@ export class AgentSession {
     if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
     this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
+    if (this.textBrain && this.lastUtt!.fromCaller) void this.thinkText(this.lastUtt!, this.textBrain);
   }
 
   /**
@@ -1728,6 +1813,8 @@ export class AgentSession {
     const out = this.serverTool({ tool: 'stop_cpr', kind, reply: { text: u.text.slice(0, 500), at: u.at, seq: u.seq, fromCaller: u.fromCaller, verdict, confidence } } as ToolCall);
     if (out.accepted) return out; // the machine's own RECOVERY line plays
     if (out.pointToButtons) {
+      // No voice in a text session: the nearest written line is "say it again, or tap a button".
+      if (this.textBrain) this.playClip('NO_MATCH');
       this.hint(kind === 'breathing'
         ? 'Tell the caller, in one short sentence, to press the button that says they are breathing, on the screen.'
         : 'Tell the caller, in one short sentence, to press the button that says the ambulance crew is here, on the screen.');
@@ -1802,13 +1889,13 @@ export class AgentSession {
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
     // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
-    const asClip = !this.transport && FIXED_LINES.includes(id) && (this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'CONFIRM_BREATHING' || id === 'CONFIRM_AMBULANCE');
+    const asClip = !this.transport && (this.textBrain !== null || FIXED_LINES.includes(id)) && (this.textBrain !== null || this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'CONFIRM_BREATHING' || id === 'CONFIRM_AMBULANCE');
     if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
       if (this.coachRecent.length > 20) this.coachRecent.shift();
     }
-    if (!FIXED_LINES.includes(id)) {
+    if (!this.textBrain && !FIXED_LINES.includes(id)) {
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
       this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
       return;

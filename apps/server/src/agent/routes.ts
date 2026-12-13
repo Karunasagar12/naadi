@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { LINE_IDS, type LineId } from '@naadi/core';
+import { LINE_IDS, type Lang, type LineId } from '@naadi/core';
 import type { Config } from '../config.js';
 import { SECURITY_HEADERS } from '../security.js';
 import { reportTokenOf, type Incident, type Store } from '../store.js';
 import { realOpenAI, type OpenAIClient } from './openai.js';
 import { AgentSession, type AgentStreamEvent, type AgentTimers, type LedgerView } from './session.js';
+import { registerTextRoutes } from './text-routes.js';
 
 export interface AgentDeps {
   /** A fake in tests. Without it, `OPENAI_API_KEY` turns the real client on; with neither, the agent is off. */
@@ -178,6 +179,40 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   };
   const frame = (ev: { event: string; data: unknown }) => `event: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`;
 
+  /** One session for an incident, wired to its hub's subscribers. Live (English, Hindi) and text sessions are built alike. */
+  const buildSession = (inc: Incident, lang: Lang): AgentSession => {
+    const hub = hubFor(inc.id);
+    return new AgentSession({
+      incidentId: inc.id,
+      lang,
+      openai: openai!,
+      store,
+      emit: (ev) => {
+        for (const sub of [...hub.subs]) sub(ev);
+      },
+      now,
+      timers,
+      fixedLines: ctx.config.agentFixedLines,
+      brainModel: ctx.config.agentBrainModel,
+      maxMs: ctx.config.agentMaxMinutes * 60_000,
+      agentTimeoutMs: ctx.config.agentTimeoutMs,
+      ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
+    });
+  };
+  registerTextRoutes({
+    app,
+    ctx,
+    openai,
+    hubFor,
+    build: buildSession,
+    claim: (inc, addr) => {
+      if (liveCount() >= ctx.config.agentMaxSessions || liveFor(addr) >= MAX_LIVE_PER_ADDRESS || (startedPer.get(inc.id) ?? 0) >= ctx.config.agentMaxPerIncident) return null;
+      startedPer.set(inc.id, (startedPer.get(inc.id) ?? 0) + 1);
+      pruneStarted();
+      return () => startedPer.set(inc.id, (startedPer.get(inc.id) ?? 1) - 1);
+    },
+  });
+
   app.post<{ Params: { id: string } }>('/api/agent/:id/session', async (req, reply) => {
     if (ctx.limitedCreate(req, reply)) return;
     const inc = ctx.incidentFor(req);
@@ -248,22 +283,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       }
     }
 
-    const session = new AgentSession({
-      incidentId: inc.id,
-      lang: body.data.lang,
-      openai,
-      store,
-      emit: (ev) => {
-        for (const sub of [...hub.subs]) sub(ev);
-      },
-      now,
-      timers,
-      fixedLines: ctx.config.agentFixedLines,
-      brainModel: ctx.config.agentBrainModel,
-      maxMs: ctx.config.agentMaxMinutes * 60_000,
-      agentTimeoutMs: ctx.config.agentTimeoutMs,
-      ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
-    });
+    const session = buildSession(inc, body.data.lang);
     // Claim the slot before the first await so a second request gets 409.
     hub.session = session;
     hub.addr = addr;

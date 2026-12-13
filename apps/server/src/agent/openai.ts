@@ -29,6 +29,12 @@ export interface DecisionAnswer {
   confidence: number;
 }
 
+/** One function call the reasoning model chose. */
+export interface BrainCall {
+  name: string;
+  arguments: string;
+}
+
 export interface OpenAIClient {
   /** POST /v1/live/sessions, notes section 6. */
   createWebrtcSession(session: object, sdp: string): Promise<{ id: string; sdp: string }>;
@@ -38,6 +44,8 @@ export interface OpenAIClient {
   connectLive(session: object): LiveCallSocket;
   /** End a paid session with a fresh sideband (used when ours was lost, or never attached). Never throws. */
   closeSession(sessionId: string): void;
+  /** POST /v1/responses: one round of the reasoning model, with tools. Returns the function calls it chose (its own words are never used). */
+  respond(req: { model: string; instructions: string; input: string; tools: object[] }): Promise<BrainCall[]>;
   /** POST /v1/decisions */
   decide(input: Array<{ role: 'assistant' | 'user'; content: string }>, questions: object[]): Promise<DecisionAnswer[]>;
 }
@@ -236,6 +244,23 @@ export function realOpenAI(key: string, opts: RealOpenAIOptions = {}): OpenAICli
       }
     },
 
+    async respond(req) {
+      const r = await post('response', '/v1/responses', {
+        model: req.model,
+        instructions: req.instructions,
+        input: req.input,
+        tools: req.tools,
+        tool_choice: 'auto',
+        parallel_tool_calls: false,
+        store: false,
+      });
+      const out: BrainCall[] = [];
+      for (const it of (Array.isArray(r?.output) ? r.output : []) as Array<Record<string, unknown>>) {
+        if (it && it.type === 'function_call' && typeof it.name === 'string') out.push({ name: it.name, arguments: typeof it.arguments === 'string' ? it.arguments : '{}' });
+      }
+      return out;
+    },
+
     async decide(input, questions) {
       const r = await post('decision', '/v1/decisions', {
         model: DECISIONS_MODEL,
@@ -282,6 +307,12 @@ export interface FakeOpenAI extends OpenAIClient {
   decisions: DecisionAnswer[];
   /** Every createWebrtcSession call, for assertions. */
   created: Array<{ session: any; sdp: string }>;
+  /** What `respond` returns next, one entry per call (an empty list when none is queued). */
+  responses: BrainCall[][];
+  /** Every respond call. */
+  respondCalls: Array<{ model: string; instructions: string; input: string; tools: object[] }>;
+  /** Make the next respond call throw. */
+  failRespond: boolean;
   /** Every decide call. */
   decideCalls: Array<{ input: Array<{ role: string; content: string }>; questions: object[] }>;
   /** Make the next createWebrtcSession throw. */
@@ -347,6 +378,9 @@ export function fakeOpenAI(): FakeOpenAI {
       sent,
     },
     decisions: [],
+    responses: [],
+    respondCalls: [],
+    failRespond: false,
     created: [],
     decideCalls: [],
     failCreate: false,
@@ -373,6 +407,14 @@ export function fakeOpenAI(): FakeOpenAI {
     },
     closeSession(id) {
       f.closedSessions.push(id);
+    },
+    async respond(req) {
+      f.respondCalls.push(req);
+      if (f.failRespond) {
+        f.failRespond = false;
+        throw new OpenAIError('response', 500);
+      }
+      return f.responses.shift() ?? [];
     },
     async decide(input, questions) {
       f.decideCalls.push({ input, questions });

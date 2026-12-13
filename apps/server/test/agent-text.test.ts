@@ -1,0 +1,277 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { line, type Lang } from '@naadi/core';
+import { fakeOpenAI, type FakeOpenAI } from '../src/agent/openai.js';
+import { AgentSession, type AgentStreamEvent } from '../src/agent/session.js';
+import { TEXT_LANGS, reasoningBrain } from '../src/agent/text-transport.js';
+import { Store } from '../src/store.js';
+import { flush, makeClock } from './clock-util.js';
+
+/**
+ * The text transport: Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi reach the agent coach as finished transcripts.
+ * The same gate, server checks and timers as a Live session; the only speech is recorded clips of lines.ts in that language.
+ */
+
+let dir: string;
+let store: Store;
+let clock: ReturnType<typeof makeClock>;
+let fake: FakeOpenAI;
+let events: AgentStreamEvent[];
+let s: AgentSession;
+
+const SIT = (choice: string, confidence = 0.95) => ({ name: 'situation', choice, confidence });
+const REPLY = (choice: string, confidence = 0.95) => ({ name: 'reply', choice, confidence });
+const of = <T extends AgentStreamEvent['event']>(name: T) => events.filter((e) => e.event === name) as Extract<AgentStreamEvent, { event: T }>[];
+const state = () => of('state').at(-1)!.data;
+const plays = () => of('play').map((e) => e.data);
+const lastPlay = () => plays().at(-1)!;
+const ledger = () => s.ledgerLog;
+
+function make(lang: Lang = 'ta', agentTimeoutMs = 2500) {
+  clock = makeClock();
+  fake = fakeOpenAI();
+  events = [];
+  const inc = store.create('practice', lang);
+  s = new AgentSession({
+    incidentId: inc.id, lang, openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers, fixedLines: 'clip', agentTimeoutMs,
+  });
+  s.startText(reasoningBrain(fake, 'brain-model'));
+}
+
+/** The caller says something (already transcribed); the clock moves past the brain and the server checks. */
+async function says(text: string, agoMs = 0, advance = 300) {
+  endClips();
+  expect(s.textUtterance(text, agoMs)).toBe(true);
+  await flush();
+  clock.advance(advance);
+  await flush();
+}
+/** The browser finished every clip that was playing (it reports each one as it ends). A confirming question is reported with `played`. */
+function endClips() {
+  for (let i = 0; i < 20 && s.playingClip; i++) s.onClipEnded(s.playingClip);
+}
+/** The browser reports the confirming question finished playing. */
+function played() {
+  const p = [...plays()].reverse().find((x) => x.confirmationId !== undefined)!;
+  s.onPlayed(p.confirmationId!);
+}
+
+const PHRASES: Record<(typeof TEXT_LANGS)[number], { collapse: string; breathing: string; crew: string; hedged: string }> = {
+  ta: { collapse: 'அவர் மயங்கி விழுந்துட்டார், மூச்சு இல்ல', breathing: 'அவர் மூச்சு விடுகிறார்', crew: 'ஆம்புலன்ஸ் வந்துடுச்சு', hedged: 'மூச்சு விடுகிறார் போல இருக்கு' },
+  te: { collapse: 'ఆయన కింద పడిపోయారు, ఊపిరి లేదు', breathing: 'ఊపిరి తీసుకుంటున్నారు', crew: 'అంబులెన్స్ వచ్చింది', hedged: 'బహుశా ఊపిరి తీసుకుంటున్నారు' },
+  kn: { collapse: 'ಅವರು ಕುಸಿದು ಬಿದ್ದರು, ಉಸಿರಿಲ್ಲ', breathing: 'ಅವರು ಸರಿಯಾಗಿ ಉಸಿರಾಡ್ತಿದ್ದಾರೆ', crew: 'ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', hedged: 'ಬಹುಶಃ ಉಸಿರಾಡ್ತಿದ್ದಾರೆ' },
+  ml: { collapse: 'അദ്ദേഹം കുഴഞ്ഞു വീണു, ശ്വാസമില്ല', breathing: 'അദ്ദേഹം സാധാരണ ശ്വസിക്കുന്നുണ്ട്', crew: 'ആംബുലൻസ് വന്നു', hedged: 'ഒരുപക്ഷേ ശ്വസിക്കുന്നുണ്ട്' },
+  bn: { collapse: 'উনি অজ্ঞান হয়ে পড়ে গেছেন, শ্বাস নেই', breathing: 'উনি স্বাভাবিক শ্বাস নিচ্ছেন', crew: 'অ্যাম্বুলেন্স এসে গেছে', hedged: 'হয়তো শ্বাস নিচ্ছেন' },
+  mr: { collapse: 'ते कोसळले, श्वास नाही', breathing: 'ते श्वास घेत आहेत', crew: 'रुग्णवाहिका आली', hedged: 'कदाचित श्वास घेत आहेत' },
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'naadi-text-'));
+  store = new Store(dir, 1e12);
+});
+afterEach(() => {
+  s?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe.each(TEXT_LANGS)('a text session in %s', (lang) => {
+  const P = PHRASES[lang];
+  beforeEach(() => make(lang));
+
+  it('starts with no Live voice: live, text, nothing sent to OpenAI, the machine running in that language', () => {
+    expect(s.isText).toBe(true);
+    expect(s.live).toBe(true);
+    expect(fake.created).toEqual([]);
+    expect(fake.liveSockets).toEqual([]);
+    expect(of('listening').at(-1)!.data.status).toBe('on');
+    expect(plays().length).toBeGreaterThan(0);
+    for (const p of plays()) expect(p.lang).toBe(lang);
+  });
+
+  it('starts compressions from the caller\'s first sentence (the server\'s Decisions check), in the caller\'s language', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(P.collapse);
+    expect(state().counting).toBe(true);
+    expect(fake.decideCalls[0]!.input[0]).toEqual({ role: 'user', content: P.collapse });
+    expect(ledger().some((l) => l.tool === 'start_compressions' && l.accepted && /server check/.test(l.summary))).toBe(true);
+    for (const p of plays()) expect(p.lang).toBe(lang);
+  });
+
+  it('stops only on a genuine report after the confirming question, and plays the recovery line in that language', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(P.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(P.breathing, 0, 100);
+    expect(lastPlay()).toMatchObject({ line: 'CONFIRM_BREATHING', lang });
+    expect(state().counting).toBe(true);
+    played();
+    // The caller answers a moment after the question ended (words repeated straight after it ends are the question heard back).
+    clock.advance(1500);
+    fake.decisions = [REPLY('clear_yes')];
+    await says(P.breathing, 100, 100);
+    expect(state().counting).toBe(false);
+    expect(lastPlay()).toMatchObject({ line: 'RECOVERY', lang });
+    expect(ledger().some((l) => l.tool === 'stop_cpr' && l.accepted)).toBe(true);
+  });
+
+  it('refuses a hedged reply at full confidence and keeps counting; the question is asked once more', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(P.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(P.breathing, 0, 100);
+    played();
+    clock.advance(600);
+    const asked = plays().filter((p) => p.line === 'CONFIRM_BREATHING').length;
+    fake.decisions = [REPLY('clear_yes', 1)];
+    await says(P.hedged, 100, 100);
+    expect(state().counting).toBe(true);
+    expect(ledger().some((l) => l.tool === 'stop_cpr' && !l.accepted && l.reason === 'reply_is_hedged')).toBe(true);
+    expect(plays().filter((p) => p.line === 'CONFIRM_BREATHING').length).toBe(asked + 1);
+  });
+
+  it('never takes the confirming question heard back as the reply', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(P.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(P.breathing, 0, 100);
+    played();
+    clock.advance(1500);
+    const before = fake.decideCalls.length;
+    fake.decisions = [REPLY('clear_yes')];
+    await says(line(lang, 'CONFIRM_BREATHING'), 100, 100);
+    expect(state().counting).toBe(true);
+    expect(s.ledgerLog.some((l) => /echo_of_question/.test(l.summary))).toBe(true);
+    expect(fake.decideCalls.length).toBe(before);
+  });
+});
+
+describe('a text session', () => {
+  beforeEach(() => make('ta'));
+
+  it('speaks only recorded lines: what the brain writes is never played, said or sent anywhere', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'record', arguments: '{"fact":"caller says he collapsed"}' }]];
+    await says('அவர் பெயர் ராமு');
+    for (const p of plays()) expect(Object.keys(p).sort()).toEqual(expect.arrayContaining(['line', 'lang']));
+    // Every line played exists in lines.ts for Tamil.
+    for (const p of plays()) expect(line('ta', p.line).length).toBeGreaterThan(0);
+    expect(fake.sideband.sent).toEqual([]);
+    expect(s.agentState.facts).toContain('caller says he collapsed');
+  });
+
+  it('puts the brain\'s tool calls through the gate: a stop with no question is refused and counting goes on', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'stop_cpr', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing);
+    expect(state().counting).toBe(true);
+    expect(ledger().some((l) => l.tool === 'stop_cpr' && !l.accepted)).toBe(true);
+  });
+
+  it('lets the brain start compressions on its own call, through the gate', async () => {
+    fake.decisions = [SIT('unclear')];
+    fake.responses = [[{ name: 'start_compressions', arguments: '{}' }]];
+    await says('ஐயோ, அவர் விழுந்துட்டார்');
+    expect(state().counting).toBe(true);
+    expect(ledger().some((l) => l.tool === 'start_compressions' && l.accepted)).toBe(true);
+    expect(fake.respondCalls[0]!.model).toBe('brain-model');
+    expect(fake.respondCalls[0]!.instructions).toMatch(/no voice/i);
+  });
+
+  it('ignores a tool the coach does not have', async () => {
+    fake.decisions = [SIT('unclear')];
+    fake.responses = [[{ name: 'send_link', arguments: '{}' }, { name: 'end_call', arguments: '{"reason":"not_emergency"}' }]];
+    await says('ஐயோ');
+    expect(ledger().some((l) => l.tool === 'send_link' || l.tool === 'end_call')).toBe(false);
+  });
+
+  it('judges a reply that began while the question was still playing as one that did, and refuses it', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing, 0, 100);
+    clock.advance(1000);
+    played(); // the clip ended just now
+    clock.advance(200);
+    fake.decisions = [REPLY('clear_yes')];
+    // The browser says the caller began speaking 1.5 s ago, before the clip ended.
+    await says(`ஆமாம் ஆமாம் இப்போது ${PHRASES.ta.breathing}`, 1500, 100);
+    expect(state().counting).toBe(true);
+    // The server does not even ask Decisions about it: it began before the question finished.
+    expect(fake.decideCalls.some((c) => (c.questions as Array<{ name: string }>).some((q) => q.name === 'reply'))).toBe(false);
+    expect(ledger().some((l) => l.tool === 'stop_cpr' && l.accepted)).toBe(false);
+  });
+
+  it('a bare yes never stops it', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing, 0, 100);
+    played();
+    clock.advance(600);
+    fake.decisions = [REPLY('clear_yes')];
+    await says('ஆமாம்', 100, 100);
+    expect(state().counting).toBe(true);
+  });
+
+  it('after two refused replies the caller is pointed to the buttons with the written "tap a button" line', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    fake.responses = [[{ name: 'ask_stop_confirmation', arguments: '{"kind":"breathing"}' }]];
+    await says(PHRASES.ta.breathing, 0, 100);
+    played();
+    clock.advance(600);
+    fake.decisions = [REPLY('clear_yes')];
+    await says(PHRASES.ta.hedged, 100, 100);
+    played();
+    clock.advance(600);
+    await says('ஒருவேளை மூச்சு விடுகிறார்', 100, 100);
+    expect(state().counting).toBe(true);
+    expect(plays().some((p) => p.line === 'NO_MATCH' && p.lang === 'ta')).toBe(true);
+  });
+
+  it('a brain that fails leaves the server checks and the keyword coach: the count still starts and nothing is silent', async () => {
+    fake.failRespond = true;
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    expect(state().counting).toBe(true);
+    expect(ledger().some((l) => l.tool === 'server_check' && !l.accepted && /reasoning model/.test(l.summary))).toBe(true);
+  });
+
+  it('refuses an empty or blank utterance and one after it closed', async () => {
+    expect(s.textUtterance('   ')).toBe(false);
+    s.close();
+    expect(s.textUtterance('ஐயோ')).toBe(false);
+  });
+
+  it('a session that is not a text session takes no text utterances', () => {
+    clock = makeClock();
+    const inc = store.create('practice', 'en');
+    const live = new AgentSession({ incidentId: inc.id, lang: 'en', openai: fake, store, emit: () => undefined, now: clock.now, timers: clock.timers, fixedLines: 'clip' });
+    expect(live.isText).toBe(false);
+    expect(live.textUtterance('he collapsed')).toBe(false);
+    live.close();
+  });
+
+  it('a session cannot be started twice', () => {
+    expect(() => s.startText(reasoningBrain(fake, 'm'))).toThrow();
+  });
+
+  it('keeps the keyword coach as the fallback: "not breathing" after a stop button goes back to the hands step', async () => {
+    fake.decisions = [SIT('collapse_not_breathing')];
+    await says(PHRASES.ta.collapse);
+    s.onButton('breathing');
+    s.onButton('breathing');
+    await flush();
+    clock.advance(10);
+    expect(state().counting).toBe(false);
+    fake.decisions = [];
+    await says('மூச்சு இல்ல', 0, 3000);
+    // "not breathing" after a stop goes back through the hands step to compressions.
+    expect(state().step).toBe('hands');
+    expect(ledger().some((l) => l.tool === 'fallback_intent' && /NOT_BREATHING/.test(l.summary))).toBe(true);
+  });
+});

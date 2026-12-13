@@ -1,5 +1,10 @@
 import type { Intent, Lang } from '@naadi/core';
-import type { AudioEngine } from './audio';
+/** What the microphone feed needs from whatever plays sound: a context to run in, and whether it is speaking now. */
+export interface SttAudio {
+  readonly ctx: AudioContext;
+  readonly speaking: boolean;
+  onSpeaking(fn: (speaking: boolean) => void): () => void;
+}
 
 export type SttStatus = 'off' | 'connecting' | 'listening' | 'unavailable' | 'denied' | 'error';
 
@@ -35,7 +40,7 @@ export class SttClient {
   private retryTimer: number | null = null;
 
   constructor(
-    private readonly audio: AudioEngine,
+    private readonly audio: SttAudio,
     private readonly incident: { id: string; token: string },
     lang: Lang | null,
     private readonly h: Handlers,

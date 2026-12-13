@@ -33,7 +33,7 @@ export default function Coach2() {
     if (preview) return setRoute('preview');
     let alive = true;
     // A slow or dead server must not leave a blank screen: after 4 s, today's coach.
-    void withTimeout(serverConfig(), 4000, {} as { agent?: boolean }).then((cfg) => {
+    void withTimeout(serverConfig(), 4000, {} as { agent?: boolean; stt?: boolean; voices?: boolean }).then((cfg) => {
       if (!alive) return;
       const r = liveRoute(cfg, lang, false);
       if (r === 'fallback') navigate(fallbackPath(lang), true);

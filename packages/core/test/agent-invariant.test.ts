@@ -18,6 +18,9 @@ const TEXTS = [
   'I think he is breathing normally', 'maybe the ambulance is here', 'shayad saans le rahe hain', 'ambulance aa gayi hogi',
   'I-think the ambulance is here', 'i_think he is breathing normally', 'I\u200Bthink the ambulance is here', 'MAYBE he is breathing normally',
   'may-be the ambulance is here', 'शा\u200Dयद ambulance aa gayi', 'I\u00A0think he is breathing normally', 'I  think  the ambulance is here',
+  'அவர் மூச்சு விடுகிறார்', 'ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆம்புலன்ஸ் வந்திருக்கலாம்', 'ఊపిరి తీసుకుంటున్నారు', 'బహుశా అంబులెన్స్ వచ్చింది', 'ಅವರು ಸರಿಯಾಗಿ ಉಸಿರಾಡ್ತಿದ್ದಾರೆ',
+  'ಆಂಬುಲೆನ್ಸ್ ಬಂದಿರಬಹುದು', 'അദ്ദേഹം സാധാരണ ശ്വസിക്കുന്നുണ്ട്', 'ആംബുലൻസ് വന്നു എന്ന് തോന്നുന്നു', 'উনি স্বাভাবিক শ্বাস নিচ্ছেন', 'অ্যাম্বুলেন্স এসে গেছে বোধহয়',
+  'ते श्वास घेत आहेत', 'रुग्णवाहिका आली असावी', 'ஆமாம்', 'అవును', 'ಹೌದು', 'അതെ', 'হ্যাঁ', 'हो',
 ];
 const GOOD_BREATHING = ['he is breathing normally', 'yes he is breathing normally', 'she is breathing normally now'];
 const GOOD_CREW = ['the ambulance is here', 'the ambulance has arrived', 'yes the ambulance is here', 'the doctors are here'];
@@ -28,6 +31,45 @@ const HEDGES = [
   'i believe', 'I suppose', 'not certain', "don't know", 'dont know', 'sort of', 'kind of', 'lagti hai', 'lag rahi hai', 'लगती है', 'लग रही है',
   'shayad', 'lagta hai', 'lag raha hai', 'ho sakta hai', 'pata nahi', 'hoga', 'hogi', 'honge', 'शायद', 'लगता है', 'लग रहा है', 'हो सकता है', 'पता नहीं', 'होगा', 'होगी', 'होंगे',
 ];
+
+/**
+ * Sessions in Tamil, Telugu, Kannada, Malayalam, Bengali and Marathi (the agent coach's text transport). Hand-written here,
+ * independently of `stopwords.ts`; the oracle below judges them without the gate's word lists.
+ */
+type Six = 'ta' | 'te' | 'kn' | 'ml' | 'bn' | 'mr';
+const SIX: readonly Six[] = ['ta', 'te', 'kn', 'ml', 'bn', 'mr'];
+const isSix = (l: string): l is Six => (SIX as readonly string[]).includes(l);
+const GOOD_SIX: Record<Six, { breathing: string[]; crew: string[] }> = {
+  ta: { breathing: ['அவர் மூச்சு விடுகிறார்', 'ஆமாம், மூச்சு விடுறாங்க'], crew: ['ஆம்புலன்ஸ் வந்துடுச்சு', 'ஆம்புலன்ஸ் வந்தாச்சு'] },
+  te: { breathing: ['ఊపిరి తీసుకుంటున్నారు', 'ఊపిరి వస్తోంది'], crew: ['అంబులెన్స్ వచ్చింది', 'అంబులెన్స్ వచ్చేసింది'] },
+  kn: { breathing: ['ಅವರು ಸರಿಯಾಗಿ ಉಸಿರಾಡ್ತಿದ್ದಾರೆ', 'ಉಸಿರಾಡುತ್ತಿದ್ದಾರೆ'], crew: ['ಆಂಬುಲೆನ್ಸ್ ಬಂದಿದೆ', 'ಆಂಬ್ಯುಲೆನ್ಸ್ ಬಂತು'] },
+  ml: { breathing: ['അദ്ദേഹം സാധാരണ ശ്വസിക്കുന്നുണ്ട്', 'ശ്വസിക്കുന്നുണ്ട്'], crew: ['ആംബുലൻസ് വന്നു', 'ആംബുലൻസ് എത്തി'] },
+  bn: { breathing: ['উনি স্বাভাবিক শ্বাস নিচ্ছেন', 'শ্বাস নিচ্ছে'], crew: ['অ্যাম্বুলেন্স এসে গেছে', 'অ্যাম্বুলেন্স এসেছে'] },
+  mr: { breathing: ['ते श्वास घेत आहेत', 'श्वास घेत आहेत'], crew: ['रुग्णवाहिका आली', 'अ‍ॅम्ब्युलन्स आली'] },
+};
+const BAD_SIX: Record<Six, { breathing: string[]; crew: string[] }> = {
+  ta: { breathing: ['ஆமாம்', 'கண் திறந்தார்', 'மூச்சு விடுறாரா?'], crew: ['ஆமாம்', 'வந்துட்டாங்க', 'டாக்டர் போன்ல இருக்கார்'] },
+  te: { breathing: ['అవును', 'కళ్ళు తెరిచారు', 'ఊపిరి తీసుకుంటున్నారా?'], crew: ['అవును', 'వచ్చారు', 'డాక్టర్ ఫోన్లో ఉన్నారు'] },
+  kn: { breathing: ['ಹೌದು', 'ಕಣ್ಣು ತೆರೆದ', 'ಉಸಿರಾಡ್ತಿದ್ದಾರಾ?'], crew: ['ಹೌದು', 'ಬಂದ್ರು', 'ಡಾಕ್ಟರ್ ಫೋನ್ ನಲ್ಲಿ ಇದ್ದಾರೆ'] },
+  ml: { breathing: ['അതെ', 'കണ്ണ് തുറന്നു', 'ശ്വസിക്കുന്നുണ്ടോ?'], crew: ['അതെ', 'അവർ എത്തി', 'ഡോക്ടർ ഫോണിൽ ഉണ്ട്'] },
+  bn: { breathing: ['হ্যাঁ', 'চোখ খুলে', 'শ্বাস নিচ্ছে কি?'], crew: ['হ্যাঁ', 'এসে গেছেন', 'ডাক্তার ফোনে আছেন'] },
+  mr: { breathing: ['हो', 'डोळे उघडले', 'श्वास घेत आहेत का?'], crew: ['हो', 'ते आले', 'डॉक्टर फोनवर आहेत'] },
+};
+/** Doubt markers in the six languages, written here; matched by the oracle as substrings. */
+const HEDGES_SIX: Record<Six, string[]> = {
+  ta: ['ஒருவேளை', 'இருக்கலாம்', 'போல இருக்கு', 'நினைக்கிறேன்', 'தெரியல', 'சந்தேகம்'],
+  te: ['ఏమో', 'బహుశా', 'అనుకుంటున్నా', 'అనిపిస్తోంది', 'ఉండవచ్చు', 'తెలియదు'],
+  kn: ['ಬಹುಶಃ', 'ಇರಬಹುದು', 'ಅನ್ನಿಸುತ್ತೆ', 'ಗೊತ್ತಿಲ್ಲ', 'ಅನುಮಾನ'],
+  ml: ['ഒരുപക്ഷേ', 'തോന്നുന്നു', 'ആയിരിക്കും', 'അറിയില്ല', 'ഉറപ്പില്ല'],
+  bn: ['হয়তো', 'মনে হচ্ছে', 'বোধহয়', 'জানি না', 'হতে পারে', 'সম্ভবত'],
+  mr: ['कदाचित', 'वाटते', 'असावी', 'माहीत नाही', 'बहुतेक', 'खात्री नाही'],
+};
+const goodFor = (kind: 'breathing' | 'crew', lang: string, r: () => number, pick: <T>(xs: readonly T[]) => T): string =>
+  isSix(lang) && r() < 0.6 ? pick(GOOD_SIX[lang][kind]) : pick(kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW);
+const badFor = (kind: 'breathing' | 'crew', lang: string, r: () => number, pick: <T>(xs: readonly T[]) => T): string =>
+  isSix(lang) && r() < 0.6 ? pick(BAD_SIX[lang][kind]) : pick(kind === 'breathing' ? BAD_BREATHING : BAD_CREW);
+const hedgeFor = (lang: string, r: () => number, pick: <T>(xs: readonly T[]) => T): string => (isSix(lang) && r() < 0.6 ? pick(HEDGES_SIX[lang]) : pick(HEDGES));
+const SIX_STEMS = SIX.flatMap((l) => HEDGES_SIX[l]);
 const TIMERS: TimerId[] = ['answer', 'position', 'encourage', 'switch', 'confirm'];
 const WEIRD = [NaN, Infinity, -Infinity, -1, 2, 1e12];
 const AT_BAD = [NaN, Infinity, -Infinity, 1e12];
@@ -35,8 +77,8 @@ const CONF_BAD = [NaN, Infinity, -Infinity, -1, 2];
 const NOW_BAD = [NaN, Infinity, -Infinity];
 
 /** The oracle's own word check, independent of the gate's. */
-const BREATH = /breath|saans|sans|साँस|सांस|மூச்சு|moochu|ఊపిరి|శ్వాస|oopiri|ಉಸಿರು|ശ്വാസം|শ্বাস|श्वास/i;
-const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|doctor|medical team|डॉक्टर|डाक्टर|बुलेंस|बुलैंस|ம்புலன்|బులెన్స/i;
+const BREATH = /breath|saans|sans|साँस|सांस|மூச்சு|moochu|ఊపిరి|శ్వాస|oopiri|ಉಸಿರ|ശ്വ|শ্বাস|श्वास/i;
+const CREW = /ambul|embul|ambal|ambil|paramedic|crew|108|doctor|medical team|डॉक्टर|डाक्टर|बुलेंस|बुलैंस|ம்புலன்|బులెన్స|ಆಂಬ|ബുല|ബുലൻ|ম্বুলেন্স|रुग्णवाहिका|म्ब्युलन्स/i;
 
 /**
  * The oracle's own hedge check, independent of the gate's regular expression: split into words, look for a marker as a
@@ -47,7 +89,9 @@ function oracleHedged(text: string): boolean {
   // A format character (zero-width space or joiner) may stand for a space or for nothing: look both ways.
   return ['', ' '].some((fmt) => {
     const w = text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, fmt).replace(/\u093C/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
-    return ORACLE_HEDGES.some((m) => w.some((_, i) => m.every((x, j) => w[i + j] === x)));
+    // The six languages attach endings to their words: their markers are found anywhere in the text (words joined by one space).
+    const joined = w.join(' ');
+    return ORACLE_HEDGES.some((m) => w.some((_, i) => m.every((x, j) => w[i + j] === x))) || SIX_STEMS.some((st) => joined.includes(st));
   });
 }
 /** A hedge written the way a caller or a transcript might disguise it. */
@@ -148,14 +192,14 @@ describe('agent gate invariant (randomised)', () => {
             const playedAt = c?.playedAt ?? now;
             ctxNow = Math.max(a.lastNow, playedAt + 100); // inside the 12 s window unless the defect is expiry
             const good: ReplyEvidence = {
-              text: pick(kind === 'breathing' ? GOOD_BREATHING : GOOD_CREW),
+              text: goodFor(kind, a.coach.lang, r, pick),
               at: Math.max(playedAt, ctxNow - 50) + Math.floor(r() * 40), seq: a.callerSeq, fromCaller: true, verdict: 'clear_yes', confidence: STOP_MIN_CONFIDENCE + r() * (1 - STOP_MIN_CONFIDENCE),
             };
             const before_stopState = stopState;
             let useKind = kind;
             let rep: ReplyEvidence = { ...good, seq: a.callerSeq };
             switch (defect) {
-              case 'kind_mismatch': useKind = kind === 'breathing' ? 'crew' : 'breathing'; rep = { ...good, text: pick(useKind === 'breathing' ? GOOD_BREATHING : GOOD_CREW) }; break;
+              case 'kind_mismatch': useKind = kind === 'breathing' ? 'crew' : 'breathing'; rep = { ...good, text: goodFor(useKind, a.coach.lang, r, pick) }; break;
               case 'rollback': ctxNow = a.lastNow - 1 - Math.floor(r() * 500); rep = { ...good, at: ctxNow }; break;
               case 'expired': ctxNow = Math.max(a.lastNow, playedAt + CONFIRM_TTL_MS + 1 + Math.floor(r() * 5000)); rep = { ...good, at: Math.max(playedAt, ctxNow - 100) }; break;
               case 'not_from_caller': rep = { ...good, fromCaller: false }; break;
@@ -163,11 +207,11 @@ describe('agent gate invariant (randomised)', () => {
               case 'unclear': rep = { ...good, verdict: pick(['unclear', 'clear_no'] as const) }; break;
               case 'low_confidence': rep = { ...good, confidence: r() * (STOP_MIN_CONFIDENCE - 0.01) }; break;
               case 'hedged': {
-                const h = dressUp(pick(HEDGES), pick);
+                const h = dressUp(hedgeFor(a.coach.lang, r, pick), pick);
                 rep = { ...good, text: r() < 0.5 ? `${h} ${good.text}` : `${good.text}, ${h}`, confidence: 0.9 + r() * 0.1 };
                 break;
               }
-              case 'wrong_words': rep = { ...good, text: pick(kind === 'breathing' ? BAD_BREATHING : BAD_CREW) }; break;
+              case 'wrong_words': rep = { ...good, text: badFor(kind, a.coach.lang, r, pick) }; break;
               case 'bad_number': {
                 const w = r();
                 if (w < 0.25) rep = { ...good, confidence: pick(CONF_BAD) };
@@ -375,6 +419,11 @@ describe('agent gate invariant (randomised)', () => {
           if (call.tool === 'stop_cpr') {
             const key = res.outcome.accepted ? 'accepted' : res.outcome.reason!;
             count(key);
+            // Sessions in the six languages must really be in the mix: stops accepted and guesses refused in them.
+            if (isSix(callState.coach.lang)) {
+              count(`six:${key}`);
+              count(`six:lang:${callState.coach.lang}`);
+            }
             if (defect) {
               expect(key, `directed defect ${defect} run ${run} step ${i} ctxNow=${ctxNow} lastNow=${callState.lastNow} call=${JSON.stringify(call)} played=${callState.confirmation?.playedAt}`).toBe(EXPECT[defect]);
               count(`defect:${defect}`);
@@ -446,6 +495,10 @@ describe('agent gate invariant (randomised)', () => {
       'reply_is_hedged', 'reply_does_not_say_it', 'confirmation_superseded', 'reply_superseded', 'origin_not_allowed',
     ];
     for (const reason of reasons) expect(tally.get(reason) ?? 0, `refusals: ${reason}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
+    expect(tally.get('six:accepted') ?? 0).toBeGreaterThanOrEqual(300);
+    expect(tally.get('six:reply_is_hedged') ?? 0).toBeGreaterThanOrEqual(100);
+    expect(tally.get('six:reply_does_not_say_it') ?? 0).toBeGreaterThanOrEqual(100);
+    for (const l of SIX) expect(tally.get(`six:lang:${l}`) ?? 0, `stops judged in ${l}`).toBeGreaterThanOrEqual(100);
     for (const d of DEFECTS) expect(tally.get(`defect:${d}`) ?? 0, `directed: ${d}`).toBeGreaterThanOrEqual(MIN_PER_REASON);
     const proc = (globalThis as { process?: { env: Record<string, string | undefined>; stderr: { write(s: string): void } } }).process;
     if (proc?.env.INVARIANT_TALLY) proc.stderr.write(`invariant tally ${JSON.stringify(Object.fromEntries([...tally].sort()))}\n`);

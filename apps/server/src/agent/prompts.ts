@@ -125,7 +125,7 @@ function liveInstructions(lang: Lang): string {
   ].join(' ');
 }
 
-function backendInstructions(lang: Lang): string {
+export function backendInstructions(lang: Lang): string {
   return [
     `You are the backend of a hands-only CPR coach talking to a caller in ${langName(lang)}. You decide the next step by calling tools. The app, not you, decides whether a tool call is allowed.`,
     'Rules:',
@@ -135,6 +135,29 @@ function backendInstructions(lang: Lang): string {
     ...SPEECH_RULES.map((r) => `- ${r}`),
     'When the caller says the person is breathing normally, or that the ambulance crew is here, call ask_stop_confirmation with the matching kind. Call stop_cpr only after that question was asked and the caller clearly answered it.',
   ].join('\n');
+}
+
+/**
+ * The brain of a text session (Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi). It has no voice: it only chooses tools,
+ * and whatever words it writes are never spoken. The app plays recorded lines, written per language, and nothing else.
+ */
+export function textBrainInstructions(lang: Lang): string {
+  return [
+    backendInstructions(lang),
+    'You have no voice in this session. You only choose tools; anything you write is discarded. The app speaks recorded lines of its own and nothing else.',
+    'Choose at most one tool call for what the caller just said. If nothing needs doing, call record, or no tool.',
+  ].join('\n');
+}
+
+/** What the brain is given for one caller utterance: the state it must decide on, and the words. */
+export function textBrainInput(a: { phase: string; counting: boolean; facts: readonly string[]; text: string; lang: Lang }): string {
+  return JSON.stringify({
+    language: langName(a.lang),
+    phase: a.phase,
+    compressions_running: a.counting,
+    case_file: a.facts.slice(-12),
+    caller_said: a.text,
+  });
 }
 
 export function buildSessionConfig(lang: Lang, model: string): object {

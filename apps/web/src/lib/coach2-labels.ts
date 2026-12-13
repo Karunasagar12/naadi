@@ -203,8 +203,9 @@ export function c2(lang: Lang, key: keyof C2Labels): string {
 }
 
 /**
- * Extra on-screen text for the live coach. English and Hindi only: the live coach runs in those two
- * languages; every other language goes to today's coach. Not native-reviewed.
+ * Extra on-screen text for the live coach, in all eight languages. English and Hindi run on GPT-Live; the other six on the text
+ * transport (the speech proxy listens, recorded clips speak). Written per language, never machine-translated at run time. Not
+ * native-reviewed (docs/LANGUAGE_REVIEW.md).
  */
 export interface C2LiveLabels {
   connecting: string;
@@ -217,7 +218,7 @@ export interface C2LiveLabels {
   connectionLost: string;
 }
 
-export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
+export const C2_LIVE: Record<Lang, C2LiveLabels> = {
   en: {
     connecting: 'Connecting…',
     cantHearButtons: "I can't hear you. Use the buttons.",
@@ -238,8 +239,68 @@ export const C2_LIVE: Record<'en' | 'hi', C2LiveLabels> = {
     leash: 'प्रस्तुतकर्ता दृश्य',
     connectionLost: 'कनेक्शन टूट गया। जारी रखिए। बटन इस्तेमाल कीजिए।',
   },
+  ta: {
+    connecting: 'இணைக்கிறது…',
+    cantHearButtons: 'உங்கள் குரல் கேட்கவில்லை. பொத்தான்களைப் பயன்படுத்துங்கள்.',
+    handsReady: 'என் கைகள் தயார்',
+    notBreathing: 'அவர்கள் மூச்சு விடுவதை நிறுத்திவிட்டார்கள்',
+    resume: 'CPR-ஐ மீண்டும் தொடங்கு',
+    tapForSound: 'ஒலியை மீண்டும் இயக்கத் தொடுங்கள்',
+    leash: 'வழங்குநர் காட்சி',
+    connectionLost: 'இணைப்பு துண்டிக்கப்பட்டது. தொடர்ந்து அழுத்துங்கள். பொத்தான்களைப் பயன்படுத்துங்கள்.',
+  },
+  te: {
+    connecting: 'కనెక్ట్ అవుతోంది…',
+    cantHearButtons: 'మీ మాట వినిపించడం లేదు. బటన్లను వాడండి.',
+    handsReady: 'నా చేతులు సిద్ధంగా ఉన్నాయి',
+    notBreathing: 'వారు ఊపిరి తీసుకోవడం ఆపేశారు',
+    resume: 'సీపీఆర్ మళ్ళీ మొదలుపెట్టండి',
+    tapForSound: 'శబ్దాన్ని మళ్ళీ ఆన్ చేయడానికి తాకండి',
+    leash: 'ప్రెజెంటర్ వీక్షణ',
+    connectionLost: 'కనెక్షన్ తెగిపోయింది. కొనసాగించండి. బటన్లను వాడండి.',
+  },
+  kn: {
+    connecting: 'ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ…',
+    cantHearButtons: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿಲ್ಲ. ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.',
+    handsReady: 'ನನ್ನ ಕೈಗಳು ಸಿದ್ಧವಾಗಿವೆ',
+    notBreathing: 'ಅವರು ಉಸಿರಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ',
+    resume: 'ಸಿಪಿಆರ್ ಮತ್ತೆ ಆರಂಭಿಸಿ',
+    tapForSound: 'ಧ್ವನಿಯನ್ನು ಮತ್ತೆ ಆನ್ ಮಾಡಲು ಸ್ಪರ್ಶಿಸಿ',
+    leash: 'ಪ್ರಸ್ತುತಕರ್ತರ ನೋಟ',
+    connectionLost: 'ಸಂಪರ್ಕ ಕಡಿತಗೊಂಡಿದೆ. ಮುಂದುವರಿಸಿ. ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.',
+  },
+  ml: {
+    connecting: 'ബന്ധിപ്പിക്കുന്നു…',
+    cantHearButtons: 'നിങ്ങളുടെ ശബ്ദം കേൾക്കുന്നില്ല. ബട്ടണുകൾ ഉപയോഗിക്കുക.',
+    handsReady: 'എന്റെ കൈകൾ തയ്യാറാണ്',
+    notBreathing: 'അവർ ശ്വസിക്കുന്നത് നിർത്തി',
+    resume: 'സിപിആർ വീണ്ടും തുടങ്ങുക',
+    tapForSound: 'ശബ്ദം വീണ്ടും ഓണാക്കാൻ തൊടുക',
+    leash: 'അവതാരകന്റെ കാഴ്ച',
+    connectionLost: 'കണക്ഷൻ നഷ്ടപ്പെട്ടു. തുടരുക. ബട്ടണുകൾ ഉപയോഗിക്കുക.',
+  },
+  bn: {
+    connecting: 'সংযোগ হচ্ছে…',
+    cantHearButtons: 'আপনার কথা শুনতে পাচ্ছি না। বোতামগুলো ব্যবহার করুন।',
+    handsReady: 'আমার হাত প্রস্তুত',
+    notBreathing: 'উনি শ্বাস নেওয়া বন্ধ করেছেন',
+    resume: 'সিপিআর আবার শুরু করুন',
+    tapForSound: 'শব্দ আবার চালু করতে ছুঁয়ে দিন',
+    leash: 'উপস্থাপক দৃশ্য',
+    connectionLost: 'সংযোগ বিচ্ছিন্ন হয়েছে। চালিয়ে যান। বোতামগুলো ব্যবহার করুন।',
+  },
+  mr: {
+    connecting: 'जोडत आहे…',
+    cantHearButtons: 'तुमचा आवाज ऐकू येत नाही. बटणे वापरा.',
+    handsReady: 'माझे हात तयार आहेत',
+    notBreathing: 'त्यांनी श्वास घेणे थांबवले',
+    resume: 'सीपीआर पुन्हा सुरू करा',
+    tapForSound: 'आवाज पुन्हा सुरू करण्यासाठी स्पर्श करा',
+    leash: 'सादरकर्ता दृश्य',
+    connectionLost: 'कनेक्शन तुटले. चालू ठेवा. बटणे वापरा.',
+  },
 };
 
 export function c2live(lang: Lang, key: keyof C2LiveLabels): string {
-  return C2_LIVE[lang === 'hi' ? 'hi' : 'en'][key];
+  return C2_LIVE[lang][key];
 }
