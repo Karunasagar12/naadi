@@ -186,10 +186,18 @@ export class ClipPlayer {
   durationMs: number | null = null;
   private current = 0;
   private abortActive: (() => void) | null = null;
+  /** The clip playing is a confirming question: nothing but a button may cut it off, so a clip that arrives waits here. */
+  private confirming = false;
+  private waiting: PlayEvent[] = [];
   constructor(private readonly d: ClipDeps) {}
 
   async play(ev: PlayEvent): Promise<void> {
+    if (this.playing && this.confirming) {
+      this.waiting.push(ev); // queued behind the question
+      return;
+    }
     this.abortActive?.(); // a new play stops the previous clip
+    this.confirming = ev.confirmationId !== undefined;
     const id = ++this.current;
     this.token = id;
     this.durationMs = null;
@@ -209,10 +217,15 @@ export class ClipPlayer {
       if (url) this.d.objectUrl.revoke(url);
       if (id === this.current) {
         this.playing = false;
+        this.confirming = false;
         this.d.muteLive(false);
       }
       this.d.onClipEnded(ev.line);
       if (heard && ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
+      if (id === this.current && this.waiting.length) {
+        const next = this.waiting.shift()!;
+        void this.play(next);
+      }
     };
     const abort = () => {
       // A line being spoken is cut off BEFORE Live is unmuted, so the two are never audible together.

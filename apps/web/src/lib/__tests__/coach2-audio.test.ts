@@ -176,7 +176,7 @@ describe('ClipPlayer', () => {
   it('a replacement clip cancels a line still being spoken, before anything else is heard or unmuted', async () => {
     const { deps } = clipDeps({ fetchOk: false });
     const p = new ClipPlayer(deps);
-    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 8 });
+    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en' });
     deps.fetch = vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) }) as unknown as Response);
     await p.play({ line: 'KEEP_GOING', lang: 'en' });
     expect(order.slice(0, 3)).toEqual(['mute', 'cancel-speech', 'unmute']);
@@ -194,11 +194,11 @@ describe('ClipPlayer', () => {
   it('a new play stops the previous clip (clipEnded only for it)', async () => {
     const { deps, audio } = clipDeps();
     const p = new ClipPlayer(deps);
-    await p.play({ line: 'POSITION', lang: 'en', confirmationId: 1 });
+    await p.play({ line: 'POSITION', lang: 'en' });
     await p.play({ line: 'KEEP_GOING', lang: 'en' });
     expect(audio.pause).toHaveBeenCalled();
     expect(deps.onClipEnded).toHaveBeenCalledWith('POSITION');
-    expect(deps.onPlayed).not.toHaveBeenCalledWith(1);
+    expect(deps.onPlayed).not.toHaveBeenCalled();
     expect(p.playing).toBe(true);
   });
 });
@@ -339,5 +339,29 @@ describe('ClipDuckCap: the spoken count is never silenced for longer than the cl
     expect(c.active(true, 2, null, 12_500)).toBe(true);
     expect(c.active(false, 2, null, 13_000)).toBe(false);
     expect(c.active(true, 2, null, 14_000)).toBe(true);
+  });
+});
+
+describe('Codex sequence A (browser): a confirming question is never aborted by another clip', () => {
+  it('a clip that arrives while the question plays waits behind it, and the question still counts as played', async () => {
+    const { deps, audio } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'ASK_STOP_BREATHING', lang: 'en', confirmationId: 7 });
+    await p.play({ line: 'KEEP_GOING', lang: 'en' }); // the late correction
+    expect(p.playing).toBe(true);
+    expect(deps.onClipEnded).not.toHaveBeenCalled(); // the question was not cut off
+    audio.onended?.(); // the question ends
+    expect(deps.onClipEnded).toHaveBeenCalledWith('ASK_STOP_BREATHING');
+    expect(deps.onPlayed).toHaveBeenCalledWith(7);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(deps.fetch).toHaveBeenCalledWith('/api/voice/en/KEEP_GOING'); // and only then does the queued clip play
+  });
+  it('an ordinary clip is still replaced by a newer one', async () => {
+    const { deps } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'START', lang: 'en' });
+    await p.play({ line: 'KEEP_GOING', lang: 'en' });
+    expect(deps.onClipEnded).toHaveBeenCalledWith('START');
   });
 });

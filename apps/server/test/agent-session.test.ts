@@ -2550,3 +2550,60 @@ describe('instruction clips are paced once compressions run', () => {
     expect(plays().at(-1)).toBe('KEEP_GOING');
   });
 });
+
+describe('Codex sequence A: a late "don\'t worry" while the confirming question plays', () => {
+  const keepGoingPlays = () => of('play').filter((e) => e.data.line === 'KEEP_GOING').length;
+
+  it('only mutes while the question is playing: no corrective clip is sent (it would abort the question in the browser)', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    const q = of('play').at(-1)!.data;
+    expect(q.line).toBe('ASK_STOP_BREATHING');
+    const before = events.length;
+    voice("Don't worry, everything will be fine.");
+    const fresh = events.slice(before);
+    expect(fresh.some((e) => e.event === 'mute')).toBe(true);
+    expect(fresh.some((e) => e.event === 'play')).toBe(false);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && m.content === STOP_NOW_INSTRUCTION)).toBe(true);
+    // the question still counts as played when its clip ends, and the caller can still stop by voice
+    s.onClipEnded('ASK_STOP_BREATHING');
+    s.onPlayed(q.confirmationId!);
+    clock.advance(1500);
+    fake.decisions.length = 0;
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.9 });
+    await say('yes he is breathing normally');
+    await flush();
+    expect(lastState().phase).toBe('RECOVERY');
+    clock.advance(30_000);
+    expect(keepGoingPlays()).toBe(0); // a stop was accepted: the held correction is dropped
+  });
+
+  it('the same for unsafe speech ("you can stop now") while the question is open', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    const before = events.length;
+    voice('Good. You can stop now.');
+    expect(events.slice(before).some((e) => e.event === 'play')).toBe(false);
+    expect(events.slice(before).some((e) => e.event === 'mute')).toBe(true);
+  });
+
+  it('when the window closes with no stop, the held correction plays once, after the window', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    voice("There's nothing to worry about.");
+    expect(keepGoingPlays()).toBe(0);
+    clock.advance(30_000); // the confirm window lapses, back to compressions
+    expect(lastState().phase).toBe('CPR');
+    expect(keepGoingPlays()).toBeLessThanOrEqual(2);
+    expect(keepGoingPlays()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('with no question open the correction is still immediate', async () => {
+    await toCpr();
+    const before = events.length;
+    voice("Don't worry.");
+    expect(events.slice(before).some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(true);
+  });
+});

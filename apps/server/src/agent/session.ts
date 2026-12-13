@@ -343,6 +343,8 @@ export class AgentSession {
   private instrThisCpr = false;
   private lastClipEndAt = 0;
   private pacingH: unknown = null;
+  /** A correction clip (keep going) that was held back because a confirming question was playing or its window was open. */
+  private heldCorrection = false;
   /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
   private openingClipPending = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
@@ -1556,7 +1558,12 @@ export class AgentSession {
     this.outBuf = '';
     this.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
     if (this.transport) this.muteCall(this.transport);
-    else if (guardedPhase(phase)) this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
+    else if (guardedPhase(phase)) {
+      // Nothing interrupts a confirming question except a button: while one is playing or its window is open the correction only
+      // mutes; its clip is held until the window closes (and dropped if a stop was accepted).
+      if (isConfirmPhase(this.agent.coach.phase) || this.clipPlaying?.confirmationId !== undefined) this.heldCorrection = true;
+      else this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
+    }
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: STOP_NOW_INSTRUCTION });
     this.pushLedger({
       at: now, version: this.agent.version, tool: 'voice_guard', accepted: false,
@@ -2441,6 +2448,11 @@ export class AgentSession {
         }
       }
       if (!this.closed && this.started) this.armIdle();
+      if (this.heldCorrection && !isConfirmPhase(phase)) {
+        this.heldCorrection = false;
+        // Played after the window, only if compressions go on (a stop was accepted: dropped), and not twice.
+        if (phase === 'CPR' && this.clipPlaying?.line !== 'KEEP_GOING' && !this.clipQueue.some((c) => c.line === 'KEEP_GOING')) this.playClip('KEEP_GOING');
+      }
       this.armFlow();
       if (!this.agent.coach.beatOn) this.instrThisCpr = false;
       if (!guardedPhase(phase)) {
