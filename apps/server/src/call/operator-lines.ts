@@ -17,6 +17,8 @@ export interface OperatorLineSet {
   /** Said when the silence goes on (and for a caller turn the voice did not answer in time). */
   stillHere: string;
   endNotEmergency: string;
+  /** No transcript of the caller ever arrived: the operator says so, and points to the text link and 108. */
+  cannotHear: string;
   /** Another kind of emergency (chest pain while awake, an accident, bleeding...): nothing is dispatched, nothing is promised. */
   otherEmergency: string;
   /** The patient is a child or a baby: this coach is for adults only. */
@@ -38,6 +40,7 @@ export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
     firstQuestion: 'Is someone hurt, or has someone collapsed?',
     stillHere: "I'm still here. Tell me what's happened.",
     endNotEmergency: 'This line is only for emergencies. If you need an ambulance, call 108. Goodbye.',
+    cannotHear: "I can't hear you well. Please open the text message I'm sending, or call 108.",
     otherEmergency: 'This line only coaches CPR for someone who has collapsed. For this, please call 108 or 112 right now.',
     childPatient: 'This coach is for adults only. Call 108 or 112 right now and stay on the line with them.',
     notA108: "No. I'm an automated CPR coach. For an ambulance call 108.",
@@ -52,6 +55,7 @@ export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
     dropped: 'Call dropped. Open:',
     firstQuestion: 'क्या कोई घायल है, या कोई गिर गया है?',
     stillHere: 'मैं यहीं हूँ। बताइए, क्या हुआ?',
+    cannotHear: 'मुझे आपकी आवाज़ साफ़ नहीं आ रही। कृपया मेरे भेजे टेक्स्ट संदेश का लिंक खोलिए, या 108 पर कॉल कीजिए।',
     endNotEmergency: 'यह लाइन सिर्फ़ आपातकाल के लिए है। एम्बुलेंस चाहिए तो 108 पर कॉल कीजिए। नमस्ते।',
     otherEmergency: 'यह लाइन सिर्फ़ उस इंसान के लिए सीपीआर सिखाती है जो गिर पड़ा हो। इसके लिए अभी 108 या 112 पर कॉल कीजिए।',
     childPatient: 'यह कोच सिर्फ़ बड़ों के लिए है। अभी 108 या 112 पर कॉल कीजिए और उनके साथ बने रहिए।',

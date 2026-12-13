@@ -72,6 +72,8 @@ export const REPLY_WITHIN_MS = 3000;
 /** The situation verdict a call acts on to start coaching or to redirect (a collapse, another emergency, a child). */
 export const CALL_START_MIN_CONFIDENCE = 0.6;
 export const NO_TRANSCRIPT_START_MS = 8000;
+/** After the direct question, this long with still no transcript: the operator says it cannot hear the caller. */
+export const NO_TRANSCRIPT_GIVE_UP_MS = 15_000;
 /** On a call a timer-driven re-ask waits while the caller is speaking and this long after. */
 export const CALL_REASK_QUIET_MS = 2000;
 /** A bare, clear yes. */
@@ -463,6 +465,8 @@ export class AgentSession {
   /** A call's machine starts at the caller's first words, so the operator's own opening is not talked over. */
   private callStartPending = false;
   private heardTimer: unknown = null;
+  private inputDeltaCount = 0;
+  private readonly typeCounts = new Map<string, number>();
   private redirected = false;
   private transcriptSeen = false;
   private linkAutoAt = 0;
@@ -1031,9 +1035,41 @@ export class AgentSession {
       this.heardTimer = this.setT(() => {
         this.heardTimer = null;
         if (this.closed || !this.callStartPending || this.transcriptSeen) return;
-        this.startCallMachine('the caller was heard and no transcript arrived');
+        this.noTranscript();
       }, NO_TRANSCRIPT_START_MS);
     });
+  }
+
+  /**
+   * The caller was heard (loud audio, turns) but no transcript of them ever arrived. The machine does NOT start on timers: the
+   * operator asks the one direct question, and if still nothing is transcribed 15 s later it says it cannot hear, points to the
+   * text link (sent now) and to 108, and the call stays IDLE (a transcript arriving later is handled as usual).
+   */
+  private noTranscript(): void {
+    const op = this.operator;
+    const tr = this.transport;
+    this.convo('call', { note: 'no transcript of the caller', types: this.liveTypes() });
+    this.d.log?.({ evt: 'transcript_missing', session: this.sessionId, types: this.liveTypes() });
+    this.lastOperatorWords = 'Has someone collapsed?';
+    this.hint('The caller can be heard but nothing they say is coming through. Ask only this, slowly and simply: "Has someone collapsed?" Do not give any other instruction.');
+    this.setT(() => {
+      if (this.closed || !this.callStartPending || this.transcriptSeen || !op || !tr) return;
+      const text = operatorLines(this.lang).cannotHear;
+      this.convo('call', { note: 'still no transcript: cannot hear, pointing to the link and 108', types: this.liveTypes() });
+      this.autoLink();
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(this.lang, text) });
+      this.callSaysOwn(tr, 'NO_VOICE', this.lang, text);
+    }, NO_TRANSCRIPT_GIVE_UP_MS);
+  }
+
+  /** Event type names the Live socket has sent so far, with counts (names only), for the log. */
+  private liveTypes(): string {
+    return [...this.typeCounts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => `${t.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 48)}:${n}`).join(',');
+  }
+
+  /** How many words of the caller's transcript have arrived (the bridge asks, to tell a missing transcript from a quiet caller). */
+  get transcriptWords(): number {
+    return this.inputDeltaCount;
   }
 
   /**
@@ -1376,7 +1412,10 @@ export class AgentSession {
     try {
       const type = ev && typeof ev === 'object' ? ev.type : null;
       if (this.d.trace && !(typeof type === 'string' && /audio\.(append|delta)$/.test(type))) this.d.trace({ t: this.d.now(), ...(ev && typeof ev === 'object' ? ev : { ev }) });
-      if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
+      if (typeof type === 'string' && this.typeCounts.size < 60) this.typeCounts.set(type, (this.typeCounts.get(type) ?? 0) + 1);
+      // Other names Live-style APIs use for the caller's transcript: treated as the same words.
+      if (type === 'conversation.item.input_audio_transcription.delta' && typeof ev.delta === 'string') this.onInputDelta(ev);
+      else if (type === 'session.input_transcript.delta') this.onInputDelta(ev);
       else if (type === 'session.output_transcript.delta') this.onOutputDelta(ev);
       else if (type === 'decision.event') this.onDecision(ev);
       else if (type === 'session.delegation.created') this.onDelegationCreated(ev);
@@ -1436,6 +1475,7 @@ export class AgentSession {
   private onInputDelta(ev: any): void {
     // A blank or non-text delta is not a word: it must not move the utterance, the idle clock or the flush timer.
     if (typeof ev.delta !== 'string' || ev.delta.trim() === '') return;
+    this.inputDeltaCount++;
     const arrival = this.d.now();
     const wasOpen = this.utter.pending;
     // No trustworthy start (no timestamps at all, or not calibrated yet) is the earliest possible start, so that such an

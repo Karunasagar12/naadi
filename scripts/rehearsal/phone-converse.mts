@@ -22,7 +22,7 @@ const [outDir, tag = 'run', lang = 'en', scenario = 'normal', fmt = 'mulaw'] = p
 // fmt l16_16k_declared_mulaw sends L16 bytes while declaring u-law (the failure the owner's call looked like)
 // normal | short (a quiet "hello?" first, then the real sentence) ; fmt: mulaw | l16_16k | l16_8k (what Vobiz declares in `start`)
 process.env.AGENT_CONVERSATION_LOG = '1';
-const GAIN = scenario === 'short' ? 0.06 : 1;
+const GAIN = Number(process.env.CALLER_GAIN ?? (scenario === 'short' ? 0.06 : 1));
 if (!outDir) throw new Error('usage: phone-call.mts <outDir> [tag] [lang]');
 fs.mkdirSync(path.join(outDir, 'tts'), { recursive: true });
 const redact = (s: string) => s.replaceAll(KEY, '[KEY]').replace(/sk-[A-Za-z0-9_-]{8,}/g, '[KEY]');

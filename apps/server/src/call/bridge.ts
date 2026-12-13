@@ -514,6 +514,14 @@ export class CallBridge implements AgentTransport {
     if (!c) return;
     this.awaiting = { dur: Math.round(c.lastLoud - c.start), endAt: c.lastLoud };
     if (c.loudMs >= CALLER_HEARD_MS) this.d.agent.callerHeard();
+    // A turn of 500 ms or more with no transcript words within 4 s: say so in the log.
+    if (c.loudMs >= 500) {
+      const before = this.d.agent.transcriptWords;
+      const dur = Math.round(c.lastLoud - c.start);
+      this.d.timers.set(() => {
+        if (!this.finished && this.d.agent.transcriptWords === before) this.event('transcript_missing', { dur_ms: dur });
+      }, 4000);
+    }
   }
 
   /** Loud operator audio went out. */
