@@ -422,13 +422,14 @@ describe('a stream with no valid start (4)', () => {
   const media2 = (n = 1) => {
     for (let i = 0; i < n; i++) bridge.onVobizMessage(media(LOUD));
   };
-  it('nothing is forwarded to Live until a valid start has been seen', async () => {
+  it('media before the start event: the first frame begins the stream (no waiting for a start), and a later start changes nothing', async () => {
     await bridge.start();
     media2(5);
-    expect(live().audioIn).toHaveLength(0);
+    expect(live().audioIn).toHaveLength(5);
     bridge.onVobizMessage(START);
     media2(1);
-    expect(live().audioIn).toHaveLength(1);
+    expect(live().audioIn).toHaveLength(6);
+    expect(lines.filter((l) => /stream_started/.test(l))).toHaveLength(1);
   });
   it('a start for another call does not count, and nothing is forwarded', async () => {
     await bridge.start();
@@ -437,10 +438,19 @@ describe('a stream with no valid start (4)', () => {
     expect(live().audioIn).toHaveLength(0);
     expect(ended).toEqual(['call_mismatch']);
   });
-  it('with media but no valid start within 2 s the socket is closed and the slot freed', async () => {
+  it('media with no start at all is bridged anyway (default format, the call id we issued); only 10 s with neither a start nor a frame ends the call', async () => {
     await bridge.start();
+    clock.advance(9000);
+    expect(ended).toEqual([]);
     media2(3);
-    clock.advance(1900);
+    expect(live().audioIn.length).toBeGreaterThan(0);
+    expect(lines.some((l) => l.includes('stream_started_without_start format=unknown'))).toBe(true);
+    clock.advance(5000);
+    expect(ended).toEqual([]);
+  });
+  it('no start and no frame in 10 s: the socket is closed and the slot freed', async () => {
+    await bridge.start();
+    clock.advance(9900);
     expect(ended).toEqual([]);
     clock.advance(200);
     expect(ended).toEqual(['no_start']);
@@ -695,7 +705,8 @@ describe('call events in the log: one INFO line each, with the call\'s short id,
     clock.advance(4000);
     bridge.end('operator_ended');
     expect(lines).toEqual([
-      'call abc12345 stream_started encoding=none rate=0 decoded_as=mulaw',
+      'call abc12345 socket_message n=1 event=start top=[event,start] start=[callId,streamId] mediaFormat=undefined',
+      'call abc12345 stream_started format=unknown encoding=none rate=0 decoded_as=mulaw ids=vobiz',
       'call abc12345 first_operator_audio ms=1000',
       'call abc12345 inbound_audio_total frames=0 bytes=0 first_frame_bytes=0 max_peak_pct=0 decoded_as=mulaw rate=8000',
       'call abc12345 ended reason=operator_ended total_s=5',
@@ -785,7 +796,7 @@ describe('what Vobiz really sends: the start event\'s mediaFormat decides how th
     expect(sent.length).toBe(160); // 20 ms of 8 kHz mu-law
     const back = ulawDecode(sent);
     expect(Math.max(...back.map(Math.abs))).toBeGreaterThan(9000); // the tone, not noise or silence
-    expect(lines[0]).toBe('call abc12345 stream_started encoding=audio_x-l16 rate=16000 decoded_as=l16');
+    expect(lines.some((l) => l === 'call abc12345 stream_started format=declared encoding=audio_x-l16 rate=16000 decoded_as=l16 ids=vobiz')).toBe(true);
   });
 
   it('L16 at 8 kHz works the same, and mu-law is passed through untouched', async () => {
@@ -897,5 +908,102 @@ describe('the caller never hears long silence before compressions start', () => 
     caller(600);
     for (let t = 0; t < 900; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
     expect(agent.agentState.coach.phase).not.toBe('IDLE');
+  });
+});
+
+
+describe('a start event is a start, whatever else it carries (PR #56 regression: the call was hung up as no_start)', () => {
+  const OLD_START = JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1' } }); // the pre-#56 fake start, from the old tests
+  const REAL_DOC_START = JSON.stringify({ sequenceNumber: 0, event: 'start', start: { callId: 'C1', streamId: 'S1', accountId: 'A', tracks: ['inbound'], mediaFormat: { encoding: 'audio/x-l16', sampleRate: 16000 } }, extra_headers: '{}' });
+  const up2 = async (start: string) => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(start);
+  };
+
+  it('the old fake start event still starts the call, and the first greeting goes out', async () => {
+    await up2(OLD_START);
+    expect(lines.some((l) => l.includes('stream_started format=unknown'))).toBe(true);
+    expect(live().sent.some((m) => m.type === 'session.thinking.append')).toBe(true);
+  });
+
+  const shapes: Array<[string, object]> = [
+    ['no ids at all', { event: 'start', start: {} }],
+    ['no start object', { event: 'start' }],
+    ['mediaFormat null', { event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: null } }],
+    ['mediaFormat a string', { event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: 'mulaw' } }],
+    ['mediaFormat empty', { event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: {} } }],
+    ['sampleRate a string', { event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: '8000' } } }],
+    ['PascalCase ids', { event: 'start', start: { CallUUID: 'C1', StreamId: 'S1' } }],
+    ['snake_case ids', { event: 'start', start: { call_id: 'C1', stream_id: 'S1', media_format: { Encoding: 'MULAW', sample_rate: 8000 } } }],
+    ['upper-case event name', { event: 'START', start: { callId: 'C1', streamId: 'S1' } }],
+    ['ids at the top level', { event: 'start', callId: 'C1', streamId: 'S1' }],
+    ['numeric ids', { event: 'start', start: { callId: 1, streamId: 2 } }],
+  ];
+  for (const [name, ev] of shapes) {
+    it(`accepts: ${name}`, async () => {
+      await up2(JSON.stringify(ev));
+      expect(lines.some((l) => /stream_started/.test(l))).toBe(true);
+      expect(ended).toEqual([]);
+      bridge.onVobizMessage(media(LOUD));
+      expect(live().audioIn.length).toBe(1);
+    });
+  }
+
+  it('a start for another call is still refused', async () => {
+    await up2(JSON.stringify({ event: 'start', start: { callId: 'OTHER', streamId: 'S9' } }));
+    expect(ended).toEqual(['call_mismatch']);
+  });
+
+  it('with no streamId from Vobiz, the audio we send back carries the call id we issued', async () => {
+    await up2(JSON.stringify({ event: 'start', start: {} }));
+    live().emitAudio(LOUD);
+    expect(plays().length).toBeGreaterThan(0);
+    expect(plays()[0].streamId).toBe('C1');
+  });
+
+  it('logs the shape of the first three messages only, with no values', async () => {
+    await up2(REAL_DOC_START);
+    for (let i = 0; i < 5; i++) bridge.onVobizMessage(media(LOUD));
+    const shapes = lines.filter((l) => l.includes('socket_message'));
+    expect(shapes).toHaveLength(3);
+    expect(shapes[0]).toBe('call abc12345 socket_message n=1 event=start top=[event,extra_headers,sequenceNumber,start] start=[accountId,callId,mediaFormat,streamId,tracks] mediaFormat=[encoding:string(11),sampleRate:number]');
+    expect(shapes[1]).toContain('event=media top=[event,media,streamId] media=[payload:string(');
+    for (const l of shapes) expect(l).not.toMatch(/C1|S1|audio_x|inbound|16000/);
+  });
+});
+
+describe('the format backstop: a wrong declaration is caught from the audio itself', () => {
+  const l16tone = (rate: number, ms: number) => {
+    const n = (rate * ms) / 1000;
+    const b = Buffer.alloc(n * 2);
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 300 * i) / rate)), i * 2);
+    return b;
+  };
+  it('declared mu-law but 640-byte frames of 16 kHz L16: after about a second it switches and logs it', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } }));
+    for (let i = 0; i < 60; i++) {
+      bridge.onVobizMessage(media(l16tone(16000, 20)));
+      clock.advance(20);
+    }
+    expect(lines.some((l) => /inbound_format_switched from=mulaw to=l16 rate=16000/.test(l))).toBe(true);
+    expect(live().audioIn.at(-1)!.length).toBe(160); // now 8 kHz mu-law again
+    expect(Math.max(...ulawDecode(live().audioIn.at(-1)!).map(Math.abs))).toBeGreaterThan(6000);
+  });
+  it('correctly declared mu-law is never switched', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } } }));
+    for (let i = 0; i < 80; i++) {
+      bridge.onVobizMessage(media(LOUD));
+      clock.advance(20);
+    }
+    expect(lines.some((l) => l.includes('inbound_format_switched'))).toBe(false);
+  });
+  it('no declared format and 640-byte frames: taken as 16 kHz L16 at once', async () => {
+    expect(await bridge.start()).toBe(true);
+    bridge.onVobizMessage(JSON.stringify({ event: 'start', start: { callId: 'C1', streamId: 'S1' } }));
+    bridge.onVobizMessage(media(l16tone(16000, 20)));
+    expect(live().audioIn.at(-1)!.length).toBe(160);
+    expect(lines.some((l) => /inbound_format_inferred decoded_as=l16 rate=16000/.test(l))).toBe(true);
   });
 });

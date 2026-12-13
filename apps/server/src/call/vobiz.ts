@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  */
 
 export type StreamIn =
-  | { type: 'start'; callId: string; streamId: string; mediaFormat?: { encoding?: unknown; sampleRate?: unknown } }
+  | { type: 'start'; callId?: string; streamId?: string; mediaFormat?: { encoding?: unknown; sampleRate?: unknown } }
   | { type: 'media'; payload: Buffer }
   | { type: 'cleared' }
   | { type: 'other' };
@@ -48,6 +48,33 @@ export interface VobizClient {
   clear(streamId: string): string;
   /** Ends the call through the REST API. Rejects without credentials, ids or bodies in the message. */
   hangup(callId: string): Promise<void>;
+}
+
+/**
+ * The SHAPE of one stream message, never a value: the event name (only if it is a plain word), the sorted key names at the
+ * top and inside start / media / mediaFormat, and the type and length of the format fields.
+ */
+export function messageShape(raw: string): string {
+  try {
+    const j = JSON.parse(raw);
+    if (!j || typeof j !== 'object') return 'not_an_object';
+    const keys = (o: unknown) => (o && typeof o === 'object' ? Object.keys(o as object).sort().map((k) => k.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)).join(',') : '-');
+    const ty = (v: unknown) => (typeof v === 'string' ? `string(${v.length})` : v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+    const ev = typeof j.event === 'string' && /^[A-Za-z_]{1,20}$/.test(j.event) ? j.event : typeof j.event;
+    const parts = [`event=${ev}`, `top=[${keys(j)}]`];
+    if (j.start && typeof j.start === 'object') {
+      parts.push(`start=[${keys(j.start)}]`);
+      const mf = j.start.mediaFormat;
+      if (mf && typeof mf === 'object') parts.push(`mediaFormat=[${Object.keys(mf).sort().map((k) => `${k.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}:${ty(mf[k])}`).join(',')}]`);
+      else parts.push(`mediaFormat=${ty(mf)}`);
+    }
+    if (j.media && typeof j.media === 'object') {
+      parts.push(`media=[${Object.keys(j.media).sort().map((k) => `${k.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}:${ty(j.media[k])}`).join(',')}]`);
+    }
+    return parts.join(' ');
+  } catch {
+    return 'not_json';
+  }
 }
 
 const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -339,17 +366,31 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
         if (typeof msg !== 'string' || msg.length > MAX_MSG) return { type: 'other' };
         const j = JSON.parse(msg);
         if (!j || typeof j !== 'object') return { type: 'other' };
-        if (j.event === 'media') {
-          const p = j.media?.payload;
+        const ev = typeof j.event === 'string' ? j.event.toLowerCase() : '';
+        if (ev === 'media') {
+          const p = j.media?.payload ?? j.payload;
           return typeof p === 'string' ? { type: 'media', payload: Buffer.from(p, 'base64') } : { type: 'other' };
         }
-        if (j.event === 'start') {
-          const { callId, streamId, mediaFormat } = j.start ?? {};
-          return typeof callId === 'string' && typeof streamId === 'string'
-            ? { type: 'start', callId, streamId, ...(mediaFormat && typeof mediaFormat === 'object' ? { mediaFormat: { encoding: mediaFormat.encoding, sampleRate: mediaFormat.sampleRate } } : {}) }
-            : { type: 'other' };
+        if (ev === 'start') {
+          // Tolerant: any start event is a start. The ids and the format are read when they are there, in the shapes
+          // seen so far (camelCase, snake_case, PascalCase), and the bridge fills in what is missing.
+          const st = j.start && typeof j.start === 'object' ? j.start : j;
+          const str = (...keys: string[]) => {
+            for (const k of keys) if (typeof st[k] === 'string' && st[k]) return st[k] as string;
+            return undefined;
+          };
+          const callId = str('callId', 'call_id', 'CallUUID', 'callUUID', 'callUuid');
+          const streamId = str('streamId', 'stream_id', 'StreamId', 'streamSid', 'stream_sid');
+          const mf = st.mediaFormat ?? st.media_format ?? st.MediaFormat;
+          const mfo = mf && typeof mf === 'object' ? mf : undefined;
+          return {
+            type: 'start',
+            ...(callId ? { callId } : {}),
+            ...(streamId ? { streamId } : {}),
+            ...(mfo ? { mediaFormat: { encoding: mfo.encoding ?? mfo.Encoding ?? mfo.contentType, sampleRate: mfo.sampleRate ?? mfo.sample_rate ?? mfo.rate } } : {}),
+          };
         }
-        if (j.event === 'clearedAudio') return { type: 'cleared' };
+        if (ev === 'clearedaudio') return { type: 'cleared' };
         return { type: 'other' };
       } catch {
         return { type: 'other' };
