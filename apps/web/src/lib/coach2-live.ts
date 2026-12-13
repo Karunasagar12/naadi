@@ -143,6 +143,90 @@ export async function createPracticeIncident(fetchImpl: typeof fetch, lang: Lang
   return { id: h.id, token: h.token, leashToken: leashTokenOf(h.reportUrl) };
 }
 
+/** An incident a link from the phone line names: `/coach2?i=<id>&t=<token>&lang=<lang>`. */
+export interface JoinLink {
+  id: string;
+  token: string;
+}
+
+const LINK_PART = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The incident the link names, or null for a plain /coach2 (or anything that does not look like one of our links). */
+export function joinFromParams(p: URLSearchParams): JoinLink | null {
+  const id = p.get('i');
+  const token = p.get('t');
+  return id && token && LINK_PART.test(id) && LINK_PART.test(token) ? { id, token } : null;
+}
+
+export interface AddressEnv {
+  hash: string;
+  pathname: string;
+  search: string;
+  /** `history.state` of this entry. */
+  state: unknown;
+  replace: (state: unknown, url: string) => void;
+}
+
+/**
+ * The link from the phone line carries the incident and its token in the fragment, which never reaches a server log
+ * or a referrer. It is read once, then removed from the address bar; the join is kept in this history entry's state,
+ * so a reload mid-push still joins the same incident instead of starting a second coach.
+ */
+export function takeJoinFromAddress(env: AddressEnv): { join: JoinLink | null; lang: string | null } {
+  const fromHash = new URLSearchParams(env.hash.replace(/^#/, ''));
+  const join = joinFromParams(fromHash);
+  if (join) {
+    const lang = fromHash.get('lang');
+    env.replace({ naadiJoin: { ...join, lang } }, env.pathname + env.search);
+    return { join, lang };
+  }
+  const kept = (env.state as { naadiJoin?: { id?: unknown; token?: unknown; lang?: unknown } } | null)?.naadiJoin;
+  if (kept && typeof kept.id === 'string' && typeof kept.token === 'string' && LINK_PART.test(kept.id) && LINK_PART.test(kept.token)) {
+    return { join: { id: kept.id, token: kept.token }, lang: typeof kept.lang === 'string' ? kept.lang : null };
+  }
+  return { join: null, lang: null };
+}
+
+export interface JoinOptions {
+  sleep?: (ms: number) => Promise<void>;
+  /** The screen went away: stop retrying. */
+  stopped?: () => boolean;
+  /** Called once, the first time the server could not be asked: the screen shows one calm "Connecting..." line. */
+  onWaiting?: () => void;
+}
+
+/**
+ * The incident the Start button works on. With a link from the phone line it is that incident, never a new one,
+ * while a call may still be coaching. Only a 404 or 410 (the incident is gone) behaves as a fresh /coach2; any other
+ * failure is retried every 2 s, so a hiccup cannot start a second voice beside the call.
+ */
+export async function incidentForStart(fetchImpl: typeof fetch, lang: Lang, join: JoinLink | null, opts: JoinOptions = {}): Promise<PracticeIncident> {
+  if (!join) return createPracticeIncident(fetchImpl, lang);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let told = false;
+  for (;;) {
+    if (opts.stopped?.()) throw new Error('screen gone');
+    let status = 0;
+    const ctl = new AbortController();
+    try {
+      // The server's stream answers 404 for an incident or token it does not know. Only its status is read.
+      const res = await fetchImpl(`/api/agent/${encodeURIComponent(join.id)}/stream`, { headers: { 'x-incident-token': join.token }, signal: ctl.signal });
+      status = res.status;
+      void res.body?.cancel?.().catch(() => undefined);
+    } catch {
+      status = 0;
+    }
+    ctl.abort();
+    if (status === 200) return { id: join.id, token: join.token, leashToken: '' };
+    if (status === 404 || status === 410) return createPracticeIncident(fetchImpl, lang);
+    if (!told) {
+      told = true;
+      opts.onWaiting?.();
+    }
+    await sleep(2000);
+  }
+}
+
 export function langParam(v: string | null, saved: Lang | null): Lang {
   return isLang(v) ? v : (saved ?? 'en');
 }

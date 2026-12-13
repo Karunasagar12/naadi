@@ -11,7 +11,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
+import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, Outbox, reduceView, runStart, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -29,7 +29,7 @@ function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<R
   return fetch(input, { ...init, signal: init.signal ?? ctl.signal }).finally(() => clearTimeout(t));
 }
 
-export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string }) {
+export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; theme: string; join?: JoinLink | null }) {
   const [view, setView] = useState<LiveView>(initialView);
   const [connecting, setConnecting] = useState(false);
   const [leashToken, setLeashToken] = useState<string | null>(null);
@@ -130,7 +130,7 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     void wake.start();
     void runStart({
       mic,
-      createIncident: () => createPracticeIncident(timedFetch, lang),
+      createIncident: () => incidentForStart(timedFetch, lang, join, { stopped: () => disposed.current }),
       connect: (inc) =>
         connectAgent({
           incidentId: inc.id,
@@ -144,13 +144,16 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          fromCall: join !== null,
+          // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
+          onFloorFailed: () => connRef.current?.close(),
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
       onConnected: (conn, inc) => {
         connRef.current = conn;
         outbox.current.attach(conn);
-        setLeashToken(inc.leashToken);
+        setLeashToken(inc.leashToken || null);
         setConnecting(false);
       },
       onFallback: () => {

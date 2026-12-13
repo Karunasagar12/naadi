@@ -9,12 +9,15 @@ export interface MuteTarget {
 
 export interface MuterLike {
   muteFor(ms: number): void;
+  /** Keep the voice muted whatever else happens, until released (a page opened from a call link). */
+  hold?(on: boolean): void;
   setClip(playing: boolean): void;
   dispose(): void;
 }
 
 export class VoiceMuter implements MuterLike {
   private clip = false;
+  private held = false;
   private until = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -25,6 +28,11 @@ export class VoiceMuter implements MuterLike {
 
   setClip(playing: boolean) {
     this.clip = playing;
+    this.apply();
+  }
+
+  hold(on: boolean) {
+    this.held = on;
     this.apply();
   }
 
@@ -42,7 +50,7 @@ export class VoiceMuter implements MuterLike {
     clearTimeout(this.timer);
     this.timer = undefined;
     const left = this.until - this.now();
-    this.el.muted = this.clip || left > 0;
+    this.el.muted = this.held || this.clip || left > 0;
     if (left > 0) this.timer = setTimeout(() => this.apply(), left + 1);
   }
 }
