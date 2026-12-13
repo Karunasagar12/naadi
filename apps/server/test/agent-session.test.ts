@@ -210,8 +210,8 @@ describe('effects from the gate', () => {
     s.onClipEnded('POSITION');
     expect(plays()).toEqual(['POSITION']); // the spoken count has 8 s to itself first
     clock.advance(8100);
-    expect(plays()).toEqual(['POSITION']); // START is not played on the web coach: POSITION once is the only instruction clip
-    clock.advance(30_000);
+    expect(plays()).toEqual(['POSITION', 'START']);
+    s.onClipEnded('START');
     expect(store.get(incidentId)!.events.some((e) => e.kind === 'record' && e.record === 'cpr_started')).toBe(true);
     expect(outputs().at(-1)).toEqual({ ok: true });
   });
@@ -219,7 +219,7 @@ describe('effects from the gate', () => {
   it('timers run on the injected clock: the encouragement timer speaks through the voice', async () => {
     await toCpr();
     const before = sent().length;
-    clock.advance(30_000); // one short encouragement every 30 s on the web coach
+    clock.advance(18_000);
     const after = sent().slice(before);
     expect(after.some((m) => m.type === 'session.thinking.append' && m.content.includes(line('en', 'ENCOURAGE_1')))).toBe(true);
     expect(lastState().counting).toBe(true);
@@ -229,7 +229,7 @@ describe('effects from the gate', () => {
     make({ fixedLines: 'live' });
     await toCpr();
     const exact = sent().filter((m) => m.type === 'session.instructions.append' && String(m.content).startsWith('Read the following exactly'));
-    expect(exact.some((m) => m.content.includes(line('en', 'POSITION')))).toBe(true);
+    expect(exact.some((m) => m.content.includes(line('en', 'START')))).toBe(true);
     expect(plays()).toEqual([]);
   });
 
@@ -656,7 +656,6 @@ describe('robustness', () => {
 
   it('close is idempotent, clears every timer, and ignores later input', async () => {
     await toCpr();
-    clock.advance(9000); // the one-off logging timers of the utterances have run (there is one clip fewer to pace on the web coach)
     s.close();
     s.close();
     expect(clock.pending()).toBe(0);
@@ -1040,10 +1039,12 @@ describe('second review', () => {
       await begin();
       await say('he is not breathing');
       await tool('start_compressions');
-      clock.advance(6000); // the first clip is slow to finish
+      clock.advance(20_000); // the first clip is slow to finish
       s.onClipEnded('POSITION');
-      clock.advance(500);
-      await say('Put the phone down on speaker. Kneel beside them. Put the heel of your hand in the centre of the chest, your other hand on top. Keep your arms straight.');
+      clock.advance(9000); // (START waited for the spoken count's 8 s)
+      expect(s.playingClip).toBe('START');
+      clock.advance(3000);
+      await say('Push down hard and fast with the beat. Let the chest come back up each time.');
       expect((s as any).lastUtt.fromCaller).toBe(false);
     });
 
@@ -1099,9 +1100,13 @@ describe('second review', () => {
       await say('he is not breathing');
       await tool('start_compressions');
       clock.advance(1000);
-      s.onClipEnded('POSITION'); // ended now
+      s.onClipEnded('POSITION');
+      clock.advance(8100);
+      expect(s.playingClip).toBe('START');
+      clock.advance(2000);
+      s.onClipEnded('START'); // ended now
       const endedAt = clock.now();
-      const line = 'Put the phone down on speaker. Kneel beside them. Put the heel of your hand in the centre of the chest, your other hand on top. Keep your arms straight.';
+      const line = 'Push down hard and fast with the beat. Let the chest come back up each time.';
       clock.advance(2200); // speech began 1.3 s after the line ended
       await say(line);
       expect((s as any).lastUtt.at).toBeGreaterThan(endedAt + 300);
@@ -2207,7 +2212,7 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
       await s.start('OFFER_SDP', { cprRunning: true });
       fake.sideband.emit({ type: 'session.started' });
       const before = sent().length;
-      clock.advance(30_000);
+      clock.advance(18_000);
       expect(sent().slice(before).some((m) => m.type === 'session.thinking.append' && m.content.includes(line('en', 'ENCOURAGE_1')))).toBe(true);
       await say('stop now');
       expect(lastState().counting).toBe(true);
@@ -2651,7 +2656,7 @@ describe('instruction clips are paced once compressions run', () => {
     clock.advance(7900);
     expect(plays()).toEqual(['POSITION']);
     clock.advance(300);
-    expect(plays()).toEqual(['POSITION']); // START is never played on the web coach
+    expect(plays()).toEqual(['POSITION', 'START']);
   });
 
   it('the confirming question still jumps the queue while an instruction clip waits', async () => {
@@ -2659,6 +2664,7 @@ describe('instruction clips are paced once compressions run', () => {
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
     s.onClipEnded('POSITION');
+    expect(s.clipsWaiting).toBeGreaterThan(0);
     await say('he is breathing now');
     expect(plays().at(-1)).toBe('ASK_STOP_BREATHING');
     expect(plays()).not.toContain('START');

@@ -79,7 +79,6 @@ const REASK_Q: Record<'en' | 'hi', Record<string, string>> = {
 };
 /** A question is followed by at least this much real silence (since the end of coach audio) before it is asked again. */
 export const REASK_AFTER_SILENCE_MS = 10_000;
-export const ENCOURAGE_EVERY_MS = 30_000;
 const NOT_SURE_RE = /not sure|don'?t know|do not know|unsure|gasp|snor|खर्राटे|हाँफ|हांफ|पता नहीं|पक्का नहीं|pata nahi/i;
 const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
 const VOICE_WAIT_MAX_MS = 6000;
@@ -2410,7 +2409,7 @@ export class AgentSession {
           this.startTimer('answer', e.timeoutMs, true);
           break;
         case 'timer':
-          this.startTimer(e.id, e.id === 'confirm' && this.textBrain ? Math.max(e.ms, TEXT_CONFIRM_MS) : e.id === 'encourage' && this.freeFlow() ? Math.max(e.ms, ENCOURAGE_EVERY_MS) : e.ms, e.afterSpeech === true);
+          this.startTimer(e.id, e.id === 'confirm' && this.textBrain ? Math.max(e.ms, TEXT_CONFIRM_MS) : e.ms, e.afterSpeech === true);
           break;
         case 'clearTimer':
           this.clearTimer(e.id);
@@ -2445,8 +2444,6 @@ export class AgentSession {
     if (this.freeFlow() && id === 'ALERT_PRACTICE') return;
     // The opening questions are never asked again once compressions run (a re-asked "are they responding?" over the count).
     if ((this.transport || this.freeFlow()) && this.agent.coach.beatOn && (id === 'ASK_RESPONSIVE' || id === 'ASK_BREATHING')) return;
-    // On the web coach the only instruction clip once compressions run is POSITION, once: START repeats what the voice already says.
-    if (this.freeFlow() && id === 'START') return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
       this.confirmText.set(confirmationId, text);
