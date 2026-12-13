@@ -64,7 +64,7 @@ export const INTENTS: Intent[] = [
   'REPEAT',
 ];
 
-export type LineId =
+export type BaseLineId =
   | 'GREETING'
   /** The agent coach's calm opening before the first question (en and hi; the other languages carry their GREETING text and never play it). */
   | 'REASSURE'
@@ -101,7 +101,45 @@ export type LineId =
   | 'AMBULANCE_COMING'
   | 'HOSPITAL_READY';
 
-export const LINE_IDS: LineId[] = [
+/**
+ * The agent coach's own short lines for the English and Hindi web sessions on /coach2: one action per line, played in order.
+ * They are not part of LINE_IDS (so the original coach never preloads them and the voice warm-up never generates them), and the
+ * other six languages have none: `line()` answers with the base line they stand for.
+ */
+export type CalmLineId =
+  | 'CALM_OPEN'
+  | 'CALM_TAP'
+  | 'CALM_ASK_RESPONSIVE'
+  | 'CALM_LOOK'
+  | 'CALM_ASK_BREATHING'
+  | 'CALM_FLAT'
+  | 'CALM_KNEEL'
+  | 'CALM_HANDS'
+  | 'CALM_START'
+  | 'CALM_ENCOURAGE_3'
+  | 'CALM_GUIDE_RESPONSIVE'
+  | 'CALM_GUIDE_BREATHING';
+
+export type LineId = BaseLineId | CalmLineId;
+
+export const CALM_LINE_IDS: CalmLineId[] = [
+  'CALM_OPEN',
+  'CALM_TAP',
+  'CALM_ASK_RESPONSIVE',
+  'CALM_LOOK',
+  'CALM_ASK_BREATHING',
+  'CALM_FLAT',
+  'CALM_KNEEL',
+  'CALM_HANDS',
+  'CALM_START',
+  'CALM_ENCOURAGE_3',
+  'CALM_GUIDE_RESPONSIVE',
+  'CALM_GUIDE_BREATHING',
+];
+
+export const isCalmLineId = (id: string): id is CalmLineId => (CALM_LINE_IDS as string[]).includes(id);
+
+export const LINE_IDS: BaseLineId[] = [
   'GREETING',
   'REASSURE',
   'ASK_RESPONSIVE',
