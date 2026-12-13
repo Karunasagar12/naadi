@@ -103,7 +103,7 @@ async function toCpr() {
   const st = openStream(a.id!, a.key!);
   await st.opened;
   st.send(START);
-  await until(() => fake.liveSockets.length === 1 && live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency coach')));
+  await until(() => fake.liveSockets.length === 1 && live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency line')));
   live().emitAudio(Buffer.alloc(160, 0x10)); // the operator's opening is heard
   fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check: an emergency
   say('my father collapsed and he is not breathing');
@@ -225,7 +225,7 @@ describe('the stream socket', () => {
     st.send(START);
     await until(() => fake.liveSockets.length === 1);
     expect(live().session.audio.format).toEqual({ type: 'audio/pcmu', rate: 8000 });
-    await until(() => live().sent.some((m) => String(m.content ?? '').includes("Naadi emergency coach. Tell me what's happened.")));
+    await until(() => live().sent.some((m) => String(m.content ?? '').includes("Naadi emergency line, this is a demo. What's your emergency?")));
     st.send({ event: 'media', streamId: 'S1', media: { payload: Buffer.alloc(160, 0xaa).toString('base64') } });
     await until(() => live().audioIn.length === 1);
     live().emitAudio(Buffer.alloc(160, 0x10));
@@ -373,7 +373,7 @@ describe('webhook replay and the stream key', () => {
     await st.opened;
     st.send({ event: 'start', start: { callId: 'OTHER-9', streamId: 'S1' } });
     await until(() => st.isClosed());
-    expect(live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency coach'))).toBe(false);
+    expect(live().sent.some((m) => String(m.content ?? '').includes('Naadi emergency line'))).toBe(false);
     expect(vobiz.hangups).toContain('REAL-1');
     expect(vobiz.hangups).not.toContain('OTHER-9');
   });

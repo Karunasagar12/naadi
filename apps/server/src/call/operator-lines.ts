@@ -17,6 +17,10 @@ export interface OperatorLineSet {
   /** Said when the silence goes on (and for a caller turn the voice did not answer in time). */
   stillHere: string;
   endNotEmergency: string;
+  /** On an adult collapse, in this order: sending an ambulance (part of the demonstration), CPR meanwhile, the texted link, staying on the line. Read if the voice says nothing in 2.5 s. */
+  dispatch: string;
+  /** The same without the texted link (no number to text). */
+  dispatchNoText: string;
   /** No transcript of the caller ever arrived: the operator says so, and points to the text link and 108. */
   cannotHear: string;
   /** Another kind of emergency (chest pain while awake, an accident, bleeding...): nothing is dispatched, nothing is promised. */
@@ -34,12 +38,14 @@ export interface OperatorLineSet {
 
 export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
   en: {
-    opening: "Naadi emergency coach. Tell me what's happened.",
+    opening: "Naadi emergency line, this is a demo. What's your emergency?",
     sms: 'Naadi CPR coach. Open:',
     dropped: 'Call dropped. Open:',
     firstQuestion: 'Is someone hurt, or has someone collapsed?',
     stillHere: "I'm still here. Tell me what's happened.",
     endNotEmergency: 'This line is only for emergencies. If you need an ambulance, call 108. Goodbye.',
+    dispatch: "Okay. I'm sending an ambulance to you now. Until it arrives, he needs CPR, and I'll get you through it. I've just texted a link to this phone. Open it and the coach will walk you through every step. I'm staying on the line with you.",
+    dispatchNoText: "Okay. I'm sending an ambulance to you now. Until it arrives, he needs CPR, and I'll get you through it. I'm staying on the line with you.",
     cannotHear: "I can't hear you well. Please open the text message I'm sending, or call 108.",
     otherEmergency: 'This line only coaches CPR for someone who has collapsed. For this, please call 108 or 112 right now.',
     childPatient: 'This coach is for adults only. Call 108 or 112 right now and stay on the line with them.',
@@ -49,13 +55,15 @@ export const OPERATOR_LINES: Record<'en' | 'hi', OperatorLineSet> = {
     timeLimit: 'Keep pushing. Call back if you need me.',
   },
   hi: {
-    opening: 'नादी इमरजेंसी कोच। बताइए, क्या हुआ?',
+    opening: 'नादी इमरजेंसी लाइन, यह एक डेमो है। आपकी क्या इमरजेंसी है?',
     // Roman letters on purpose: Devanagari would make the text UCS-2 (70 characters a segment), and a second segment was dropped by the carrier.
     sms: 'Naadi CPR coach. Open:',
     dropped: 'Call dropped. Open:',
     firstQuestion: 'क्या कोई घायल है, या कोई गिर गया है?',
     stillHere: 'मैं यहीं हूँ। बताइए, क्या हुआ?',
     cannotHear: 'मुझे आपकी आवाज़ साफ़ नहीं आ रही। कृपया मेरे भेजे टेक्स्ट संदेश का लिंक खोलिए, या 108 पर कॉल कीजिए।',
+    dispatch: 'ठीक है। मैं अभी आपके लिए एम्बुलेंस भेज रही हूँ। जब तक वह नहीं आती, उन्हें सीपीआर चाहिए, और मैं आपको करवाऊँगी। मैंने इस फ़ोन पर एक लिंक भेजा है। उसे खोलिए, कोच हर कदम बताएगा। मैं लाइन पर आपके साथ हूँ।',
+    dispatchNoText: 'ठीक है। मैं अभी आपके लिए एम्बुलेंस भेज रही हूँ। जब तक वह नहीं आती, उन्हें सीपीआर चाहिए, और मैं आपको करवाऊँगी। मैं लाइन पर आपके साथ हूँ।',
     endNotEmergency: 'यह लाइन सिर्फ़ आपातकाल के लिए है। एम्बुलेंस चाहिए तो 108 पर कॉल कीजिए। नमस्ते।',
     otherEmergency: 'यह लाइन सिर्फ़ उस इंसान के लिए सीपीआर सिखाती है जो गिर पड़ा हो। इसके लिए अभी 108 या 112 पर कॉल कीजिए।',
     childPatient: 'यह कोच सिर्फ़ बड़ों के लिए है। अभी 108 या 112 पर कॉल कीजिए और उनके साथ बने रहिए।',

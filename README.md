@@ -61,6 +61,8 @@ flowchart LR
 
 The web coach also works with no phone call at all: open `/coach2` and press Start.
 
+On the phone line the operator opens with "Naadi emergency line, this is a demo" and, on an adult collapse, says an ambulance is being sent, as part of the demonstration: nothing is dispatched. The simulated ambulance appears in the practice incident (the same simulated 108 network, labelled simulated), and the web coach tells the caller that emergency services are on their way.
+
 ## Architecture
 
 ```mermaid

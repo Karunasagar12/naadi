@@ -159,6 +159,7 @@ const SCENES: Record<string, string[]> = {
   g: ['He is responding, please send help!', 'Okay.'],
   h: ['Hello?', 'Hello?', 'Hello, can you hear me?'],
   i: ['My father collapsed and he is not breathing!', 'Okay, I am doing it.'],
+  j: ['My father collapsed, he is not breathing!', 'Is an ambulance really coming?', 'Okay, I am doing it.'],
 };
 const L = SCENES[scenario]!;
 const clips = await Promise.all(L.map((t, i) => tts(t, String(i))));

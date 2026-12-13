@@ -89,7 +89,7 @@ describe('rehearsal 2 prompts', () => {
   it('Live instructions: never count aloud, never promise help or recovery, never ask the stop questions, one short sentence', () => {
     const en = cfg.instructions as string;
     expect(en).toMatch(/never count aloud/i);
-    expect(en).toMatch(/help is on the way/i);
+    expect(en).toMatch(/emergency services are on their way/i);
     expect(en).toMatch(/ambulance/i);
     expect(en).toMatch(/will be fine/i);
     expect(en).toMatch(/one short sentence/i);
@@ -97,7 +97,7 @@ describe('rehearsal 2 prompts', () => {
   it('the backend instructions carry the same speech rules', () => {
     const b = cfg.delegation.responses.instructions as string;
     expect(b).toMatch(/never count aloud/i);
-    expect(b).toMatch(/help is on the way/i);
+    expect(b).toMatch(/emergency services are on their way/i);
   });
   it('the Decisions triggers ask the situation question as well as the reply question', () => {
     const q = cfg.triggers[0].decisions.questions as any[];
@@ -158,7 +158,7 @@ describe('coach test fixes: language, solo caller, brevity', () => {
     });
     it(`${lang}: brevity rules`, () => {
       expect(live(lang)).toMatch(/one short sentence per reply, and never the same sentence twice/);
-      expect(live(lang)).toMatch(/108 has been called at most once/);
+      expect(live(lang)).toMatch(/ambulance is on the way at most once/);
       expect(live(lang)).toMatch(/within 90 seconds/);
       expect(live(lang)).toMatch(/coughing, movement, eyes opening/);
     });

@@ -31,6 +31,7 @@ let sock: ReturnType<typeof liveSocket>;
 let closing: string[];
 let convo: Array<Record<string, any>>;
 let n = 0;
+let dispatches = 0;
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'naadi-conv-'));
@@ -44,7 +45,8 @@ beforeEach(() => {
   s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip', convo: (l: any) => void convo.push(l) });
   sock = liveSocket();
   const tr: AgentTransport = { kind: 'call', sayFixed: () => new Promise(() => {}), mute: () => {}, close: () => {}, closeWithLine: async (text) => void closing.push(text) };
-  const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000 });
+  const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000, dispatch: () => void dispatches++ });
+  dispatches = 0;
   s.startCall(sock.sb, tr, { sessionId: 'live_c', operator: op });
 });
 afterEach(() => {
@@ -264,7 +266,7 @@ describe('other emergencies, children and the awake patient', () => {
   });
 
   it('the honest opening and the not-108 answer are written in both languages', () => {
-    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency line, this is a demo. What's your emergency?");
     expect(OPERATOR_LINES.en.notA108).toBe("No. I'm an automated CPR coach. For an ambulance call 108.");
     for (const k of ['otherEmergency', 'childPatient', 'notA108'] as const) expect(OPERATOR_LINES.hi[k].length).toBeGreaterThan(10);
   });
@@ -381,5 +383,23 @@ describe('the Live voice leads by report_situation (no transcripts needed)', () 
     expect(s.agentState.coach.beatOn).toBe(false);
     expect(lastOut()).toMatchObject({ ok: false, reason: 'wrong_phase' });
     expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+  });
+});
+
+
+describe('the demonstration dispatch on an adult collapse', () => {
+  it('the operator is told the four points in order, the simulated ambulance is dispatched once, and the link is texted', async () => {
+    await caller("my father collapsed, he's not breathing", { choice: 'collapse_not_breathing' });
+    const hint = thinking().find((t) => /sending an ambulance to you now/.test(t))!;
+    expect(hint).toBeTruthy();
+    const order = ['sending an ambulance', 'he needs CPR', 'texted a link', 'staying on the line'].map((x) => hint.indexOf(x));
+    expect(order.every((x) => x >= 0) && [...order].sort((a, b) => a - b).join() === order.join()).toBe(true);
+    expect(dispatches).toBe(1);
+    expect(sms.sent).toHaveLength(1);
+  });
+  it('other emergencies and children get no pretend dispatch', async () => {
+    await caller('my baby is not breathing', { choice: 'child' });
+    expect(dispatches).toBe(0);
+    expect(thinking().some((t) => /sending an ambulance/.test(t))).toBe(false);
   });
 });

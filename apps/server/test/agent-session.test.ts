@@ -2374,10 +2374,10 @@ describe('free flow: calm opening, a more agentic middle', () => {
     await toCpr();
     clock.advance(25_000);
     expect(ledgerTools()).toContain('coach_action:ok');
-    expect(hasHint(/called 108/)).toBe(true);
-    const n = thinking().filter((x) => /called 108/.test(x)).length;
+    expect(hasHint(/Is an ambulance on the way\?/)).toBe(true);
+    const n = thinking().filter((x) => /Is an ambulance on the way/.test(x)).length;
     clock.advance(60_000);
-    expect(thinking().filter((x) => /called 108/.test(x)).length).toBe(n);
+    expect(thinking().filter((x) => /Is an ambulance on the way/.test(x)).length).toBe(n);
     expect(lastState().phase).toBe('CPR');
     expect(lastState().counting).toBe(true);
   });
@@ -2556,7 +2556,7 @@ describe('free flow: calm opening, a more agentic middle', () => {
   it('the 108 question is asked once and not again; the swap question not within 90 s, and not once a second person is already helping', async () => {
     await toCpr();
     clock.advance(30_000); // the server asks about 108 by itself after about 20 s
-    expect(thinking().filter((t) => /called 108/.test(t))).toHaveLength(1);
+    expect(thinking().filter((t) => /Is an ambulance on the way/.test(t))).toHaveLength(1);
     await say('okay');
     await tool('coach_action', { action: 'ask_108' });
     expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'already_known_or_asked' });
@@ -3381,5 +3381,62 @@ describe('connected Live session: the Live voice says everything, and a voice-as
     await say('he is breathing now');
     expect(instr().some((t) => /Read the following exactly/.test(t) && /breathing normally/.test(t))).toBe(false); // no voice ask
     expect(of('play').some((e) => e.data.confirmationId !== undefined)).toBe(true);
+  });
+});
+
+describe('help on the way (web coach)', () => {
+  const thinkingNow = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+  const reassurances = () => thinkingNow().filter((t) => /emergency services are on their way/i.test(t) && /great job/.test(t));
+  const asks = () => thinkingNow().filter((t) => /Is an ambulance on the way\?/.test(t));
+
+  it('a session opened from a call never asks about 108, says help_dispatched, and reassures at most once every 45 s', async () => {
+    await begin();
+    (s as any).hadCall = true; // the incident has a call: the floor handover path
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    drainClips();
+    clock.advance(25_000);
+    expect(asks()).toHaveLength(0);
+    expect(reassurances().length).toBe(1);
+    clock.advance(30_000);
+    expect(reassurances().length).toBe(1); // not again within 45 s
+    clock.advance(30_000);
+    expect(reassurances().length).toBe(2);
+    expect(asks()).toHaveLength(0);
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'help_already_on_the_way' });
+    await tool('session_facts');
+    expect(outputs().at(-1)).toMatchObject({ help_dispatched: true });
+    expect(sent().some((m) => m.type === 'session.instructions.append' && /help on the way/.test(String(m.content)))).toBe(true);
+  });
+
+  it('a direct session asks once, early: "Is an ambulance on the way?"; a yes means help is on the way and it reassures', async () => {
+    await toCpr();
+    clock.advance(25_000);
+    expect(asks()).toHaveLength(1);
+    expect(reassurances()).toHaveLength(0);
+    await say('yes');
+    clock.advance(70_000);
+    expect(asks()).toHaveLength(1);
+    expect(reassurances().length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('no answer within 15 s counts as yes', async () => {
+    await toCpr();
+    clock.advance(25_000);
+    clock.advance(20_000);
+    clock.advance(30_000);
+    expect(reassurances().length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a no gets "Call 108 on another phone..." once, never a reassurance, and the question is never raised again', async () => {
+    await toCpr();
+    clock.advance(25_000);
+    await say('no, nobody has');
+    expect(thinkingNow().filter((t) => /Call 108 on another phone if you can, or ask someone to\. Keep pushing\./.test(t))).toHaveLength(1);
+    clock.advance(180_000);
+    expect(reassurances()).toHaveLength(0);
+    expect(asks()).toHaveLength(1);
+    expect(thinkingNow().filter((t) => /Call 108 on another phone/.test(t))).toHaveLength(1);
   });
 });

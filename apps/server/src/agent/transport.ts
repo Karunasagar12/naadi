@@ -39,6 +39,8 @@ export interface OperatorHooks {
   shortAddress(): string;
   closingLine(reason: 'not_emergency' | 'other_emergency', lang: Lang): string;
   reminder(): string;
+  /** The demonstration dispatch: the simulated ambulance for this practice incident (nothing real is sent). */
+  dispatchSimulated?(): void;
 }
 
 /** Who holds the floor: the only transport whose caller audio, tool calls and speech count. */

@@ -757,6 +757,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- phone line ----------
 
   registerCallRoutes({
+    // The demonstration dispatch on the phone line: the same simulated event the console's dispatch button writes, practice incidents only.
+    dispatchSimulated: (id) => {
+      const inc = store.get(id);
+      if (inc && inc.mode === 'practice' && !inc.ended) sim.act(inc, 'dispatch_ambulance');
+    },
     app,
     config,
     store,
