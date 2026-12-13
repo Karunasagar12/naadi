@@ -108,15 +108,10 @@ describe('verifyWebhook logs one line only when it refuses, and decides as befor
     }
   });
 
-  it('names no_token, no_timestamp, stale_timestamp, replayed_nonce and nonce_table_full', () => {
+  it('names no_token, stale_timestamp, replayed_nonce and nonce_table_full', () => {
     let o = lines();
     expect(realVobiz({ authId: 'A', authToken: '', now: () => NOW }).verifyWebhook(good(), form, URL_, o.ctx)).toBe(false);
     expect(o.l[0]).toContain('step=no_token');
-
-    const nots = { CallUUID: 'c' };
-    o = lines();
-    expect(mk().verifyWebhook({ ...good(), 'x-vobiz-signature': signV1(TOKEN, URL_, nots) }, nots, URL_, o.ctx)).toBe(false);
-    expect(o.l[0]).toContain('step=no_timestamp');
 
     const old = { timestamp: String(Math.floor(NOW / 1000) - 3600) };
     o = lines();
@@ -134,6 +129,14 @@ describe('verifyWebhook logs one line only when it refuses, and decides as befor
     o = lines();
     expect(v.verifyWebhook({ ...good(), 'x-vobiz-signature-v3': signV3(TOKEN, URL_, n2), 'x-vobiz-signature-v3-nonce': n2 }, form, URL_, o.ctx)).toBe(false);
     expect(o.l[0]).toContain('step=nonce_table_full');
+  });
+
+  it('every refusal carries the shapes of SessionStart, EndTime, StartTime and AnswerTime, never their values', () => {
+    const f = { ...form, SessionStart: '2026-12-14 10:00:00', EndTime: '1765700000', StartTime: '', Event: 'Hangup' };
+    const out = diagnoseWebhook({ token: TOKEN, step: 'v1_mismatch', headers: good(), form: f, url: URL_, now: NOW });
+    expect(out).toContain('SessionStart=dddd-dd-dd dd:dd:dd EndTime=digits(10) StartTime=empty AnswerTime=absent');
+    expect(out).not.toContain('2026-12-14');
+    expect(out).not.toContain('1765700000');
   });
 
   it('a throwing logger never changes the decision', () => {

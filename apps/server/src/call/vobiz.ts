@@ -22,8 +22,10 @@ export type Headers = Record<string, string | string[] | undefined>;
  * compares against. Passing it never changes the accept/reject decision.
  */
 export interface VerifyContext {
-  /** Called with ONE secret-free line, only when the webhook is refused. */
+  /** Called with ONE secret-free line when the webhook is refused (and for the one-line warning when no time field could be read). */
   log?: (line: string) => void;
+  /** Called with ONE secret-free line when the webhook is accepted. */
+  info?: (line: string) => void;
   /** The request's Host header (for the host_header_based candidate). */
   host?: string;
   /** The request's raw query string, without the `?` (for the with_query_string candidate). */
@@ -134,7 +136,7 @@ export function diagnoseWebhook(i: DiagnoseInput): string {
   const raw = i.form.timestamp;
   let ts = 'absent';
   if (raw !== undefined) {
-    const at = stampMs(raw);
+    const at = parseTime(raw, i.now);
     ts = `${stampShape(raw)} age_s=${Number.isFinite(at) ? Math.round((i.now - at) / 1000) : 'n/a'}`;
   }
 
@@ -167,6 +169,7 @@ export function diagnoseWebhook(i: DiagnoseInput): string {
     `len_v1=${lenOf('x-vobiz-signature')} len_v2=${lenOf('x-vobiz-signature-v2')} len_v3=${lenOf('x-vobiz-signature-v3')}`,
     `nonce_headers=${nonceHeaders.map((n) => `${n}:${lenOf(n)}`).join(',') || 'none'}`,
     `timestamp=${ts}`,
+    shapesOf(i.form),
     `signed_url=${baseUrl(i.url)}`,
     `v1_match=${list(v1)} v2_match=${list(v2)} v3_match=${list(v3)}`,
   ].join(' ');
@@ -180,15 +183,58 @@ export interface RealVobizOptions {
   now?: () => number;
   /** How many nonces are remembered (each for 24 hours). Full of unexpired ones: nothing more is accepted. */
   maxNonces?: number;
+  /** The longest one call may last, in ms: bounds how old a hang-up's SessionStart may be. Default 20 minutes. */
+  callMaxMs?: number;
 }
 
-/** Vobiz's `timestamp` field as milliseconds: seconds, milliseconds or an ISO date. NaN if it is none of them. */
-function stampMs(raw: string): number {
-  if (/^\d{9,16}$/.test(raw)) {
-    const n = Number(raw);
+const IST_MS = 5.5 * 3600_000;
+
+/**
+ * A time field as epoch milliseconds: epoch seconds, epoch millis, ISO 8601, or "YYYY-MM-DD HH:MM:SS" with an optional
+ * fraction. Without a zone the clock time is tried as UTC and as IST (+05:30) and the one closer to `nowMs` is taken.
+ * NaN if it is none of those.
+ */
+export function parseTime(raw: string | undefined, nowMs: number): number {
+  if (raw === undefined) return NaN;
+  const r = raw.trim();
+  if (/^\d{9,16}$/.test(r)) {
+    const n = Number(r);
     return n > 1e12 ? n : n * 1000;
   }
-  return /^\d{4}-\d\d-\d\d/.test(raw) ? Date.parse(raw) : NaN;
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?\s*(Z|[+-]\d\d:?\d\d)?$/.exec(r);
+  if (!m) return NaN;
+  const ms = m[7] ? Number(`0.${m[7]}`) * 1000 : 0;
+  const clock = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])) + Math.floor(ms);
+  if (!Number.isFinite(clock)) return NaN;
+  if (m[8]) {
+    if (m[8] === 'Z') return clock;
+    const sign = m[8][0] === '-' ? -1 : 1;
+    const hh = Number(m[8].slice(1, 3));
+    const mm = Number(m[8].slice(-2));
+    return clock - sign * (hh * 60 + mm) * 60_000;
+  }
+  const asUtc = clock;
+  const asIst = clock - IST_MS;
+  return Math.abs(nowMs - asIst) < Math.abs(nowMs - asUtc) ? asIst : asUtc;
+}
+
+/** The SHAPE of a value, never the value: its digit count, or a pattern such as dddd-dd-dd dd:dd:dd. */
+export function shapeOf(raw: string | undefined): string {
+  if (raw === undefined) return 'absent';
+  if (raw === '') return 'empty';
+  if (/^\d+$/.test(raw)) return `digits(${raw.length})`;
+  return raw.slice(0, 40).replace(/[0-9A-Za-z]/g, (c) => (/\d/.test(c) ? 'd' : c === 'T' || c === 'Z' ? c : 'a')) + (raw.length > 40 ? '...' : '');
+}
+
+const TIME_FIELDS = ['SessionStart', 'EndTime', 'StartTime', 'AnswerTime'] as const;
+const shapesOf = (form: Record<string, string>) => TIME_FIELDS.map((k) => `${k}=${shapeOf(form[k])}`).join(' ');
+
+/** Only a plain event name is ever written to a log. */
+const eventName = (form: Record<string, string>) => (form.Event && /^[A-Za-z_]{1,30}$/.test(form.Event) ? form.Event : 'other');
+
+/** The one INFO line for an accepted webhook: the event name and the shapes of its time fields, no values. */
+export function acceptedLine(form: Record<string, string>): string {
+  return `vobiz webhook accepted event=${eventName(form)} ${shapesOf(form)}`;
 }
 
 export function realVobiz(o: RealVobizOptions): VobizClient {
@@ -197,17 +243,38 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
   const maxNonces = o.maxNonces ?? 20_000;
   const nonces = new Map<string, number>();
 
-  /** The decision: null when the webhook is accepted (and its nonce remembered), else the first step that failed. */
+  /** Set by `check` when the webhook was accepted with no readable time field: the names of the fields tried. */
+  let noTime: string[] | null = null;
+
+  /**
+   * The decision: null when the webhook is accepted (and its nonce remembered), else the first step that failed.
+   * Freshness comes from what Vobiz really sends, all of it covered by V1: `timestamp` if present and readable (five
+   * minutes), else SessionStart (an Answer, five minutes) or EndTime / SessionStart (a hang-up). If none of them can be
+   * read the signatures and the fresh nonce decide, and `noTime` says so for one warning line.
+   */
   function check(headers: Headers, form: Record<string, string>, url: string, t: number): RefusalStep | null {
+    noTime = null;
     if (!o.authToken) return 'no_token';
     const nonce = first(headers['x-vobiz-signature-v3-nonce']);
     if (!nonce || nonce.length > 100) return 'no_nonce';
     if (!sameSig(first(headers['x-vobiz-signature']), signV1(o.authToken, url, form))) return 'v1_mismatch';
     if (!sameSig(first(headers['x-vobiz-signature-v3']), signV3(o.authToken, url, nonce))) return 'v3_mismatch';
-    // Vobiz's callbacks carry a `timestamp` (covered by V1). Without it nothing bounds a replay: refused.
-    const at = form.timestamp === undefined ? NaN : stampMs(form.timestamp);
-    if (!Number.isFinite(at)) return 'no_timestamp';
-    if (Math.abs(t - at) > 5 * 60_000) return 'stale_timestamp';
+    const FIVE = 5 * 60_000;
+    const within = (at: number, ms: number) => Math.abs(t - at) <= ms;
+    const ts = parseTime(form.timestamp, t);
+    const ss = parseTime(form.SessionStart, t);
+    const end = parseTime(form.EndTime, t);
+    const hangup = baseUrl(url).endsWith('/hangup');
+    if (Number.isFinite(ts)) {
+      if (!within(ts, FIVE)) return 'stale_timestamp';
+    } else if (hangup) {
+      if (Number.isFinite(end) || Number.isFinite(ss)) {
+        const ok = (Number.isFinite(end) && within(end, FIVE)) || (Number.isFinite(ss) && within(ss, (o.callMaxMs ?? 20 * 60_000) + FIVE));
+        if (!ok) return 'stale_timestamp';
+      } else noTime = ['timestamp', 'EndTime', 'SessionStart'].filter((k) => form[k] !== undefined);
+    } else if (Number.isFinite(ss)) {
+      if (!within(ss, FIVE)) return 'stale_timestamp';
+    } else noTime = ['timestamp', 'SessionStart'].filter((k) => form[k] !== undefined);
     for (const [k, seen] of nonces) if (t - seen > NONCE_MS) nonces.delete(k);
     if (nonces.has(nonce)) return 'replayed_nonce';
     if (nonces.size >= maxNonces) return 'nonce_table_full';
@@ -232,7 +299,19 @@ export function realVobiz(o: RealVobizOptions): VobizClient {
     verifyWebhook(headers, form, url, ctx) {
       const t = now();
       const step = check(headers, form, url, t);
-      if (step === null) return true;
+      if (step === null) {
+        try {
+          if (noTime && ctx?.log) {
+            // Shapes only: which time fields arrived and what they look like, so the next round is not blind.
+            const tried = ['timestamp', 'SessionStart', 'EndTime'].map((k) => `${k}=${shapeOf(form[k])}`).join(' ');
+            ctx.log(`vobiz webhook accepted without a readable time field (signatures and nonce decided): ${tried}`);
+          }
+          ctx?.info?.(acceptedLine(form));
+        } catch {
+          /* logging never changes the decision */
+        }
+        return true;
+      }
       if (ctx?.log) {
         try {
           ctx.log(diagnoseWebhook({ token: o.authToken, step, headers, form, url, now: t, ...(ctx.host ? { host: ctx.host } : {}), ...(ctx.query ? { query: ctx.query } : {}) }));
