@@ -138,7 +138,7 @@ export class CallBridge implements AgentTransport {
   // ----- call log and the caller's turns
   private streamAt = 0;
   private firstAudioLogged = false;
-  private callerTurn: { start: number; lastLoud: number; loudMs: number; bargeMs: number; barged: boolean } | null = null;
+  private callerTurn: { start: number; lastLoud: number; loudMs: number; bargeMs: number; barged: boolean; words0: number } | null = null;
   /** A finished caller turn waiting for the operator's first audio after it. */
   private awaiting: { dur: number; endAt: number } | null = null;
   private fallbackUsed = false;
@@ -489,7 +489,7 @@ export class CallBridge implements AgentTransport {
         this.event('caller_turn', { dur_ms: this.awaiting.dur, reply_ms: 'none', reply: 'none' });
         this.awaiting = null;
       }
-      this.callerTurn = { start: t, lastLoud: t, loudMs: 0, bargeMs: 0, barged: false };
+      this.callerTurn = { start: t, lastLoud: t, loudMs: 0, bargeMs: 0, barged: false, words0: this.d.agent.transcriptWords };
       this.fallbackUsed = false; // a fallback line counts for the reply to the turn that was open when it was sent
     }
     const turn = this.callerTurn;
@@ -516,7 +516,7 @@ export class CallBridge implements AgentTransport {
     if (c.loudMs >= CALLER_HEARD_MS) this.d.agent.callerHeard();
     // A turn of 500 ms or more with no transcript words within 4 s: say so in the log.
     if (c.loudMs >= 500) {
-      const before = this.d.agent.transcriptWords;
+      const before = c.words0; // words that arrived while the caller was still speaking count too
       const dur = Math.round(c.lastLoud - c.start);
       this.d.timers.set(() => {
         if (!this.finished && this.d.agent.transcriptWords === before) this.event('transcript_missing', { dur_ms: dur });
