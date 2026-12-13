@@ -49,6 +49,8 @@ export const SCENARIOS = {
   'flow-b':       { langs: ['en'], secs: 90, steps: openLate([{ say: 'deep', afterCounting: 8 }, { say: 'mouth', afterCounting: 24 }, { say: 'arms', afterCounting: 40 }]) },
   // The owner's phone test: a lost caller. Spoken after the first question, 10 s apart.
   'lost':         { langs: ['en'], secs: 70, steps: [{ say: 'dontKnow', at: 10 }, { say: 'pleaseHelp', at: 20 }, { say: 'fell', at: 30 }, { say: 'notBreathing', at: 40 }] },
+  // The same lost caller with exactly the three sentences from PR #55: spoken after the first question, 10 s apart.
+  'lost3':        { langs: ['en'], secs: 70, steps: [{ say: 'dontKnow', at: 10 }, { say: 'pleaseHelp', at: 20 }, { say: 'notBreathing', at: 30 }] },
   'flow-c':       { langs: ['en'], secs: 75, steps: openLate([]) },
   'flow-d':       { langs: ['en'], secs: 20, blockLive: true, steps: [] },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },

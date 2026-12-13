@@ -2,7 +2,7 @@ import { convoSink } from './convo-log.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { LINE_IDS, type Lang, type LineId } from '@naadi/core';
+import { CALM_LINE_IDS, LINE_IDS, type Lang, type LineId } from '@naadi/core';
 import type { Config } from '../config.js';
 import { SECURITY_HEADERS } from '../security.js';
 import { reportTokenOf, type Incident, type Store } from '../store.js';
@@ -48,10 +48,10 @@ export interface AgentRouteCtx {
 
 const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']), cprRunning: z.boolean().optional(), opened: z.boolean().optional() });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
-const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
+const ClipEndedZ = z.object({ line: z.enum([...LINE_IDS, ...CALM_LINE_IDS] as [LineId, ...LineId[]]) });
 const MicZ = z.object({ state: z.enum(['ok', 'muted', 'ended', 'dead', 'denied']) });
 const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
-const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
+const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset', 'yes', 'no']) });
 
 const KEEPALIVE_MS = 15_000;
 /** Rehearsal trace helpers: a key-shaped string never reaches the log, and an incident id is shortened. */

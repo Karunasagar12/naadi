@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINES, NEWS_LINES, guardSpeech, guardedPhase } from '../src/index.js';
+import { line, NEWS_LINES, guardSpeech, guardedPhase } from '../src/index.js';
 import type { LineId } from '../src/index.js';
 
 describe('guardSpeech', () => {
@@ -54,10 +54,10 @@ describe('guardSpeech', () => {
   });
 
   it('flags none of the fixed lines that can be spoken during compressions', () => {
-    const ids = ['ENCOURAGE_1', 'ENCOURAGE_2', 'ENCOURAGE_3', 'SWITCH', 'TIRED', 'SCARED', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'KEEP_GOING', 'START', ...NEWS_LINES] as LineId[];
+    const ids = ['ENCOURAGE_1', 'ENCOURAGE_2', 'ENCOURAGE_3', 'SWITCH', 'TIRED', 'SCARED', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'KEEP_GOING', 'START', 'CALM_START', 'CALM_ENCOURAGE_3', ...NEWS_LINES] as LineId[];
     for (const lang of ['en', 'hi'] as const) {
       for (const id of ids) {
-        const text = LINES[lang][id];
+        const text = line(lang, id);
         expect(text, `${lang} ${id} exists`).toBeTruthy();
         for (const phase of ['CPR', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE'] as const) {
           expect(guardSpeech(text, lang, phase), `${lang} ${id}: ${text}`).toEqual({ ok: true });

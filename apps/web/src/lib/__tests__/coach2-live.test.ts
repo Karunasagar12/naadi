@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chipStatus, actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isCalmLang, chipStatus, actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -519,5 +521,44 @@ describe('the Listening chip tells the truth (chipStatus)', () => {
     expect(chipStatus({ ended: false, listening: 'off' }, false)).toBe('cantHear');
     expect(chipStatus({ ended: false, listening: 'agent_down' }, false)).toBe('quiet');
     expect(chipStatus({ ended: true, listening: 'on' }, true)).toBe('lost');
+  });
+});
+
+describe('calm screens (English and Hindi Live)', () => {
+  it('only the push step has the two stop buttons; the question steps have two answer buttons instead', () => {
+    for (const s of ['start', 'shout', 'breathing', 'hands'] as const) expect(actionsFor(s, true).stops, s).toBe(false);
+    expect(actionsFor('push', true).stops).toBe(true);
+    expect(actionsFor('shout', true).answers).toEqual({ yes: { label: 'answerAwake', action: 'yes' }, no: { label: 'answerNoResponse', action: 'no' } });
+    expect(actionsFor('breathing', true).answers).toEqual({ yes: { label: 'answerBreathing', action: 'yes' }, no: { label: 'answerNotBreathing', action: 'no' } });
+    expect(actionsFor('hands', true).primary).toEqual({ label: 'handsReady', action: 'ready' });
+  });
+  it('the other flows keep their screens exactly as they were', () => {
+    for (const s of ['shout', 'breathing', 'hands', 'push'] as const) expect(actionsFor(s).stops).toBe(true);
+    expect(actionsFor('shout').answers).toBeUndefined();
+  });
+  it('the calm screens are for English and Hindi only', () => {
+    expect(['en', 'hi', 'ta', 'te', 'kn', 'ml', 'bn', 'mr'].filter((l) => isCalmLang(l as never))).toEqual(['en', 'hi']);
+  });
+  it('with no session, the answers move the local screen the way the machine would', () => {
+    const v = { ...initialView, step: 'shout' as const };
+    expect(degradedButton(v, 'no').step).toBe('breathing');
+    expect(degradedButton({ ...v, step: 'breathing' }, 'no').step).toBe('hands');
+    expect(degradedButton({ ...v, step: 'breathing' }, 'yes').step).toBe('recovery');
+    expect(degradedButton({ ...v, step: 'push', counting: true }, 'yes')).toMatchObject({ step: 'push', counting: true });
+  });
+  it('the view shows video only on the push step, and the timer and count switch only there', () => {
+    const src = readFileSync(join(__dirname, '../../screens/coach2/Coach2View.tsx'), 'utf8');
+    expect(src).toMatch(/showVideo = clip && \(!calm \|\| step === 'push'\)/);
+    expect(src).toMatch(/step === 'push' && calm && \(p\.countAloud \|\| p\.elapsed\)/);
+  });
+});
+
+describe('the count waits for the Start line', () => {
+  it('holdCount follows the server state while counting, and is never left on after counting stops', () => {
+    const st = (data: object) => ({ event: 'state', data: { phase: 'CPR', step: 'push', cprMs: 0, ...data } }) as never;
+    const held = reduceView(initialView, st({ counting: true, version: 1, holdCount: true }), 0);
+    expect(held.holdCount).toBe(true);
+    expect(reduceView(held, st({ counting: true, version: 2 }), 0).holdCount).toBe(false);
+    expect(reduceView(held, st({ counting: false, version: 3, holdCount: true }), 0).holdCount).toBe(false);
   });
 });

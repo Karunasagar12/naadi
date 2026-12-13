@@ -1,11 +1,11 @@
-import type { Lang, LineId } from './types.js';
+import type { BaseLineId, CalmLineId, Lang, LineId } from './types.js';
 
 /**
  * Everything Naadi says, in every language. Deterministic: no model writes these at runtime.
  * Compression-only CPR for untrained bystanders, after AHA telephone-CPR guidance.
  * Native-speaker check status lives in docs/LANGUAGE_REVIEW.md.
  */
-export const LINES: Record<Lang, Record<LineId, string>> = {
+export const LINES: Record<Lang, Record<BaseLineId, string>> = {
   en: {
     GREETING: "I'm Naadi. Get someone to call 108 now. I'll help you until the ambulance comes. Tell me what happened.",
     REASSURE: "I'm here with you. I'll guide you, one step at a time.",
@@ -671,8 +671,63 @@ export const UI: Record<Lang, Record<UiKey, string>> = {
   },
 };
 
+/**
+ * The agent coach's short lines (English and Hindi, web /coach2). Written by hand, not native-reviewed for Hindi (docs/LANGUAGE_REVIEW.md).
+ * One action per line; position is three lines played in order.
+ */
+export const CALM_LINES: Partial<Record<Lang, Record<CalmLineId, string>>> = {
+  en: {
+    CALM_OPEN: "Okay. I'm with you.",
+    CALM_TAP: 'Tap their shoulders. Shout their name.',
+    CALM_ASK_RESPONSIVE: 'Are they responding?',
+    CALM_LOOK: 'Look at their chest.',
+    CALM_ASK_BREATHING: 'Are they breathing normally?',
+    CALM_FLAT: 'Lay them flat on their back.',
+    CALM_KNEEL: 'Kneel beside their chest.',
+    CALM_HANDS: 'Heel of your hand in the centre. Other hand on top.',
+    CALM_START: 'Push hard and fast. Let the chest come back up.',
+    CALM_ENCOURAGE_3: "You're doing well. Stay with the beat.",
+    CALM_GUIDE_RESPONSIVE: "I'm here. Are they awake?",
+    CALM_GUIDE_BREATHING: "I'm here. Are they breathing?",
+  },
+  hi: {
+    CALM_OPEN: 'ठीक है। मैं आपके साथ हूँ।',
+    CALM_TAP: 'उनके कंधे थपथपाइए। उनका नाम पुकारिए।',
+    CALM_ASK_RESPONSIVE: 'क्या वे जवाब दे रहे हैं?',
+    CALM_LOOK: 'उनकी छाती देखिए।',
+    CALM_ASK_BREATHING: 'क्या वे ठीक से साँस ले रहे हैं?',
+    CALM_FLAT: 'उन्हें पीठ के बल सीधा लिटाइए।',
+    CALM_KNEEL: 'उनकी छाती के पास घुटनों के बल बैठिए।',
+    CALM_HANDS: 'हथेली की एड़ी छाती के बीच में रखिए। दूसरा हाथ ऊपर।',
+    CALM_START: 'ज़ोर से और तेज़ दबाइए। छाती को वापस ऊपर आने दीजिए।',
+    CALM_ENCOURAGE_3: 'आप अच्छा कर रहे हैं। बीट के साथ चलिए।',
+    CALM_GUIDE_RESPONSIVE: 'मैं यहीं हूँ। क्या वे होश में हैं?',
+    CALM_GUIDE_BREATHING: 'मैं यहीं हूँ। क्या वे साँस ले रहे हैं?',
+  },
+};
+
+/** The base line a calm line stands in for: what the six other languages (which have no calm lines) say instead. */
+export const CALM_STANDS_FOR: Record<CalmLineId, BaseLineId> = {
+  CALM_OPEN: 'REASSURE',
+  CALM_TAP: 'ASK_RESPONSIVE',
+  CALM_ASK_RESPONSIVE: 'ASK_RESPONSIVE',
+  CALM_LOOK: 'ASK_BREATHING',
+  CALM_ASK_BREATHING: 'ASK_BREATHING',
+  CALM_FLAT: 'POSITION',
+  CALM_KNEEL: 'POSITION',
+  CALM_HANDS: 'POSITION',
+  CALM_START: 'START',
+  CALM_ENCOURAGE_3: 'ENCOURAGE_3',
+  CALM_GUIDE_RESPONSIVE: 'GUIDE_RESPONSIVE',
+  CALM_GUIDE_BREATHING: 'GUIDE_BREATHING',
+};
+
 export function line(lang: Lang, id: LineId): string {
-  return LINES[lang][id];
+  if (id in CALM_STANDS_FOR) {
+    const calm = CALM_LINES[lang]?.[id as CalmLineId];
+    return calm ?? LINES[lang][CALM_STANDS_FOR[id as CalmLineId]];
+  }
+  return LINES[lang][id as BaseLineId];
 }
 
 export function ui(lang: Lang, key: UiKey): string {

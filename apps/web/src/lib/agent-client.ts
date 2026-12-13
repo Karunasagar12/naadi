@@ -10,10 +10,10 @@ import { VoiceMuter, type MuterLike } from './voice-mute';
  */
 
 export type AgentStep = 'start' | 'shout' | 'breathing' | 'hands' | 'push' | 'recovery' | 'handover';
-export type AgentAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset';
+export type AgentAction = 'breathing' | 'crew' | 'not_breathing' | 'ready' | 'resume' | 'reset' | 'yes' | 'no';
 
 export type AgentStreamEvent =
-  | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number } }
+  | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number; holdCount?: boolean } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
   /** The server accepted a stop: the voice may speak again at once (the mute window is released). */

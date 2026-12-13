@@ -42,9 +42,11 @@ export interface LiveView {
   ended: boolean;
   /** The count was started by the Start tap on this phone and the server has not yet said compressions are running. */
   localStart: boolean;
+  /** The spoken count waits: the setup clips (position, then the Start line) have not played yet. The tiles keep running. */
+  holdCount: boolean;
 }
 
-export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false, localStart: false };
+export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false, localStart: false, holdCount: false };
 
 /**
  * Start was tapped: the push screen and the count begin now, before the Live session has connected. The server is told
@@ -64,7 +66,7 @@ export function reduceView(v: LiveView, ev: ClientEvent, nowMs: number): LiveVie
       if (ev.data.version < v.version) return v;
       // After a Start tap the server's opening states (it has not heard it yet) must not take the count away. A stop it shows is believed.
       if (v.localStart && !ev.data.counting && ev.data.step !== 'recovery' && ev.data.step !== 'handover') return v;
-      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version, localStart: false };
+      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version, localStart: false, holdCount: ev.data.holdCount === true && ev.data.counting };
     case 'listening':
       return { ...v, listening: ev.data.status };
     case 'ended':
@@ -101,6 +103,11 @@ export function degradedButton(v: LiveView, action: AgentAction): LiveView {
       return { ...v, counting: false, step: 'hands' };
     case 'reset':
       return { ...v, counting: false, step: 'start' };
+    // The answer buttons: with no session to decide, the local screen follows the same turns the machine takes.
+    case 'yes':
+      return v.step === 'breathing' ? { ...v, counting: false, step: 'recovery' } : v;
+    case 'no':
+      return v.step === 'shout' ? { ...v, step: 'breathing' } : v.step === 'breathing' ? { ...v, counting: false, step: 'hands' } : v;
   }
 }
 
@@ -120,9 +127,25 @@ export interface StepActions {
   /** The two large stop buttons ("They're breathing", "Ambulance crew is here"). */
   stops: boolean;
   primary: { label: keyof C2LiveLabels; action: AgentAction } | null;
+  /** The two large answer buttons on a question screen (calm flow only): they do what saying yes or no does. */
+  answers?: { yes: { label: keyof C2LiveLabels; action: AgentAction }; no: { label: keyof C2LiveLabels; action: AgentAction } } | null;
 }
 
-export function actionsFor(step: AgentStep): StepActions {
+export function actionsFor(step: AgentStep, calm = false): StepActions {
+  if (calm) {
+    // The calm flow (English and Hindi): before compressions start the screen holds one thing to read and, on a question,
+    // two answers. The two stop buttons, the timer and the count switch appear when the push step begins.
+    switch (step) {
+      case 'shout':
+        return { stops: false, primary: null, answers: { yes: { label: 'answerAwake', action: 'yes' }, no: { label: 'answerNoResponse', action: 'no' } } };
+      case 'breathing':
+        return { stops: false, primary: null, answers: { yes: { label: 'answerBreathing', action: 'yes' }, no: { label: 'answerNotBreathing', action: 'no' } } };
+      case 'hands':
+        return { stops: false, primary: { label: 'handsReady', action: 'ready' } };
+      case 'push':
+        return { stops: true, primary: null };
+    }
+  }
   switch (step) {
     case 'start':
       return { stops: false, primary: null };
@@ -136,6 +159,9 @@ export function actionsFor(step: AgentStep): StepActions {
       return { stops: true, primary: null };
   }
 }
+
+/** The calm screens are for the English and Hindi Live sessions only. */
+export const isCalmLang = (l: Lang): boolean => l === 'en' || l === 'hi';
 
 export type Route = 'live' | 'preview' | 'fallback';
 

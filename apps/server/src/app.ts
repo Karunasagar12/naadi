@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
-import { DEMO_SCRIPT, INTENTS, LANGS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
+import { DEMO_SCRIPT, INTENTS, LANGS, CALM_LINE_IDS, LINE_IDS, isLang, keyterms, langFromBcp47, matchIntent, ui, UI, type Lang, type LineId, type UiKey } from '@naadi/core';
 import type { Config } from './config.js';
 import { SarvamError, parseSttMessage, sarvamErrors, sttParams, translateToEnglish } from './sarvam.js';
 import {
@@ -289,7 +289,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (limited(limits.voice, req, reply, 'voice')) return;
     const { lang } = req.params;
     const id = req.params.id.replace(/\.(mp3|wav)$/, '');
-    if (!voices || !isLang(lang) || !(LINE_IDS as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });
+    if (!voices || !isLang(lang) || !([...LINE_IDS, ...CALM_LINE_IDS] as string[]).includes(id)) return reply.code(404).send({ error: 'not_found' });
     try {
       const audio = await voices.get(lang, id as LineId);
       return reply.type(audio.type).header('cache-control', 'public, max-age=86400').send(audio.bytes);

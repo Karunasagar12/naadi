@@ -79,6 +79,7 @@ function make(opts: { lang?: 'en' | 'hi'; fixedLines?: 'clip' | 'live'; maxMs?: 
 }
 
 beforeEach(() => {
+  playsBase = 0;
   dir = mkdtempSync(path.join(tmpdir(), 'naadi-agent-'));
   store = new Store(dir, 1e12);
   make();
@@ -90,7 +91,8 @@ afterEach(() => {
 
 const of = <T extends AgentStreamEvent['event']>(name: T) => events.filter((e) => e.event === name) as Extract<AgentStreamEvent, { event: T }>[];
 const lastState = () => of('state').at(-1)!.data;
-const plays = () => of('play').map((e) => e.data.line);
+let playsBase = 0;
+const plays = () => of('play').map((e) => e.data.line).slice(playsBase);
 const sent = () => fake.sideband.sent as any[];
 const sentTypes = () => sent().map((m) => m.type);
 const outputs = () => sent().filter((m) => m.type === 'response.item.create').map((m) => JSON.parse(m.item.output));
@@ -139,11 +141,21 @@ async function tool(name: string, args: object | string = {}, delegation = curre
   });
   await flush();
 }
-async function begin() {
+/** Start without playing out the opening clips (the calm line, then the first question as two short clips). */
+async function beginRaw() {
+  playsBase = 0;
   const answer = await s.start('OFFER_SDP');
   fake.sideband.emit({ type: 'session.started' });
   currentDelegation = 'item_1';
   delegationCreated('item_1');
+  return answer;
+}
+const OPENING = ['CALM_OPEN', 'CALM_TAP', 'CALM_ASK_RESPONSIVE'];
+/** Start, with the opening clips played out and not counted in plays(). */
+async function begin() {
+  const answer = await beginRaw();
+  for (let i = 0; i < 6 && s.playingClip && OPENING.includes(s.playingClip); i++) s.onClipEnded(s.playingClip);
+  playsBase = of('play').length;
   return answer;
 }
 /** Start, then the model starts compressions. Clips are played out. */
@@ -181,11 +193,17 @@ describe('start', () => {
     expect(inc.phase).toBe('ASK_RESPONSIVE');
   });
 
-  it('tells the voice what to convey for lines that are not fixed clips', async () => {
-    await begin();
-    const thinking = sent().filter((m) => m.type === 'session.thinking.append');
-    expect(thinking.length).toBeGreaterThan(0);
-    expect(thinking.some((m) => m.content.includes(line('en', 'ASK_RESPONSIVE')))).toBe(true);
+  it('tells the voice what to convey for lines that are not clips (the encouragement), and plays the opening and the first question as short clips', async () => {
+    await beginRaw();
+    expect(plays()).toEqual(['CALM_OPEN']);
+    for (let i = 0; i < 3; i++) s.onClipEnded(s.playingClip!);
+    expect(plays()).toEqual(['CALM_OPEN', 'CALM_TAP', 'CALM_ASK_RESPONSIVE']);
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    drainClips();
+    const before = sent().length;
+    clock.advance(18_000);
+    expect(sent().slice(before).some((m) => m.type === 'session.thinking.append')).toBe(true);
   });
 
   it('a failed OpenAI call propagates and leaves nothing live', async () => {
@@ -201,16 +219,15 @@ describe('effects from the gate', () => {
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
     expect(lastState()).toMatchObject({ phase: 'CPR', step: 'push', counting: true });
-    // ALERT_PRACTICE, POSITION, START play in order, each when the previous clip ended.
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
-    s.onClipEnded('ALERT_PRACTICE');
-    expect(plays()).toEqual(['ALERT_PRACTICE']); // the spoken count has 8 s to itself first
-    clock.advance(8100);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
-    s.onClipEnded('POSITION');
-    clock.advance(8100);
-    s.onClipEnded('START');
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
+    // The practice alert is never spoken. The three position lines play in order, each when the previous ended, with no 8 s gap
+    // between them; the Start line follows straight after them.
+    expect(plays()).toEqual(['CALM_FLAT']);
+    s.onClipEnded('CALM_FLAT');
+    expect(plays()).toEqual(['CALM_FLAT', 'CALM_KNEEL']);
+    s.onClipEnded('CALM_KNEEL');
+    s.onClipEnded('CALM_HANDS');
+    s.onClipEnded('CALM_START');
+    expect(plays()).toEqual(['CALM_FLAT', 'CALM_KNEEL', 'CALM_HANDS', 'CALM_START']);
     expect(store.get(incidentId)!.events.some((e) => e.kind === 'record' && e.record === 'cpr_started')).toBe(true);
     expect(outputs().at(-1)).toEqual({ ok: true });
   });
@@ -224,12 +241,10 @@ describe('effects from the gate', () => {
     expect(lastState().counting).toBe(true);
   });
 
-  it('a fixed line in live mode goes to the voice with the read-exactly wrapper and emits no play', async () => {
+  it('the calm lines are recorded clips even when fixed lines are set to live', async () => {
     make({ fixedLines: 'live' });
     await toCpr();
-    const exact = sent().filter((m) => m.type === 'session.instructions.append' && String(m.content).startsWith('Read the following exactly'));
-    expect(exact.some((m) => m.content.includes(line('en', 'START')))).toBe(true);
-    expect(plays()).toEqual([]);
+    expect(of('play').some((e) => e.data.line === 'CALM_START')).toBe(true);
   });
 
   it('handover goes to the incident store when the crew is confirmed by buttons', async () => {
@@ -655,12 +670,13 @@ describe('robustness', () => {
 
   it('close is idempotent, clears every timer, and ignores later input', async () => {
     await toCpr();
+    clock.advance(9000); // the per-utterance log lines are timers of their own
     s.close();
     s.close();
     expect(clock.pending()).toBe(0);
     expect(() => s.onButton('breathing')).not.toThrow();
     expect(() => s.onPlayed(1)).not.toThrow();
-    expect(() => s.onClipEnded('START')).not.toThrow();
+    expect(() => s.onClipEnded('CALM_START')).not.toThrow();
   });
 
   it('nothing the session emits or sends contains the key', async () => {
@@ -1039,13 +1055,13 @@ describe('second review', () => {
       await say('he is not breathing');
       await tool('start_compressions');
       clock.advance(20_000); // the first clips are slow to finish
-      s.onClipEnded('ALERT_PRACTICE');
-      clock.advance(9000); // (POSITION waited for the spoken count's 8 s)
-      s.onClipEnded('POSITION');
-      clock.advance(8100);
-      expect(s.playingClip).toBe('START');
+      s.onClipEnded('CALM_FLAT');
+      clock.advance(9000);
+      s.onClipEnded('CALM_KNEEL');
+      s.onClipEnded('CALM_HANDS');
+      expect(s.playingClip).toBe('CALM_START');
       clock.advance(3000);
-      await say('Push down hard and fast with the beat. Let the chest come back up each time.');
+      await say('Push hard and fast. Let the chest come back up.');
       expect((s as any).lastUtt.fromCaller).toBe(false);
     });
 
@@ -1101,15 +1117,14 @@ describe('second review', () => {
       await say('he is not breathing');
       await tool('start_compressions');
       clock.advance(1000);
-      s.onClipEnded('ALERT_PRACTICE');
-      clock.advance(8100);
-      s.onClipEnded('POSITION');
-      clock.advance(8100);
-      expect(s.playingClip).toBe('START');
+      s.onClipEnded('CALM_FLAT');
+      s.onClipEnded('CALM_KNEEL');
+      s.onClipEnded('CALM_HANDS');
+      expect(s.playingClip).toBe('CALM_START');
       clock.advance(2000);
-      s.onClipEnded('START'); // ended now
+      s.onClipEnded('CALM_START'); // ended now
       const endedAt = clock.now();
-      const line = 'Push down hard and fast with the beat. Let the chest come back up each time.';
+      const line = 'Push hard and fast. Let the chest come back up.';
       clock.advance(2200); // speech began 1.3 s after the line ended
       await say(line);
       expect((s as any).lastUtt.at).toBeGreaterThan(endedAt + 300);
@@ -1855,7 +1870,10 @@ describe('stop version when the delegation predates the reply', () => {
     it('4. a report generated in ASK_RESPONSIVE is stale once the timers moved the machine to ASK_BREATHING', async () => {
       await begin();
       delegationCreated('dEarly');
-      clock.advance(25_000);
+      for (let i = 0; i < 6; i++) {
+        clock.advance(5000);
+        drainClips();
+      }
       expect(lastState().phase).toBe('ASK_BREATHING');
       await tool('report_breathing', { answer: 'normal' }, 'dEarly');
       expect(outputs().at(-1)).toEqual({ ok: false, reason: 'stale' });
@@ -2026,12 +2044,12 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
     it('the question goes ahead of a clip still waiting, and the keyword fallback does not fire on that utterance afterwards', async () => {
       await begin();
       await say('he collapsed and he is not breathing');
-      await tool('start_compressions'); // ALERT_PRACTICE plays; POSITION and START wait behind it
-      expect(s.playingClip).toBe('ALERT_PRACTICE');
+      await tool('start_compressions'); // CALM_FLAT plays; the other position lines and the Start line wait behind it
+      expect(s.playingClip).toBe('CALM_FLAT');
       await say('he is breathing now');
-      s.onClipEnded('ALERT_PRACTICE');
+      s.onClipEnded('CALM_FLAT');
       const order = plays();
-      expect(order.indexOf('ASK_STOP_BREATHING')).toBe(1); // the next clip after the one already playing, ahead of POSITION and START
+      expect(order.indexOf('ASK_STOP_BREATHING')).toBe(1); // the next clip after the one already playing, ahead of the rest
       clock.advance(10_000);
       expect(s.ledgerLog.some((l) => l.reason === 'fallback_cannot_stop')).toBe(false);
     });
@@ -2267,20 +2285,20 @@ describe('free flow: calm opening, a more agentic middle', () => {
   const ledgerTools = () => s.ledgerLog.map((l) => `${l.tool}:${l.accepted ? 'ok' : l.reason}`);
   const hasHint = (re: RegExp) => thinking().some((t) => re.test(t));
 
-  it('a client that did not play the opening (an older page) gets it from the voice: the calm line, then the first question', async () => {
-    await begin();
-    const t = thinking();
-    const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
-    const ask = t.findIndex((x) => x.includes('Tap their shoulders'));
-    expect(calm).toBeGreaterThanOrEqual(0);
-    expect(ask).toBeGreaterThan(calm);
-    expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
+  it('a client that did not play the opening (an older page) gets it as clips: the calm line, then the first question in two short lines', async () => {
+    await beginRaw();
+    expect(plays()).toEqual(['CALM_OPEN']);
+    s.onClipEnded('CALM_OPEN');
+    s.onClipEnded('CALM_TAP');
+    expect(plays()).toEqual(['CALM_OPEN', 'CALM_TAP', 'CALM_ASK_RESPONSIVE']);
+    expect(thinking().some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
   });
 
   it('the Hindi calm line', async () => {
     make({ lang: 'hi' });
-    await begin();
-    expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(true);
+    await beginRaw();
+    expect(plays()).toEqual(['CALM_OPEN']);
+    expect(line('hi', 'CALM_OPEN')).toContain('मैं आपके साथ हूँ');
   });
 
   const beginOpened = async () => {
@@ -2294,22 +2312,24 @@ describe('free flow: calm opening, a more agentic middle', () => {
     await beginOpened();
     expect(thinking().some((x) => x.includes("I'm here with you"))).toBe(false);
     expect(thinking().some((x) => x.includes('Tap their shoulders'))).toBe(false);
-    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(plays()[0]).toBe('CALM_TAP');
     expect(lastState()).toMatchObject({ phase: 'ASK_RESPONSIVE', counting: false });
   });
 
   it('a stream that opens after the session was created is told about the opening question (the page missed the live event)', async () => {
     await beginOpened();
     const snap = s.snapshot();
-    expect(snap.find((e) => e.event === 'play')).toMatchObject({ data: { line: 'ASK_RESPONSIVE', lang: 'en' } });
-    s.onClipEnded('ASK_RESPONSIVE');
+    expect(snap.find((e) => e.event === 'play')).toMatchObject({ data: { line: 'CALM_TAP', lang: 'en' } });
+    s.onClipEnded('CALM_TAP');
+    expect(s.snapshot().find((e) => e.event === 'play')).toMatchObject({ data: { line: 'CALM_ASK_RESPONSIVE', lang: 'en' } });
+    s.onClipEnded('CALM_ASK_RESPONSIVE');
     expect(s.snapshot().some((e) => e.event === 'play')).toBe(false);
   });
 
   it('opened, in Hindi: the same, with the Hindi first question', async () => {
     make({ lang: 'hi' });
     await beginOpened();
-    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(plays()[0]).toBe('CALM_TAP');
     expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(false);
   });
 
@@ -2504,47 +2524,53 @@ describe('false comfort is muted and corrected like unsafe speech', () => {
 });
 
 describe('instruction clips are paced once compressions run', () => {
-  it('only one instruction clip plays; the next waits until the spoken count has had 8 s on its own', async () => {
+  it('the short setup lines play back to back; only after the Start line does the next instruction wait 8 s for the spoken count', async () => {
     await begin();
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
-    clock.advance(5000);
-    s.onClipEnded('ALERT_PRACTICE');
+    expect(plays()).toEqual(['CALM_FLAT']);
+    clock.advance(1000);
+    s.onClipEnded('CALM_FLAT');
+    expect(plays()).toEqual(['CALM_FLAT', 'CALM_KNEEL']); // no 8 s gap between the setup lines
+    s.onClipEnded('CALM_KNEEL');
+    s.onClipEnded('CALM_HANDS');
+    expect(plays()).toEqual(['CALM_FLAT', 'CALM_KNEEL', 'CALM_HANDS', 'CALM_START']);
+    s.onClipEnded('CALM_START');
+    (s as any).playClip('CALM_HANDS'); // another instruction, after the Start line
     clock.advance(7900);
-    expect(plays()).toEqual(['ALERT_PRACTICE']);
+    expect(plays()).toHaveLength(4);
     clock.advance(300);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
-    s.onClipEnded('POSITION');
-    clock.advance(7900);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
-    clock.advance(300);
-    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
+    expect(plays()).toHaveLength(5);
   });
 
   it('the confirming question still jumps the queue while an instruction clip waits', async () => {
     await begin();
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
-    s.onClipEnded('ALERT_PRACTICE');
+    s.onClipEnded('CALM_FLAT');
+    s.onClipEnded('CALM_KNEEL');
+    s.onClipEnded('CALM_HANDS');
+    s.onClipEnded('CALM_START');
+    (s as any).playClip('CALM_HANDS'); // held for the spoken count
     expect(s.clipsWaiting).toBeGreaterThan(0);
     await say('he is breathing now');
     expect(plays().at(-1)).toBe('ASK_STOP_BREATHING');
-    expect(plays()).not.toContain('POSITION');
+    expect(plays().filter((l) => l === 'CALM_HANDS')).toHaveLength(1);
   });
 
   it('an instruction still waiting when the stop question opens is dropped: it never plays over the reply window or after the stop', async () => {
     await begin();
     await say('he collapsed and he is not breathing');
     await tool('start_compressions');
-    clock.advance(5000);
-    s.onClipEnded('ALERT_PRACTICE');
-    clock.advance(8100); // POSITION plays
-    s.onClipEnded('POSITION'); // START is now held
+    s.onClipEnded('CALM_FLAT');
+    s.onClipEnded('CALM_KNEEL');
+    s.onClipEnded('CALM_HANDS');
+    s.onClipEnded('CALM_START');
+    (s as any).playClip('CALM_HANDS'); // held for the spoken count
     await say('he is breathing now');
     s.onClipEnded('ASK_STOP_BREATHING');
     clock.advance(20_000);
-    expect(plays()).not.toContain('START');
+    expect(plays().filter((l) => l === 'CALM_HANDS')).toHaveLength(1);
   });
 
   it('a clip that is not an instruction (keep going) is never held', async () => {
@@ -2614,12 +2640,12 @@ describe('Codex sequence A: a late "don\'t worry" while the confirming question 
 describe('listen-fix: every caller utterance before compressions gets a spoken reply', () => {
   const SIT = (choice: string, confidence = 0.9) => ({ name: 'situation', choice, confidence });
   const thinking = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
-  const guides = () => plays().filter((l) => l === 'GUIDE_RESPONSIVE' || l === 'GUIDE_BREATHING');
+  const guides = () => plays().filter((l) => l === 'CALM_GUIDE_RESPONSIVE' || l === 'CALM_GUIDE_BREATHING');
 
   it('the Live voice answers first: it is asked, in its own words, to answer warmly and steer back to the current question', async () => {
     await begin();
     await say("I don't know what to do");
-    expect(thinking().some((t) => /Answer it in one warm, brief sentence of your own/.test(t) && t.includes('Tap their shoulders'))).toBe(true);
+    expect(thinking().some((t) => /Answer it in one warm, brief sentence of your own/.test(t) && t.includes('Are they responding?'))).toBe(true);
   });
 
   it('if the voice speaks within 3 s no recorded line is played', async () => {
@@ -2638,16 +2664,17 @@ describe('listen-fix: every caller utterance before compressions gets a spoken r
     clock.advance(2500); // (the utterance closed 100 ms before the helper returned)
     expect(guides()).toEqual([]);
     clock.advance(700);
-    expect(guides()).toEqual(['GUIDE_RESPONSIVE']);
+    expect(guides()).toEqual(['CALM_GUIDE_RESPONSIVE']);
   });
 
   it('in the breathing question it asks the breathing question', async () => {
     await begin();
     await tool('report_responsive', { answer: 'no' });
     expect(lastState().phase).toBe('ASK_BREATHING');
+    drainClips(); // the breathing question's two short lines play out
     await say('please help me');
     clock.advance(3200);
-    expect(guides()).toEqual(['GUIDE_BREATHING']);
+    expect(guides()).toEqual(['CALM_GUIDE_BREATHING']);
   });
 
   it('two unclear replies in a row: the server starts compressions through the gate (the safe mistake)', async () => {
@@ -2833,13 +2860,13 @@ describe('Codex review of 544f542: escalation, stale guiding clips, the micropho
     await begin();
     await say("I don't know what to do");
     clock.advance(3200); // the guiding clip is sent
-    expect(plays()).toContain('GUIDE_RESPONSIVE');
+    expect(plays()).toContain('CALM_GUIDE_RESPONSIVE');
     await say('hmm');
     clock.advance(3200); // a second one is queued behind the first (still playing)
     await tool('start_compressions');
-    s.onClipEnded('GUIDE_RESPONSIVE');
+    s.onClipEnded('CALM_GUIDE_RESPONSIVE');
     clock.advance(10_000);
-    expect(plays().filter((l) => l === 'GUIDE_RESPONSIVE')).toHaveLength(1);
+    expect(plays().filter((l) => l === 'CALM_GUIDE_RESPONSIVE')).toHaveLength(1);
   });
 
   it('a guiding clip never plays inside a confirm window', async () => {
@@ -2864,6 +2891,7 @@ describe('Codex review of 544f542: escalation, stale guiding clips, the micropho
     }
     expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(1);
     clock.advance(31_000);
+    drainClips();
     s.onMic('ended');
     expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(2);
   });
@@ -2874,6 +2902,68 @@ describe('Codex review of 544f542: escalation, stale guiding clips, the micropho
     expect(lastState().phase).toBe('CONFIRM_BREATHING');
     s.onMic('muted');
     expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(0);
+  });
+});
+
+
+describe('calm first minute: answers by button, and what counts as a reply', () => {
+  it('"Yes, awake" and "No response" go through the machine like the spoken answers', async () => {
+    await begin();
+    s.onButton('yes');
+    expect(lastState().phase).toBe('CONSCIOUS');
+    make();
+    await begin();
+    s.onButton('no');
+    expect(lastState().phase).toBe('ASK_BREATHING');
+    s.onButton('yes'); // "Yes, breathing"
+    expect(lastState().phase).toBe('RECOVERY');
+    make();
+    await begin();
+    s.onButton('no');
+    s.onButton('no'); // "Not breathing or not sure": CPR is the safe answer
+    expect(lastState().phase).toBe('POSITION');
+  });
+
+  it('the answer buttons do nothing once the position or compressions have begun (a stray yes cannot start or stop anything)', async () => {
+    await toCpr();
+    const before = lastState();
+    s.onButton('yes');
+    s.onButton('no');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+    expect(lastState().version).toBe(before.version);
+  });
+
+  it('an instruction or question clip that is playing is not a reply to a lost caller: the guide still comes', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    (s as any).playClip('CALM_TAP');
+    expect(s.playingClip).toBe('CALM_TAP');
+    await say("I don't know what to do");
+    clock.advance(3200);
+    s.onClipEnded('CALM_TAP');
+    expect(plays()).toContain('CALM_GUIDE_RESPONSIVE');
+  });
+
+  it('a guide that is already playing is a reply: no second guide', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    (s as any).playClip('CALM_GUIDE_RESPONSIVE');
+    await say("I don't know what to do");
+    clock.advance(3200);
+    s.onClipEnded('CALM_GUIDE_RESPONSIVE');
+    expect(plays().filter((l) => l === 'CALM_GUIDE_RESPONSIVE')).toHaveLength(1);
+  });
+
+  it('the practice alert is never spoken on the web coach, and the position lines come before the first Start line', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    drainClips();
+    const p = plays();
+    expect(p).not.toContain('ALERT_PRACTICE');
+    expect(p.indexOf('CALM_FLAT')).toBeLessThan(p.indexOf('CALM_KNEEL'));
+    expect(p.indexOf('CALM_KNEEL')).toBeLessThan(p.indexOf('CALM_HANDS'));
+    expect(p.indexOf('CALM_HANDS')).toBeLessThan(p.indexOf('CALM_START'));
   });
 });
 
@@ -2945,5 +3035,21 @@ describe('the opt-in conversation log', () => {
     s.onMic('muted');
     expect(convo).toEqual([]);
     expect(JSON.stringify(logs)).not.toMatch(/secret words|father|here with you/);
+  });
+});
+
+describe('the spoken count waits for the Start line (fast start path)', () => {
+  it('state carries holdCount while the position lines and the Start line are still to play, and drops it when the Start line begins', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(lastState()).toMatchObject({ counting: true, holdCount: true });
+    s.onClipEnded('CALM_FLAT');
+    s.onClipEnded('CALM_KNEEL');
+    expect(lastState().holdCount).toBe(true);
+    s.onClipEnded('CALM_HANDS');
+    expect(s.playingClip).toBe('CALM_START');
+    expect(lastState().holdCount).toBeUndefined();
+    expect(lastState().counting).toBe(true);
   });
 });

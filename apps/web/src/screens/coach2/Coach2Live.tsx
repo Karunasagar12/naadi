@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { isCalmLang, CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { MicMonitor, type MicState } from '../../lib/coach2-mic';
 import { applies, initialMachine, reduceStart, type StartEffect, type StartEvent, type StartMachine } from '../../lib/coach2-mode';
 import { Coach2View, type Status } from './Coach2View';
@@ -154,7 +154,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         const clips = clipRef.current;
         if (clips && carryOnStartsCount(viewRef.current, false, false)) {
           setView((v) => startedView(v, performance.now()));
-          void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
+          void playInOrder(clips, lang, [isCalmLang(lang) ? 'CALM_START' : 'START'], { stopped: () => disposed.current }); // the calm line already played at the tap
         }
         setView((v) => ({ ...v, ended: true, localStart: false }));
         return;
@@ -338,7 +338,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       void clips.play({ line: 'START', lang });
     } else if (openingAtTap) {
       openingClip.current = true;
-      void clips.play({ line: 'REASSURE', lang });
+      void clips.play({ line: 'CALM_OPEN', lang });
     }
     if (policy.liveLimit) {
       startLive({ mic, clips, muter, audioEl });
@@ -417,6 +417,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     const cap = new ClipDuckCap();
     const volume = () => {
       const c = clipRef.current;
+      if (viewRef.current.holdCount) return 0; // the setup clips are still to play: the spoken count waits for the Start line (the tiles keep running)
       return countVolume({ clip: cap.active(c?.playing ?? false, c?.token ?? 0, c?.durationMs ?? null, performance.now()), live: liveAudible.current });
     };
     const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume, countClock(lang).continuous) : null;
@@ -513,7 +514,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
 
   const status: Status = chipStatus(view, micBad);
   // With the session gone the buttons still work: they act on the local count.
-  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
+  const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume' | 'yes' | 'no') => {
     // A stop button is final for the start machine: nothing the connection does afterwards restores the count.
     if (liveLimit.current && (a === 'breathing' || a === 'crew')) dispatchStart({ t: 'stop' });
     const plan = pressPlan(viewRef.current, connRef.current !== null);
@@ -539,6 +540,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         onStart={start}
         onBreathing={() => press('breathing')}
         onCrew={() => press('crew')}
+        onAnswer={(a) => press(a)}
+        calm={isCalmLang(lang) && !isTextLang(lang)}
         onPrimary={(a) => press(a as 'ready' | 'not_breathing' | 'resume')}
         leashHref={leashToken ? `/leash/${leashToken}` : null}
         soundBlocked={blocked ? { onTap: () => void resume.tap(audioRef.current!) } : null}
