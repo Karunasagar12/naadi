@@ -69,6 +69,9 @@ export type LineId =
   /** The agent coach's calm opening before the first question (en and hi; the other languages carry their GREETING text and never play it). */
   | 'REASSURE'
   | 'ASK_RESPONSIVE'
+  /** The recorded safety net before compressions: Live has not answered the caller within 3 s, so the question is asked again in plain words. */
+  | 'GUIDE_RESPONSIVE'
+  | 'GUIDE_BREATHING'
   | 'ASK_BREATHING'
   | 'ALERT'
   | 'ALERT_PRACTICE'
@@ -102,6 +105,8 @@ export const LINE_IDS: LineId[] = [
   'GREETING',
   'REASSURE',
   'ASK_RESPONSIVE',
+  'GUIDE_RESPONSIVE',
+  'GUIDE_BREATHING',
   'ASK_BREATHING',
   'ALERT',
   'ALERT_PRACTICE',

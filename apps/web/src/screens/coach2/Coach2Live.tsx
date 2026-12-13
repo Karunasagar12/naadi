@@ -12,7 +12,8 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, chipStatus, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { MicMonitor, type MicState } from '../../lib/coach2-mic';
 import { applies, initialMachine, reduceStart, type StartEffect, type StartEvent, type StartMachine } from '../../lib/coach2-mode';
 import { Coach2View, type Status } from './Coach2View';
 
@@ -35,6 +36,9 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const [view, setView] = useState<LiveView>(initialView);
   const [connecting, setConnecting] = useState(false);
   const [leashToken, setLeashToken] = useState<string | null>(null);
+  /** The microphone is not delivering sound (permission denied, track muted or ended, digital silence): the chip says so and the buttons are the way. */
+  const [micBad, setMicBad] = useState(false);
+  const micReport = useRef<((s: MicState) => void) | null>(null);
   const [blocked, setBlocked] = useState(false);
   const connRef = useRef<AgentConnection | null>(null);
   const outbox = useRef(new Outbox());
@@ -167,10 +171,50 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     }
   };
 
+  /** Watches the microphone track given to Live. Changes go to the chip at once and to the server (so its log says which it was). */
+  const watchMic = (mic: Promise<MediaStream>) => {
+    const monitor = new MicMonitor((st) => {
+      setMicBad(st !== 'ok');
+      micReport.current?.(st);
+    });
+    mic.then(
+      (stream) => {
+        const track = stream.getAudioTracks()[0];
+        if (!track) return monitor.setEnded();
+        if (track.muted) monitor.setMuted(true);
+        track.addEventListener('mute', () => monitor.setMuted(true));
+        track.addEventListener('unmute', () => monitor.setMuted(false));
+        track.addEventListener('ended', () => monitor.setEnded());
+        try {
+          const ctx = new AudioContext();
+          const an = ctx.createAnalyser();
+          an.fftSize = 1024;
+          ctx.createMediaStreamSource(new MediaStream([track])).connect(an);
+          const buf = new Float32Array(an.fftSize);
+          const iv = window.setInterval(() => {
+            if (disposed.current) {
+              clearInterval(iv);
+              void ctx.close().catch(() => undefined);
+              return;
+            }
+            an.getFloatTimeDomainData(buf);
+            let mx = 0;
+            for (const v of buf) mx = Math.max(mx, Math.abs(v));
+            monitor.energy(mx, performance.now());
+          }, 500);
+        } catch {
+          /* no analyser: the track events still work */
+        }
+      },
+      () => monitor.setDenied(),
+    );
+  };
+
   /** English and Hindi on a plain /coach2: the connection is driven by the start machine. */
   const startLive = (a: { mic: Promise<MediaStream>; clips: ClipPlayer; muter: VoiceMuter; audioEl: HTMLAudioElement }) => {
     dispatchStart({ t: 'tap' });
     const id = machine.current.attempt;
+    watchMic(a.mic);
     buffered.current = [];
     pending.current = null;
     const releaseMic = () => void a.mic.then((m) => m.getTracks().forEach((t) => t.stop())).catch(() => undefined);
@@ -196,6 +240,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     void (async () => {
       try {
         const inc = await incidentForStart(timedFetch, lang, null, { stopped: () => disposed.current });
+        micReport.current = (st) => void timedFetch(`/api/agent/${encodeURIComponent(inc.id)}/mic`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': inc.token }, body: JSON.stringify({ state: st }) }).catch(() => undefined);
         const conn = await connectAgent({
           incidentId: inc.id,
           token: inc.token,
@@ -466,7 +511,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     };
   }, []);
 
-  const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
+  const status: Status = chipStatus(view, micBad);
   // With the session gone the buttons still work: they act on the local count.
   const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
     // A stop button is final for the start machine: nothing the connection does afterwards restores the count.

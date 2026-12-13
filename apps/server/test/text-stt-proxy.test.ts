@@ -121,6 +121,8 @@ describe('the speech proxy for a text session', () => {
     expect(t.scribe().chunks.filter((c) => c.commit)).toHaveLength(0);
     await post(`/api/agent/${t.inc.id}/clip-ended`, t.inc.token, { line: 'ASK_STOP_BREATHING' });
     await until(() => !t.session.micGate!.open, 3000);
+    // The commit goes to the (fake) speech service over its socket: wait for it to arrive rather than assuming it already has.
+    await until(() => t.scribe().chunks.some((c) => c.commit), 3000);
     expect(t.scribe().chunks.filter((c) => c.commit)).toHaveLength(1);
     expect(t.scribe().chunks.at(-1)!.commit).toBe(true);
     expect(t.session.ledgerLog.some((l) => l.tool === 'mic_gate')).toBe(true);

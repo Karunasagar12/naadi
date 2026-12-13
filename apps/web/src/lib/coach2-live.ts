@@ -395,3 +395,10 @@ export function carryOnStartsCount(v: LiveView, stopPressed: boolean, join: bool
   if (join || stopPressed || v.counting || v.ended) return false;
   return v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands';
 }
+
+/** What the Listening chip says. It tells the truth: a microphone that delivers nothing is "can't hear you" whatever the server believes. */
+export function chipStatus(v: Pick<LiveView, 'ended' | 'listening'>, micBad: boolean): 'lost' | 'cantHear' | 'listening' | 'quiet' {
+  if (v.ended) return 'lost';
+  if (micBad) return 'cantHear';
+  return v.listening === 'on' ? 'listening' : v.listening === 'off' ? 'cantHear' : 'quiet';
+}
