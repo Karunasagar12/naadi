@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, dropFallsBack, SingleSource, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -439,71 +439,6 @@ describe('a button press always takes effect', () => {
   });
 });
 
-describe('runStart: Live must connect within 4 s', () => {
-  const track = { stopped: false, stop() { this.stopped = true; } };
-  const mk = (connect: () => Promise<AgentConnection>) => ({
-    mic: Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
-    createIncident: vi.fn(async () => ({ id: 'i', token: 't', leashToken: 'l' })),
-    connect: vi.fn(connect),
-    isDisposed: () => false,
-    onConnected: vi.fn(),
-    onFallback: vi.fn(),
-    onCarryOn: vi.fn(),
-    onLate: vi.fn(),
-    carryOn: () => true,
-    connectTimeoutMs: 4000,
-  });
-  it('a connection that takes longer: the local coach carries on at 4 s; the late connection is handed over to be ended, never used', async () => {
-    vi.useFakeTimers();
-    let release: (c: AgentConnection) => void = () => undefined;
-    const d = mk(() => new Promise<AgentConnection>((r) => { release = r; }));
-    const done = runStart(d);
-    await vi.advanceTimersByTimeAsync(3900);
-    expect(d.onCarryOn).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(200);
-    await done;
-    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
-    expect(d.onFallback).not.toHaveBeenCalled();
-    const conn = fakeConn();
-    release(conn);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(d.onLate).toHaveBeenCalledWith(conn, { id: 'i', token: 't', leashToken: 'l' });
-    expect(d.onConnected).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-  it('a connection inside 4 s is used and nothing falls back', async () => {
-    vi.useFakeTimers();
-    const d = mk(async () => fakeConn());
-    await runStart(d);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(d.onConnected).toHaveBeenCalledTimes(1);
-    expect(d.onCarryOn).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-  it('the 4 s are counted from the microphone being ready: a permission prompt is not a failure', async () => {
-    vi.useFakeTimers();
-    let grant: () => void = () => undefined;
-    const d = { ...mk(async () => { await new Promise((r) => setTimeout(r, 500)); return fakeConn(); }), mic: new Promise<MediaStream>((r) => { grant = () => r({ getTracks: () => [track] } as unknown as MediaStream); }) };
-    const done = runStart(d);
-    await vi.advanceTimersByTimeAsync(9000);
-    expect(d.onCarryOn).not.toHaveBeenCalled();
-    grant();
-    await vi.advanceTimersByTimeAsync(1000);
-    await done;
-    expect(d.onConnected).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-  });
-  it('but never for ever: 15 s from the tap', async () => {
-    vi.useFakeTimers();
-    const d = { ...mk(() => new Promise<AgentConnection>(() => undefined)), mic: new Promise<MediaStream>(() => undefined) };
-    const done = runStart(d);
-    await vi.advanceTimersByTimeAsync(15_100);
-    await done;
-    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-  });
-});
-
 describe('playInOrder', () => {
   it('plays the next line only when the one before has ended', async () => {
     const log: string[] = [];
@@ -549,28 +484,6 @@ describe('what the Start tap does on each kind of page (startPolicy)', () => {
   it('the six text languages: count at the tap as on main, no Live limit', () => {
     expect(startPolicy({ text: true, join: false })).toEqual({ liveLimit: false, openingAtTap: false, countAtTap: true });
   });
-  it('on a call link a connection that never arrives is not turned into a local count by runStart (no connectTimeoutMs is passed)', async () => {
-    vi.useFakeTimers();
-    const onFallback = vi.fn();
-    const onCarryOn = vi.fn();
-    const limit = startPolicy({ text: false, join: true }).liveLimit;
-    const p = runStart({
-      mic: Promise.resolve({ getTracks: () => [] } as unknown as MediaStream),
-      createIncident: async () => ({ id: 'i', token: 't', leashToken: '' }),
-      connect: () => new Promise<AgentConnection>(() => undefined),
-      isDisposed: () => false,
-      onConnected: vi.fn(),
-      onFallback,
-      onCarryOn,
-      carryOn: () => false,
-      connectTimeoutMs: limit ? 4000 : undefined,
-    });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(onFallback).not.toHaveBeenCalled();
-    expect(onCarryOn).not.toHaveBeenCalled();
-    void p;
-    vi.useRealTimers();
-  });
 });
 
 describe('the count clock: the text languages are exactly as on main', () => {
@@ -596,32 +509,5 @@ describe('a stop button is final (carryOnStartsCount)', () => {
     expect(carryOnStartsCount({ ...pre, counting: true, step: 'push' }, false, false)).toBe(false);
     expect(carryOnStartsCount({ ...pre, ended: true }, false, false)).toBe(false);
     expect(carryOnStartsCount(pre, false, true)).toBe(false);
-  });
-});
-
-describe('the media path dropping before compressions falls back (dropFallsBack)', () => {
-  it('only on a page with the 4 s limit, before compressions, with no stop pressed', () => {
-    expect(dropFallsBack(initialView, true, false)).toBe(true);
-    expect(dropFallsBack(initialView, false, false)).toBe(false); // call link / text language
-    expect(dropFallsBack({ ...initialView, counting: true, step: 'push' }, true, false)).toBe(false);
-    expect(dropFallsBack(initialView, true, true)).toBe(false);
-  });
-});
-
-describe('one source of state (SingleSource)', () => {
-  it('after the fallback has started the local count, a late Live event is not applied and a second takeover does nothing', () => {
-    const src = new SingleSource();
-    let v = startedView(initialView, 0);
-    const apply = (e: AgentStreamEvent) => {
-      if (src.accepts()) v = reduceView(v, e, 10);
-    };
-    apply(st('shout', false, 1)); // before the takeover Live is believed (localStart keeps the count; here the view was local already)
-    expect(src.takeOver()).toBe(true);
-    expect(src.takeOver()).toBe(false);
-    const before = v;
-    apply(st('start', false, 9)); // a late counting:false
-    apply({ event: 'ended', data: { reason: 'x' } } as AgentStreamEvent);
-    expect(v).toEqual(before);
-    expect(src.tookOver).toBe(true);
   });
 });

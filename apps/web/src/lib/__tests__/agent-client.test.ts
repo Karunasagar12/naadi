@@ -868,55 +868,7 @@ describe('connectAgent: resilience', () => {
   });
 });
 
-describe('connectAgent: "connected" means the media path is up AND the server says the session is ready (requireConnected)', () => {
-  it('does not resolve after the answer is applied; resolves only when the peer connection is connected and a listening:on event arrived', async () => {
-    const s = setup();
-    let done = false;
-    const p = connectAgent({ ...s.deps, requireConnected: true }).then((c) => {
-      done = true;
-      return c;
-    });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(s.streams).toHaveLength(1);
-    expect(done).toBe(false); // answer applied, nothing connected yet
-    s.streams[0]!.emit('listening', { status: 'on' });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(done).toBe(false); // the server is ready, the media path is not
-    FakePC.last.connectionState = 'connected';
-    FakePC.last.onconnectionstatechange?.();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(done).toBe(true);
-    await p;
-  });
-
-  it('a peer connection that is connected but a server that never says ready does not resolve either', async () => {
-    const s = setup();
-    let done = false;
-    void connectAgent({ ...s.deps, requireConnected: true }).then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(50);
-    FakePC.last.connectionState = 'connected';
-    FakePC.last.onconnectionstatechange?.();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(done).toBe(false);
-  });
-
-  it('gives up after connectedTimeoutMs: throws, ends the server session, releases the microphone', async () => {
-    const s = setup();
-    const p = connectAgent({ ...s.deps, requireConnected: true, connectedTimeoutMs: 6000 });
-    const out = p.then(() => 'ok', (e) => (e as Error).message);
-    await vi.advanceTimersByTimeAsync(7000);
-    expect(await out).toMatch(/connect_failed/);
-    expect(s.fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/end'))).toBe(true);
-    expect(s.mic.track.stopped).toBe(true);
-  });
-
-  it('without requireConnected (a call link, or main) it resolves as soon as the answer is applied', async () => {
-    const s = setup();
-    const p = connectAgent(s.deps);
-    await vi.advanceTimersByTimeAsync(50);
-    await p;
-  });
-
+describe('connectAgent: downAfterMs', () => {
   it('downAfterMs sets how long a dropped media path is tolerated (3 s for the start flow)', async () => {
     const s = setup();
     const p = connectAgent({ ...s.deps, downAfterMs: 3000 });
@@ -928,5 +880,44 @@ describe('connectAgent: "connected" means the media path is up AND the server sa
     expect(s.events.filter((e) => e.event === 'listening')).toEqual([]);
     await vi.advanceTimersByTimeAsync(200);
     expect(s.events.at(-1)).toEqual({ event: 'listening', data: { status: 'agent_down' } });
+  });
+});
+
+describe('connectAgent signals for the start machine (onSignal)', () => {
+  type Sig = { kind: string; state?: string };
+  const withSignals = async () => {
+    const s = setup();
+    const sig: Sig[] = [];
+    const p = connectAgent({ ...s.deps, onSignal: (x) => sig.push(x) });
+    await vi.advanceTimersByTimeAsync(50);
+    await p;
+    return { s, sig };
+  };
+  it('reports the peer connection state every time it changes (right now, not once)', async () => {
+    const { sig } = await withSignals();
+    for (const st of ['connected', 'disconnected', 'connected']) {
+      FakePC.last.connectionState = st;
+      FakePC.last.onconnectionstatechange?.();
+    }
+    expect(sig.filter((x) => x.kind === 'pc').map((x) => x.state)).toEqual(['connected', 'disconnected', 'connected']);
+  });
+  it('reports playing only when the remote audio clock really advances', async () => {
+    const { s, sig } = await withSignals();
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sig.some((x) => x.kind === 'playing')).toBe(false); // play() resolved but nothing is flowing
+    s.audioEl.currentTime = 0.5;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sig.filter((x) => x.kind === 'playing')).toHaveLength(1);
+  });
+  it('reports blocked playback', async () => {
+    const { s, sig } = await withSignals();
+    s.audioEl.play = vi.fn(async () => {
+      throw new Error('NotAllowedError');
+    });
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sig.some((x) => x.kind === 'blocked')).toBe(true);
+    expect(sig.some((x) => x.kind === 'playing')).toBe(false);
   });
 });

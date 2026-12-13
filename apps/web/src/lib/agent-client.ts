@@ -80,15 +80,13 @@ export interface ConnectDeps {
   cprRunning?: boolean;
   /** The phone already played the calm opening line at the Start tap: the server does not say it again. */
   opened?: boolean;
-  /**
-   * Resolve only when the media path is really up: the peer connection is `connected` AND the server has reported the session
-   * ready (a `listening: on` event on the stream). Until then the caller's start limit stays armed. Off (as on main) for call links.
-   */
-  requireConnected?: boolean;
-  /** With `requireConnected`: give up (end the server session, throw) after this long. */
-  connectedTimeoutMs?: number;
   /** How long a failed or disconnected media path is tolerated before the screen is told the agent is down (default 5 s). */
   downAfterMs?: number;
+  /**
+   * What the media path is doing, for the start machine (coach2-mode.ts): the peer connection's state right now, the remote audio
+   * really playing (its clock advanced, or a `playing` event), and playback blocked or refused.
+   */
+  onSignal?: (s: { kind: 'pc'; state: string } | { kind: 'playing' } | { kind: 'blocked' }) => void;
   /** The page was opened from a call link: the Live voice starts muted and is unmuted only by `floor` with holder `web`. */
   fromCall?: boolean;
   /** (fromCall) The floor was not handed over (ready refused, or no floor in time): the connection is closed, the page is silent. */
@@ -236,6 +234,30 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
       }
     }, 100);
   };
+  /** Reports once that the remote audio is actually playing: the element's own clock moved at least 300 ms, or it fired `playing`. */
+  let playingSignalled = false;
+  const signalPlaying = () => {
+    if (playingSignalled || closed) return;
+    playingSignalled = true;
+    d.onSignal?.({ kind: 'playing' });
+  };
+  const watchPlaying = () => {
+    if (!d.onSignal || playingSignalled) return;
+    try {
+      (d.audioEl as { addEventListener?: (n: string, f: () => void) => void }).addEventListener?.('playing', signalPlaying);
+    } catch {
+      /* no events: the clock check below still works */
+    }
+    const t0 = Number(d.audioEl.currentTime) || 0;
+    const started = Date.now();
+    const iv = setInterval(() => {
+      if (closed || playingSignalled || Date.now() - started > 30_000) return void clearInterval(iv);
+      if ((Number(d.audioEl.currentTime) || 0) - t0 >= 0.3) {
+        clearInterval(iv);
+        signalPlaying();
+      }
+    }, 100);
+  };
   let floorTimer: ReturnType<typeof setTimeout> | undefined;
   let floorFailed = false;
   /** The floor was handed to this page. It can arrive before the answer is applied, so it is state, not a timer's business. */
@@ -278,15 +300,6 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   const muter = d.muter ?? new VoiceMuter(d.audioEl);
   // A page opened from a call link is silent from the first moment: the call is still coaching.
   if (d.fromCall) muter.hold?.(true);
-  let pcUp = false;
-  let serverReady = false;
-  let resolveUp: () => void = () => undefined;
-  const upPromise = new Promise<void>((r) => {
-    resolveUp = r;
-  });
-  const checkUp = () => {
-    if (pcUp && serverReady) resolveUp();
-  };
   let downTimer: ReturnType<typeof setTimeout> | undefined;
   let reportedDown = false;
   let channel: RTCDataChannel | null = null;
@@ -305,7 +318,11 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   try {
     pc.ontrack = (e) => {
       d.audioEl.srcObject = e.streams?.[0] ?? new MediaStream([e.track]);
-      d.audioEl.play().then(watchMedia, () => d.onAudioBlocked?.());
+      d.audioEl.play().then(watchMedia, () => {
+        d.onAudioBlocked?.();
+        d.onSignal?.({ kind: 'blocked' });
+      });
+      watchPlaying();
     };
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));
@@ -313,6 +330,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     // A dropped media path is the agent being down: the screen, the count and the buttons carry on.
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
+      d.onSignal?.({ kind: 'pc', state: st });
       if (st === 'failed' || st === 'disconnected') {
         if (downTimer === undefined && !reportedDown) {
           downTimer = setTimeout(() => {
@@ -322,8 +340,6 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
           }, d.downAfterMs ?? 5000);
         }
       } else if (st === 'connected') {
-        pcUp = true;
-        checkUp();
         clearTimeout(downTimer);
         downTimer = undefined;
         if (reportedDown) {
@@ -350,19 +366,6 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     // waits) must not be missed, and the media path cannot make sound before it has the answer.
     stream = openStream();
     await pc.setRemoteDescription({ type: 'answer', sdp });
-    if (d.requireConnected) {
-      if (pc.connectionState === 'connected') pcUp = true;
-      checkUp();
-      let t: ReturnType<typeof setTimeout> | undefined;
-      const limit = new Promise<never>((_, rej) => {
-        t = setTimeout(() => rej(new AgentConnectError('connect_failed')), d.connectedTimeoutMs ?? 30_000);
-      });
-      try {
-        await Promise.race([upPromise, limit]);
-      } finally {
-        clearTimeout(t);
-      }
-    }
   } catch (err) {
     // The server may already hold a session (and may have started CPR) for a client that is giving up: end it, so it does
     // not hold a session slot until the time limit. Best effort; the local screen carries on regardless.
@@ -408,10 +411,6 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
       floorGranted = true;
       clearTimeout(floorTimer);
       muter.hold?.(false); // the only thing that lifts a call link's silence
-    }
-    if (ev.event === 'listening' && ev.data?.status === 'on') {
-      serverReady = true;
-      checkUp();
     }
     d.onEvent(ev);
     },

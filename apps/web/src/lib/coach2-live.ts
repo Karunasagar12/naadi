@@ -298,6 +298,10 @@ export class Outbox {
   button(action: AgentAction) {
     this.run((c) => c.button(action));
   }
+  /** Calls kept for a connection that has not arrived yet. */
+  queued(): number {
+    return this.queue.length;
+  }
   attach(c: AgentConnection) {
     this.conn = c;
     const q = this.queue;
@@ -314,82 +318,35 @@ export interface StartDeps {
   isDisposed: () => boolean;
   onConnected: (conn: AgentConnection, inc: PracticeIncident) => void;
   onFallback: () => void;
-  /**
-   * True when a connection that fails (or is too slow) leaves the caller on this screen with the recorded first instruction, the
-   * local count and the buttons: nobody is sent back to the start. False (a page opened from a call link): today's coach.
-   */
+  /** True when the count is already running on this phone (a text language's Start tap): a failed connection then carries on instead of leaving. */
   carryOn?: () => boolean;
   onCarryOn?: () => void;
-  /** Live has this long, from the moment the microphone is ready, to connect; then the local fallback takes over. */
-  connectTimeoutMs?: number;
-  /** Never longer than this from the tap (an unanswered permission prompt does not hold the caller in silence for ever). */
-  maxWaitMs?: number;
-  /** A connection that arrived after the fallback took over: the server session it holds must be ended. */
-  onLate?: (conn: AgentConnection, inc: PracticeIncident) => void;
 }
 
+/** Live has this long, from the moment the microphone is ready, to be live (English and Hindi on a plain /coach2); never longer than the max from the tap. */
 export const CONNECT_TIMEOUT_MS = 4000;
 export const CONNECT_MAX_WAIT_MS = 15_000;
 
 /**
- * Start the live coach. Any failure releases the microphone and falls back (on /coach2: carry on locally; from a call link: today's
- * coach). If Live has not connected within `connectTimeoutMs` of the microphone being ready, the same fallback runs, and a
- * connection that arrives later is handed to `onLate` to be ended. If the screen went away before the connection arrived, the
- * connection is closed and nothing else happens.
+ * Start the text-language and call-link coaches (English and Hindi on a plain /coach2 use the start machine, coach2-mode.ts).
+ * Any failure releases the microphone and falls back to today's coach, or carries on locally when the count already runs. If the
+ * screen went away before the connection arrived, the connection is closed and nothing else happens.
  */
 export async function runStart(d: StartDeps): Promise<void> {
   const releaseMic = () => void d.mic.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => undefined);
-  const fallBack = () => {
-    releaseMic();
-    if (d.isDisposed()) return;
-    if (d.carryOn?.() && d.onCarryOn) d.onCarryOn();
-    else d.onFallback();
-  };
-  let incident: PracticeIncident | null = null;
-  const flow = (async () => {
-    const inc = await d.createIncident();
-    incident = inc;
-    return { inc, conn: await d.connect(inc) };
-  })();
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
-  const late = new Promise<'late'>((resolve) => {
-    if (!d.connectTimeoutMs) return;
-    const cap = setTimeout(() => resolve('late'), d.maxWaitMs ?? CONNECT_MAX_WAIT_MS);
-    timers.push(cap);
-    d.mic.then(
-      () => {
-        clearTimeout(cap);
-        timers.push(setTimeout(() => resolve('late'), d.connectTimeoutMs));
-      },
-      () => undefined,
-    );
-  });
-  flow.catch(() => undefined);
   try {
-    const first = await Promise.race([flow, late]);
-    if (first === 'late') {
-      // Too slow: carry on locally now. Whatever Live does later is ended, not used.
-      fallBack();
-      void flow.then(
-        ({ inc, conn }) => {
-          if (d.onLate) d.onLate(conn, inc);
-          else conn.close();
-        },
-        () => undefined,
-      );
-      return;
-    }
-    const { inc, conn } = first;
+    const inc = await d.createIncident();
+    const conn = await d.connect(inc);
     if (d.isDisposed()) {
       conn.close();
       return;
     }
     d.onConnected(conn, inc);
   } catch {
-    void incident;
-    fallBack();
-  } finally {
-    timers.forEach(clearTimeout);
+    releaseMic();
+    if (d.isDisposed()) return;
+    if (d.carryOn?.() && d.onCarryOn) d.onCarryOn();
+    else d.onFallback();
   }
 }
 
@@ -437,33 +394,4 @@ export function countClock(lang: Lang): { continuous: boolean } {
 export function carryOnStartsCount(v: LiveView, stopPressed: boolean, join: boolean): boolean {
   if (join || stopPressed || v.counting || v.ended) return false;
   return v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands';
-}
-
-/** The media path dropped (the page reported the agent down) before compressions started, on a page with the 4 s limit: fall back. */
-export function dropFallsBack(v: LiveView, liveLimit: boolean, stopPressed: boolean): boolean {
-  return liveLimit && !stopPressed && !v.counting && !v.ended && (v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands');
-}
-
-/**
- * Exactly one source of state at any time: Live's events, until the local fallback takes over; then only the local count.
- * After `takeOver`, every event from the Live session (a late `counting: false`, a late `play`) is dropped.
- */
-export class SingleSource {
-  private fallback = false;
-  get tookOver(): boolean {
-    return this.fallback;
-  }
-  /** True the first time only: the caller of `takeOver` then starts the fallback. */
-  takeOver(): boolean {
-    if (this.fallback) return false;
-    this.fallback = true;
-    return true;
-  }
-  reset(): void {
-    this.fallback = false;
-  }
-  /** Should an event from the Live session be applied? */
-  accepts(): boolean {
-    return !this.fallback;
-  }
 }

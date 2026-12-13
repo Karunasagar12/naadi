@@ -12,7 +12,8 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, dropFallsBack, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, SingleSource, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { CONNECT_MAX_WAIT_MS, CONNECT_TIMEOUT_MS, carryOnStartsCount, countClock, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startPolicy, startedView, whenIdle, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { applies, initialMachine, reduceStart, type StartEffect, type StartEvent, type StartMachine } from '../../lib/coach2-mode';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -46,13 +47,13 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const clipRef = useRef<ClipPlayer | null>(null);
   /** The calm opening clip started at the Start tap: the first clip the server sends waits for it to end instead of cutting it off. */
   const openingClip = useRef(false);
-  /** The local fallback has taken over: the Live session (if it ever arrives) is ended and every event from it is ignored. One source of state. */
-  const source = useRef(new SingleSource());
-  /** The caller pressed a stop button: that is final, the fallback never starts a count after it. */
-  const stopPressed = useRef(false);
+  /** The start machine for English and Hindi on a plain /coach2 (coach2-mode.ts): one mode, one owner of state. */
+  const machine = useRef<StartMachine>(initialMachine());
+  /** The connection that has arrived (connectAgent resolved) and the incident it belongs to, until the machine goes live or ends it. */
+  const pending = useRef<{ conn: AgentConnection; inc: { id: string; token: string; leashToken: string } } | null>(null);
+  /** Events from the current attempt that arrived before it was live: applied, in order, the moment it is. */
+  const buffered = useRef<ClientEvent[]>([]);
   const liveLimit = useRef(false);
-  const endRef = useRef({ id: '', token: '' });
-  const fallBackNow = useRef<(() => void) | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
   const [countAloud, setCountAloud] = useState(readCountAloud);
@@ -84,6 +85,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     return () => {
       disposed.current = true;
       connRef.current?.close();
+      pending.current?.conn.close();
       muterRef.current?.dispose();
       void countAudio.current?.ctx.close().catch(() => undefined);
       void textCtxRef.current?.close().catch(() => undefined);
@@ -98,12 +100,6 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
 
   const onEvent = useCallback(
     (ev: ClientEvent) => {
-      if (!source.current.accepts()) return; // the local fallback is the only source of state now
-      // The media path dropped before compressions started: the same fallback as a connection that never came.
-      if (ev.event === 'listening' && ev.data.status === 'agent_down' && dropFallsBack(viewRef.current, liveLimit.current, stopPressed.current)) {
-        fallBackNow.current?.();
-        return;
-      }
       setView((v) => reduceView(v, ev, performance.now()));
       if (ev.event === 'play') {
         if (openingClip.current) {
@@ -117,6 +113,130 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     },
     [toFallback],
   );
+
+  const dispatchStart = (ev: StartEvent) => {
+    const r = reduceStart(machine.current, ev);
+    machine.current = r.state;
+    for (const e of r.effects) runStartEffect(e);
+  };
+
+  const endPending = () => {
+    const p = pending.current;
+    pending.current = null;
+    if (!p) return;
+    p.conn.close();
+    void timedFetch(`/api/agent/${encodeURIComponent(p.inc.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': p.inc.token }, body: '{}' }).catch(() => undefined);
+  };
+
+  const runStartEffect = (e: StartEffect) => {
+    switch (e) {
+      case 'goLive': {
+        const p = pending.current;
+        if (!p) return;
+        setConnecting(false);
+        connRef.current = p.conn;
+        outbox.current.attach(p.conn);
+        setLeashToken(p.inc.leashToken || null);
+        const held = buffered.current;
+        buffered.current = [];
+        for (const ev of held) onEvent(ev);
+        return;
+      }
+      case 'goLocal': {
+        // Live was too slow, failed, was blocked or went down: the recorded first instruction plays and the count and buttons carry on
+        // here. Local is final: nothing from Live is applied from now on.
+        buffered.current = [];
+        setConnecting(false);
+        const clips = clipRef.current;
+        if (clips && carryOnStartsCount(viewRef.current, false, false)) {
+          setView((v) => startedView(v, performance.now()));
+          void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
+        }
+        setView((v) => ({ ...v, ended: true, localStart: false }));
+        return;
+      }
+      case 'closeAndEnd': {
+        // After a stop press the press is still delivered if a session exists: give the outbox the connection for a moment first.
+        const p = pending.current;
+        if (p && machine.current.mode === 'ended' && outbox.current.queued() > 0) {
+          outbox.current.attach(p.conn);
+          window.setTimeout(endPending, 1500);
+        } else endPending();
+        return;
+      }
+    }
+  };
+
+  /** English and Hindi on a plain /coach2: the connection is driven by the start machine. */
+  const startLive = (a: { mic: Promise<MediaStream>; clips: ClipPlayer; muter: VoiceMuter; audioEl: HTMLAudioElement }) => {
+    dispatchStart({ t: 'tap' });
+    const id = machine.current.attempt;
+    buffered.current = [];
+    pending.current = null;
+    const releaseMic = () => void a.mic.then((m) => m.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+    const timers: number[] = [];
+    const arm = (ms: number) => window.setTimeout(() => dispatchStart({ t: 'timeout', id }), ms);
+    // Live has 4 s from the moment the microphone is ready (never longer than 15 s from the tap: an unanswered permission prompt).
+    const cap = arm(CONNECT_MAX_WAIT_MS);
+    timers.push(cap);
+    a.mic.then(
+      () => {
+        clearTimeout(cap);
+        timers.push(arm(CONNECT_TIMEOUT_MS));
+      },
+      () => dispatchStart({ t: 'error', id }),
+    );
+    const onLive = (ev: ClientEvent) => {
+      if (disposed.current) return;
+      if (ev.event === 'listening') dispatchStart({ t: 'listening', id, status: ev.data.status });
+      if (ev.event === 'state') dispatchStart({ t: 'counting', id, counting: ev.data.counting });
+      if (applies(machine.current, id)) onEvent(ev);
+      else if (machine.current.mode === 'connecting' && machine.current.attempt === id) buffered.current.push(ev);
+    };
+    void (async () => {
+      try {
+        const inc = await incidentForStart(timedFetch, lang, null, { stopped: () => disposed.current });
+        const conn = await connectAgent({
+          incidentId: inc.id,
+          token: inc.token,
+          lang,
+          onEvent: onLive,
+          audioEl: a.audioEl,
+          getUserMedia: () => a.mic,
+          RTCPeerConnection,
+          fetch: timedFetch,
+          EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
+          onAudioBlocked: () => resume.markBlocked(),
+          muter: a.muter,
+          opened: true,
+          downAfterMs: 3000,
+          onSignal: (sg) => {
+            if (sg.kind === 'pc') dispatchStart({ t: 'pc', id, state: sg.state });
+            else if (sg.kind === 'playing') dispatchStart({ t: 'playing', id });
+            else dispatchStart({ t: 'blocked', id });
+          },
+          onButtonFailed: (b) => setView((v) => degradedButton(v, b)),
+        });
+        if (disposed.current) {
+          conn.close();
+          return;
+        }
+        if (machine.current.attempt !== id) {
+          // From an attempt that is no longer current: never attached, only ended.
+          conn.close();
+          void timedFetch(`/api/agent/${encodeURIComponent(inc.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': inc.token }, body: '{}' }).catch(() => undefined);
+          return;
+        }
+        pending.current = { conn, inc };
+        dispatchStart({ t: 'resolved', id });
+      } catch {
+        releaseMic();
+        dispatchStart({ t: 'error', id });
+      } finally {
+        if (machine.current.mode !== 'connecting') timers.forEach(clearTimeout);
+      }
+    })();
+  };
 
   const start = () => {
     if (connecting) return;
@@ -168,7 +288,6 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     // English and Hindi: Live's voice cannot speak before the caller does, so the calm opening is a recorded clip played right now.
     const openingAtTap = policy.openingAtTap;
     liveLimit.current = policy.liveLimit;
-    source.current.reset();
     if (countAtTap) {
       setView((v) => startedView(v, performance.now()));
       void clips.play({ line: 'START', lang });
@@ -176,24 +295,14 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       openingClip.current = true;
       void clips.play({ line: 'REASSURE', lang });
     }
+    if (policy.liveLimit) {
+      startLive({ mic, clips, muter, audioEl });
+      return;
+    }
     const carryOn = () => {
-      // The agent never connected (or was too slow, or dropped): the recorded first instruction plays, and the count, the buttons and
-      // this screen carry on locally (nobody is left in silence, nobody is sent back to the start). Exactly one source of state from now.
-      if (!source.current.takeOver()) return;
-      connRef.current?.close();
+      // As on main: a text-language screen whose agent never connected carries on with the count it already has.
       setConnecting(false);
-      if (carryOnStartsCount(viewRef.current, stopPressed.current, join !== null)) {
-        setView((v) => startedView(v, performance.now()));
-        void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
-      }
       setView((v) => ({ ...v, ended: true, localStart: false }));
-    };
-    fallBackNow.current = () => {
-      // Dropped media before compressions: end the server session too.
-      if (connRef.current) {
-        void timedFetch(`/api/agent/${encodeURIComponent(endRef.current.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': endRef.current.token }, body: '{}' }).catch(() => undefined);
-      }
-      carryOn();
     };
     void runStart({
       mic,
@@ -229,24 +338,15 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           onAudioBlocked: () => resume.markBlocked(),
           muter,
           opened: openingAtTap,
-          requireConnected: policy.liveLimit,
-          downAfterMs: policy.liveLimit ? 3000 : undefined,
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
-      carryOn: () => join === null && (textCtx === null || viewRef.current.counting),
-      connectTimeoutMs: policy.liveLimit ? CONNECT_TIMEOUT_MS : undefined,
-      onLate: (conn, inc) => {
-        // Live arrived after the local fallback took over: it is ended, not used.
-        conn.close();
-        void timedFetch(`/api/agent/${encodeURIComponent(inc.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': inc.token }, body: '{}' }).catch(() => undefined);
-      },
+      carryOn: () => join === null && viewRef.current.counting,
       onCarryOn: () => carryOn(),
       onConnected: (conn, inc) => {
-        endRef.current = { id: inc.id, token: inc.token };
         connRef.current = conn;
         outbox.current.attach(conn);
         setLeashToken(inc.leashToken || null);
@@ -369,7 +469,8 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
   const status: Status = view.ended ? 'lost' : view.listening === 'on' ? 'listening' : view.listening === 'off' ? 'cantHear' : 'quiet';
   // With the session gone the buttons still work: they act on the local count.
   const press = (a: 'breathing' | 'crew' | 'ready' | 'not_breathing' | 'resume') => {
-    if (a === 'breathing' || a === 'crew') stopPressed.current = true;
+    // A stop button is final for the start machine: nothing the connection does afterwards restores the count.
+    if (liveLimit.current && (a === 'breathing' || a === 'crew')) dispatchStart({ t: 'stop' });
     const plan = pressPlan(viewRef.current, connRef.current !== null);
     if (plan.local) setView((v) => degradedButton(v, a));
     if (plan.send) outbox.current.button(a);
