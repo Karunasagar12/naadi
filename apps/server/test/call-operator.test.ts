@@ -26,26 +26,27 @@ describe('buildOperatorConfig', () => {
   });
 
   it('the opening line (the model of the voice\'s own greeting, and its fallback) in English and Hindi', () => {
-    expect(OPERATOR_LINES.en.opening).toBe("Emergency line. Tell me what's happened.");
-    expect(OPERATOR_LINES.hi.opening).toBe('इमरजेंसी लाइन। बताइए, क्या हुआ?');
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
+    expect(OPERATOR_LINES.hi.opening).toBe('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
   });
 
   it('Live instructions make a human operator and keep the duties and the forbidden things', () => {
     const t = cfg.instructions as string;
-    expect(t).toContain("Emergency line. Tell me what's happened.");
-    expect(t).toMatch(/at most two questions/i);
-    expect(t).toMatch(/not a collapse.*call 108/i);
-    expect(t).toMatch(/sending a link to this phone/i);
+    expect(t).toContain("Naadi emergency coach. Tell me what's happened.");
+    expect(t).toMatch(/this is just a conversation/i);
+    expect(t).toMatch(/wrong number.*call 108/i);
+    expect(t).toMatch(/texts the link to this phone itself/i);
     expect(t).toMatch(/contractions/i);
     expect(t).toMatch(/never say the same sentence twice in a row/i);
-    expect(t).toMatch(/automated coach/i);
+    expect(t).toMatch(/No\. I'm an automated CPR coach\. For an ambulance call 108/);
+    expect(t).not.toMatch(/do not volunteer/i);
     expect(t).toMatch(/never tell the caller to stop pushing/i);
     expect(t).toMatch(/never say that this is 108/i);
     expect(t).toMatch(/never count aloud/i);
-    expect(t).toMatch(/do not claim to be the 108 service/i);
+    expect(t).toMatch(/never claim to be the 108 service/i);
     expect(t).toMatch(/say the word "demo"/i);
     expect(t).not.toMatch(/count "one, two/i);
-    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('इमरजेंसी लाइन। बताइए, क्या हुआ?');
+    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
   });
 });
 
@@ -133,6 +134,8 @@ afterEach(() => {
 });
 
 async function caller(text: string, deleg: string) {
+  // The call's machine starts only on an emergency: the situation check says so for these sentences.
+  if (/collaps|not breathing|not waking/.test(text)) fake.decisions.push({ name: 'situation', choice: /not breathing/.test(text) ? 'collapse_not_breathing' : 'collapse_unclear', confidence: 0.92 });
   for (const w of text.split(' ')) {
     sock.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `d${++n}` });
     clock.advance(100);
@@ -184,7 +187,7 @@ describe('only Indian mobile numbers are texted (D)', () => {
 
 describe('send_link', () => {
   it('sends the text once, tells the model, and writes the outcome to the ledger', async () => {
-    await caller('my father collapsed', 'd1');
+    await caller('my father is hurt', 'd1');
     await tool('send_link', 'd1');
     expect(sms.sent).toHaveLength(1);
     expect(sms.sent[0]!.body).toContain(`/coach2#i=${incidentId}&t=`);
@@ -193,7 +196,7 @@ describe('send_link', () => {
   });
 
   it('a second call is a resend; a third is refused', async () => {
-    await caller('my father collapsed', 'd1');
+    await caller('my father is hurt', 'd1');
     await tool('send_link', 'd1');
     await tool('send_link', 'd1');
     await tool('send_link', 'd1');
@@ -204,7 +207,7 @@ describe('send_link', () => {
 
   it('a failed send says so to the model, which is told to keep coaching by voice', async () => {
     sms.fail = true;
-    await caller('my father collapsed', 'd1');
+    await caller('my father is hurt', 'd1');
     await tool('send_link', 'd1');
     expect(outputs().at(-1)).toMatchObject({ ok: false, keep_coaching_by_voice: true });
     expect(s.ledgerLog.at(-1)).toMatchObject({ tool: 'send_link', accepted: false });
@@ -223,7 +226,7 @@ describe('send_link', () => {
   });
 
   it('after the link timeout with no web join the operator is hinted once to mention the message again', async () => {
-    await caller('my father collapsed', 'd1');
+    await caller('my father is hurt', 'd1');
     await tool('send_link', 'd1');
     clock.advance(39_000);
     expect(reminders()).toHaveLength(0);
@@ -234,7 +237,7 @@ describe('send_link', () => {
   });
 
   it('no reminder once the screen holds the floor', async () => {
-    await caller('my father collapsed', 'd1');
+    await caller('my father is hurt', 'd1');
     await tool('send_link', 'd1');
     await s.prepareWeb('OFFER');
     await s.takeFloorForWeb();
@@ -309,11 +312,11 @@ describe('a call that drops while compressions are running', () => {
     expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
   });
 
-  it('if the first text was never sent, it is sent now', async () => {
+  it('the link was texted when the emergency was established, so the dropped-call text is the second', async () => {
     await cpr();
     s.callDropped();
     await flush();
-    expect(sms.sent).toHaveLength(1);
+    expect(sms.sent).toHaveLength(2);
     expect(dropped()).toHaveLength(1);
   });
 
@@ -330,6 +333,7 @@ describe('a call that drops while compressions are running', () => {
 
   it('nothing more than one send and one resend: with both used there is no third', async () => {
     await cpr();
+    clock.advance(50_000); // the early link is no longer "just sent": a caller who says it did not arrive gets the resend
     await tool('send_link', 'd1');
     await tool('send_link', 'd1');
     expect(sms.sent).toHaveLength(2);
