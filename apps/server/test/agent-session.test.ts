@@ -3340,6 +3340,61 @@ describe('connected Live session: the Live voice says everything, and a voice-as
     });
   });
 
+  describe('the voice-asked stop window (production run bb2qr9)', () => {
+    const crewAsk = async () => {
+      await liveCollapse();
+      clock.advance(1000);
+      await say('the ambulance is here');
+      return s.agentState.confirmation!.id;
+    };
+
+    it('the assistant turn for the reply check is the question as said, without the encouragement that followed it', async () => {
+      await crewAsk();
+      voice('Keep pushing. Has help arrived? Say: ambulance is here. Keep pushing until the');
+      clock.advance(800);
+      expect(s.agentState.confirmation?.playedAt).not.toBeNull();
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.99 });
+      clock.advance(4500);
+      await say('yes the ambulance is here');
+      await flush();
+      const call = fake.decideCalls.at(-1)!;
+      expect(call.input[0]).toEqual({ role: 'assistant', content: 'Keep pushing. Has help arrived? Say: ambulance is here.' });
+      expect(String(call.input[0]!.content)).not.toMatch(/until/);
+      expect(lastState().phase).toBe('HANDOVER'); // the crew stop by voice is accepted
+    });
+
+    it('the voice is told again to stay silent when the caller begins to answer inside the window', async () => {
+      await crewAsk();
+      voice('Has help arrived? Say: ambulance is here.');
+      clock.advance(800);
+      const n = instr().filter((t) => /completely silent/.test(t)).length;
+      await say('yes the ambulance is here');
+      expect(instr().filter((t) => /completely silent/.test(t)).length).toBeGreaterThan(n);
+    });
+
+    it("the model's own ask_stop_confirmation after the server's ask is ledgered as superseded and asks nothing again", async () => {
+      await crewAsk();
+      const asks = instr().filter((t) => /Read the following exactly/.test(t) && /ambulance/.test(t)).length;
+      await tool('ask_stop_confirmation', { kind: 'crew' });
+      expect(outputs().at(-1)).toMatchObject({ ok: false });
+      expect(s.ledgerLog.some((l) => l.tool === 'ask_stop_confirmation' && /superseded by the server/.test(l.summary))).toBe(true);
+      expect(instr().filter((t) => /Read the following exactly/.test(t) && /ambulance/.test(t)).length).toBe(asks);
+    });
+
+    it('a hedged reply after the voice-asked crew question is still refused', async () => {
+      await crewAsk();
+      voice('Keep pushing. Has help arrived? Say: ambulance is here.');
+      clock.advance(800);
+      fake.decisions.length = 0;
+      fake.decisions.push({ name: 'reply', choice: 'unclear', confidence: 0.5 });
+      clock.advance(4500);
+      await say('maybe I think so');
+      await flush();
+      expect(lastState().counting).toBe(true);
+    });
+  });
+
   it('Live connected but silent: at 6 s the recorded opening question plays (marin), and the voice speaking again hands the lines back to it', async () => {
     make({ liveVoice: true });
     await begin();

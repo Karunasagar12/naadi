@@ -64,5 +64,6 @@ export const SCENARIOS = {
   'ov-hedged':    { langs: ['en'], secs: 70, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'hedgedMaybe', afterCounting: 19 }]) },
   'ov-early':     { langs: ['en'], secs: 70, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'breathingNormallyShort', afterCounting: 14 }]) },
   'ov-interrupt': { langs: ['en'], secs: 75, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'waitWhat', afterQuestionStart: [0.6, 1.0] }]) },
+  'ov-crew':      { langs: ['en'], secs: 70, steps: open([{ say: 'crewHere', afterCounting: 10 }, { say: 'yesCrew', afterCounting: 23 }]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };
