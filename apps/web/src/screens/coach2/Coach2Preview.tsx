@@ -8,7 +8,7 @@ import type { AgentStep } from '../../lib/agent-client';
 import { isCalmLang } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 import type { SummaryResult } from '../../lib/coach2-handover';
-import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
+import { COUNT_ALOUD_DEFAULT } from '../../lib/coach2-prefs';
 
 /**
  * /coach2?preview=1: scripted preview of the family screens. No AI, no network, no sound.
@@ -43,7 +43,7 @@ export default function Coach2Preview() {
     navigate(`/coach2?${q.toString()}`, true);
   };
 
-  const [aloud, setAloud] = useState(readCountAloud);
+  const [aloud, setAloud] = useState(COUNT_ALOUD_DEFAULT);
   const [toast, setToast] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
   const stopPressed = () => {
@@ -83,7 +83,7 @@ export default function Coach2Preview() {
       onStatus={() => go(n, { state: STATES[(STATES.indexOf(status as (typeof STATES)[number]) + 1) % STATES.length]! })}
       elapsed={elapsed}
       count={count}
-      countAloud={{ on: aloud, onChange: (v) => { setAloud(v); writeCountAloud(v); } }}
+      countAloud={{ on: aloud, onChange: (v) => { setAloud(v); } }}
       summary={SAMPLE_SUMMARY}
       reportUrl={`${window.location.origin}/r/preview`}
       onStart={() => go(2)}
