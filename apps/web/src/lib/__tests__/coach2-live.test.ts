@@ -552,3 +552,13 @@ describe('calm screens (English and Hindi Live)', () => {
     expect(src).toMatch(/step === 'push' && calm && \(p\.countAloud \|\| p\.elapsed\)/);
   });
 });
+
+describe('the count waits for the Start line', () => {
+  it('holdCount follows the server state while counting, and is never left on after counting stops', () => {
+    const st = (data: object) => ({ event: 'state', data: { phase: 'CPR', step: 'push', cprMs: 0, ...data } }) as never;
+    const held = reduceView(initialView, st({ counting: true, version: 1, holdCount: true }), 0);
+    expect(held.holdCount).toBe(true);
+    expect(reduceView(held, st({ counting: true, version: 2 }), 0).holdCount).toBe(false);
+    expect(reduceView(held, st({ counting: false, version: 3, holdCount: true }), 0).holdCount).toBe(false);
+  });
+});

@@ -42,9 +42,11 @@ export interface LiveView {
   ended: boolean;
   /** The count was started by the Start tap on this phone and the server has not yet said compressions are running. */
   localStart: boolean;
+  /** The spoken count waits: the setup clips (position, then the Start line) have not played yet. The tiles keep running. */
+  holdCount: boolean;
 }
 
-export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false, localStart: false };
+export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false, localStart: false, holdCount: false };
 
 /**
  * Start was tapped: the push screen and the count begin now, before the Live session has connected. The server is told
@@ -64,7 +66,7 @@ export function reduceView(v: LiveView, ev: ClientEvent, nowMs: number): LiveVie
       if (ev.data.version < v.version) return v;
       // After a Start tap the server's opening states (it has not heard it yet) must not take the count away. A stop it shows is believed.
       if (v.localStart && !ev.data.counting && ev.data.step !== 'recovery' && ev.data.step !== 'handover') return v;
-      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version, localStart: false };
+      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version, localStart: false, holdCount: ev.data.holdCount === true && ev.data.counting };
     case 'listening':
       return { ...v, listening: ev.data.status };
     case 'ended':

@@ -146,7 +146,7 @@ export type LedgerView = Omit<LedgerEntry, 'reason'> & { reason?: RefusalReason 
 
 /** The contract with the browser (plan 2, "The contract between server and browser"). */
 export type AgentStreamEvent =
-  | { event: 'state'; data: { phase: Phase; step: Step; counting: boolean; version: number; cprMs: number } }
+  | { event: 'state'; data: { phase: Phase; step: Step; counting: boolean; version: number; cprMs: number; holdCount?: boolean } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
   /** The mute the confirming question started ends now: the stop was accepted, the voice may guide recovery. */
@@ -2538,6 +2538,7 @@ export class AgentSession {
     if (GUIDE_CLIPS.includes(c.line)) this.markReplied('clip');
     this.convo('coach_clip', { line: c.line, lang: c.lang, text, ...(c.confirmationId !== undefined ? { confirmation: c.confirmationId } : {}) });
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
+    this.emitState();
   }
 
   /**
@@ -2605,6 +2606,7 @@ export class AgentSession {
     this.clipPlaying = null;
     this.lastClipEndAt = this.d.now();
     this.nextClip();
+    this.emitState();
   }
 
   private startTimer(id: TimerId, ms: number, afterSpeech: boolean): void {
@@ -2659,8 +2661,18 @@ export class AgentSession {
     const c = this.agent.coach;
     return {
       event: 'state',
-      data: { phase: c.phase, step: stepOfPhase(c.phase), counting: c.beatOn, version: this.agent.version, cprMs: cprElapsedMs(c, this.d.now()) },
+      data: { phase: c.phase, step: stepOfPhase(c.phase), counting: c.beatOn, version: this.agent.version, cprMs: cprElapsedMs(c, this.d.now()), ...(this.holdCount() ? { holdCount: true } : {}) },
     };
+  }
+
+  /**
+   * The web coach's spoken count waits until the Start line has begun: while a position line is playing or waiting, or the
+   * Start line is still waiting, compressions may already be on (the server started them) but the count is not said aloud.
+   */
+  private holdCount(): boolean {
+    if (!this.agent.coach.beatOn || !this.freeFlow() || (this.lang !== 'en' && this.lang !== 'hi')) return false;
+    const setup = (l: LineId) => l === 'CALM_FLAT' || l === 'CALM_KNEEL' || l === 'CALM_HANDS';
+    return (this.clipPlaying !== null && setup(this.clipPlaying.line)) || this.clipQueue.some((c) => setup(c.line) || c.line === 'CALM_START');
   }
 
   private emitState(): void {

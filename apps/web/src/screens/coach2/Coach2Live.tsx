@@ -154,7 +154,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
         const clips = clipRef.current;
         if (clips && carryOnStartsCount(viewRef.current, false, false)) {
           setView((v) => startedView(v, performance.now()));
-          void playInOrder(clips, lang, ['START'], { stopped: () => disposed.current }); // the calm line already played at the tap
+          void playInOrder(clips, lang, [isCalmLang(lang) ? 'CALM_START' : 'START'], { stopped: () => disposed.current }); // the calm line already played at the tap
         }
         setView((v) => ({ ...v, ended: true, localStart: false }));
         return;
@@ -417,6 +417,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     const cap = new ClipDuckCap();
     const volume = () => {
       const c = clipRef.current;
+      if (viewRef.current.holdCount) return 0; // the setup clips are still to play: the spoken count waits for the Start line (the tiles keep running)
       return countVolume({ clip: cap.active(c?.playing ?? false, c?.token ?? 0, c?.durationMs ?? null, performance.now()), live: liveAudible.current });
     };
     const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume, countClock(lang).continuous) : null;

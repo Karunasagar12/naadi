@@ -3037,3 +3037,19 @@ describe('the opt-in conversation log', () => {
     expect(JSON.stringify(logs)).not.toMatch(/secret words|father|here with you/);
   });
 });
+
+describe('the spoken count waits for the Start line (fast start path)', () => {
+  it('state carries holdCount while the position lines and the Start line are still to play, and drops it when the Start line begins', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(lastState()).toMatchObject({ counting: true, holdCount: true });
+    s.onClipEnded('CALM_FLAT');
+    s.onClipEnded('CALM_KNEEL');
+    expect(lastState().holdCount).toBe(true);
+    s.onClipEnded('CALM_HANDS');
+    expect(s.playingClip).toBe('CALM_START');
+    expect(lastState().holdCount).toBeUndefined();
+    expect(lastState().counting).toBe(true);
+  });
+});
