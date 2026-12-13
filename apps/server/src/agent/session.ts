@@ -32,12 +32,12 @@ import {
 } from '@naadi/core';
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
-import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor } from './prompts.js';
+import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor, callHint } from './prompts.js';
 import { guardClaims, guardComfort } from './claims.js';
 import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
-import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
+import { OWN_WORDS_GRACE_MS, type AgentTransport, type Floor, type OperatorHooks } from './transport.js';
 import type { TextBrain } from './text-transport.js';
 import { MicGate, type GateNote } from './mic-gate.js';
 import type { UtteranceMeta } from './text-path.js';
@@ -2332,6 +2332,8 @@ export class AgentSession {
     const calmOpening = machineId === 'GREETING' && this.freeFlow() && (lang === 'en' || lang === 'hi');
     const id: LineId = this.transport ? machineId : calmOpening ? 'REASSURE' : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
     if (this.skipLine === id) return;
+    // A phone call is not a practice run in the caller's ears: nobody says "this is practice, no alert is sent" to a frightened caller.
+    if (this.transport && id === 'ALERT_PRACTICE') return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
       this.confirmText.set(confirmationId, text);
@@ -2362,10 +2364,42 @@ export class AgentSession {
       return;
     }
     this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+    // On a call, a line that is not a confirming question is conveyed in the operator's own words: reading a script is
+    // what made the phone line sound robotic. The written line is read exactly only if the voice has not begun within
+    // OWN_WORDS_GRACE_MS. (The confirming question is always read exactly, and on a call it never counts as played.)
+    if (this.transport && confirmationId === undefined && id !== 'KEEP_GOING') {
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(lang, text) });
+      this.callSaysOwn(this.transport, id, lang, text);
+      return;
+    }
     this.exactTexts.push({ text, at: this.d.now() });
     if (this.exactTexts.length > 8) this.exactTexts.shift();
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
     if (this.transport) this.callSays(this.transport, id, lang, text, confirmationId);
+  }
+
+  /** A line given to the call's voice as a hint: if it says nothing within the grace, the written line is read instead. */
+  private callSaysOwn(t: AgentTransport, id: LineId, lang: Lang, text: string): void {
+    const gen = this.gen;
+    let p: Promise<void>;
+    try {
+      p = t.sayFixed(id, lang, text, {
+        graceMs: OWN_WORDS_GRACE_MS,
+        onSilent: () =>
+          this.guarded(() => {
+            if (this.closed || this.gen !== gen || this.transport !== t) return;
+            t.noteFallback?.();
+            this.exactTexts.push({ text, at: this.d.now() });
+            if (this.exactTexts.length > 8) this.exactTexts.shift();
+            this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
+          }),
+      });
+    } catch {
+      return;
+    }
+    p.catch(() => {
+      /* heard or not, a hint line has nothing to retry: the next line follows the state */
+    });
   }
 
   /**

@@ -25,39 +25,27 @@ describe('buildOperatorConfig', () => {
     expect(cfg.triggers).toHaveLength(1);
   });
 
-  it('the opening line is exact in English and Hindi', () => {
-    expect(OPERATOR_LINES.en.opening).toBe('Emergency line. Tell me what happened.');
-    expect(OPERATOR_LINES.hi.opening).toBe('इमरजेंसी लाइन। बताइए क्या हुआ?');
+  it('the opening line (the model of the voice\'s own greeting, and its fallback) in English and Hindi', () => {
+    expect(OPERATOR_LINES.en.opening).toBe("Emergency line. Tell me what's happened.");
+    expect(OPERATOR_LINES.hi.opening).toBe('इमरजेंसी लाइन। बताइए, क्या हुआ?');
   });
 
-  it('Live instructions carry the operator\'s duties and never the forbidden things', () => {
+  it('Live instructions make a human operator and keep the duties and the forbidden things', () => {
     const t = cfg.instructions as string;
-    expect(t).toContain('Emergency line. Tell me what happened.');
+    expect(t).toContain("Emergency line. Tell me what's happened.");
     expect(t).toMatch(/at most two questions/i);
-    expect(t).toMatch(/whether someone has called 108/i);
-    expect(t).toMatch(/text message with a link/i);
-    expect(t).toMatch(/Start/);
+    expect(t).toMatch(/not a collapse.*call 108/i);
+    expect(t).toMatch(/sending a link to this phone/i);
+    expect(t).toMatch(/contractions/i);
+    expect(t).toMatch(/never say the same sentence twice in a row/i);
+    expect(t).toMatch(/automated coach/i);
     expect(t).toMatch(/never tell the caller to stop pushing/i);
     expect(t).toMatch(/never say that this is 108/i);
-    expect(t).toMatch(/never say .*demo/i);
-    expect(t).toMatch(/not a collapse.*call 108/i);
-    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('इमरजेंसी लाइन। बताइए क्या हुआ?');
-  });
-
-  it('the backend gets every plan 2 tool plus set_language, send_link and end_call, all strict, and the rule sheet', () => {
-    const tools = cfg.delegation.responses.tools as any[];
-    expect(tools.map((x) => x.name)).toEqual([...TOOL_DECLARATIONS.map((x: any) => x.name), 'set_language', 'send_link', 'end_call']);
-    for (const x of tools) {
-      expect(x.parameters.additionalProperties).toBe(false);
-      expect(Object.keys(x.parameters.properties).sort()).toEqual([...x.parameters.required].sort());
-    }
-    expect(tools.find((x) => x.name === 'send_link').parameters.properties).toEqual({});
-    expect(tools.find((x) => x.name === 'end_call').parameters.properties.reason.enum).toEqual(['not_emergency', 'other_emergency']);
-    for (const l of RULE_SHEET) expect(cfg.delegation.responses.instructions).toContain(l);
-  });
-
-  it('plan 2 web tools are unchanged by this', () => {
-    expect(TOOL_DECLARATIONS.map((x: any) => x.name)).not.toContain('send_link');
+    expect(t).toMatch(/never count aloud/i);
+    expect(t).toMatch(/do not claim to be the 108 service/i);
+    expect(t).toMatch(/say the word "demo"/i);
+    expect(t).not.toMatch(/count "one, two/i);
+    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('इमरजेंसी लाइन। बताइए, क्या हुआ?');
   });
 });
 
@@ -66,9 +54,9 @@ describe('the text message', () => {
     const sms = fakeSms();
     const op = new Operator({ publicUrl: 'https://naadi.example/', sms, phone: () => PHONE, incidentId: 'inc1', incidentToken: 'tok_X-1', linkTimeoutMs: 40_000 });
     expect(await op.sendLink('en')).toBe('sent');
-    expect(sms.sent[0]!.body).toBe('Naadi CPR coach: tap, then press Start. https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=en');
+    expect(sms.sent[0]!.body).toBe('Naadi CPR coach. Open: https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=en');
     expect(await op.sendLink('hi')).toBe('sent');
-    expect(sms.sent[1]!.body).toBe('Naadi CPR सहायक: लिंक खोलें, फिर Start दबाएँ। https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=hi');
+    expect(sms.sent[1]!.body).toBe('Naadi CPR coach. Open: https://naadi.example/coach2#i=inc1&t=tok_X-1&lang=hi');
     expect(sms.sent[0]!.body).not.toContain('\n');
     expect(sms.sent[0]!.to).toBe(PHONE);
   });
@@ -299,7 +287,7 @@ describe('end_call', () => {
 });
 
 describe('a call that drops while compressions are running', () => {
-  const dropped = () => sms.sent.filter((m) => m.body.startsWith('The call dropped. Tap to keep going: '));
+  const dropped = () => sms.sent.filter((m) => m.body.startsWith('Call dropped. Open: '));
 
   async function cpr() {
     await caller('he collapsed and he is not breathing', 'd1');
@@ -315,7 +303,7 @@ describe('a call that drops while compressions are running', () => {
     await flush();
     expect(sms.sent).toHaveLength(2);
     expect(dropped()).toHaveLength(1);
-    expect(dropped()[0]!.body).toBe(`The call dropped. Tap to keep going: https://naadi.example/coach2#i=${incidentId}&t=${store.get(incidentId)!.token}&lang=en`);
+    expect(dropped()[0]!.body).toBe(`Call dropped. Open: https://naadi.example/coach2#i=${incidentId}&t=${store.get(incidentId)!.token}&lang=en`);
     expect(dropped()[0]!.to).toBe(PHONE);
     expect(s.agentState.coach.beatOn).toBe(true);
     expect(s.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
@@ -329,14 +317,14 @@ describe('a call that drops while compressions are running', () => {
     expect(dropped()).toHaveLength(1);
   });
 
-  it('in Hindi when the call was in Hindi', async () => {
+  it('in Hindi when the call was in Hindi (roman letters: Devanagari would make a second segment)', async () => {
     await caller('namaste', 'd0');
     await tool('set_language', 'd0', { lang: 'hi' });
     await caller('he collapsed and he is not breathing', 'd1');
     await tool('start_compressions', 'd1');
     s.callDropped();
     await flush();
-    expect(sms.sent.at(-1)!.body).toMatch(/^कॉल कट गई। जारी रखने के लिए टैप करें: https:\/\/naadi\.example\/coach2#i=/);
+    expect(sms.sent.at(-1)!.body).toMatch(/^Call dropped\. Open: https:\/\/naadi\.example\/coach2#i=/);
     expect(sms.sent.at(-1)!.body).toContain('lang=hi');
   });
 

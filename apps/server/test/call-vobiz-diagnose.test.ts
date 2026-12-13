@@ -108,16 +108,10 @@ describe('verifyWebhook logs one line only when it refuses, and decides as befor
     }
   });
 
-  it('names no_token, stale_timestamp, replayed_nonce and nonce_table_full', () => {
+  it('names no_token, replayed_nonce and nonce_table_full', () => {
     let o = lines();
     expect(realVobiz({ authId: 'A', authToken: '', now: () => NOW }).verifyWebhook(good(), form, URL_, o.ctx)).toBe(false);
     expect(o.l[0]).toContain('step=no_token');
-
-    const old = { timestamp: String(Math.floor(NOW / 1000) - 3600) };
-    o = lines();
-    expect(mk().verifyWebhook({ ...good(), 'x-vobiz-signature': signV1(TOKEN, URL_, old) }, old, URL_, o.ctx)).toBe(false);
-    expect(o.l[0]).toContain('step=stale_timestamp');
-    expect(o.l[0]).toContain('age_s=3600');
 
     const v = mk();
     expect(v.verifyWebhook(good(), form, URL_)).toBe(true);

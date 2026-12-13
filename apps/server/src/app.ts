@@ -47,6 +47,13 @@ const ClientItemZ = z.intersection(ClientEventZ, z.object({ cid: z.string().min(
 const EventsBodyZ = z.object({ events: z.array(z.unknown()).max(50) });
 const CreateBodyZ = z.object({ mode: z.enum(['live', 'practice']), lang: LangZ.nullable() });
 
+/** A request URL with the short-link code and the stream key replaced, for the request logger. */
+export function redactUrl(url: unknown): string {
+  return String(url ?? '')
+    .replace(/^(\/c\/)[^/?#]*/, '$1[code]')
+    .replace(/([?&](?:k|c)=)[^&#]*/g, '$1[redacted]');
+}
+
 export interface AppDeps {
   config: Config;
   store?: Store;
@@ -56,7 +63,7 @@ export interface AppDeps {
   synth?: Synth | null;
   /** Speak every line in the background at start (off in tests). */
   warmVoices?: boolean;
-  logger?: boolean;
+  logger?: boolean | { level?: string; stream?: { write(s: string): void } };
   /** Injected in tests so nothing calls OpenAI. Without `openai`, a key in the config turns the real client on. */
   agent?: AgentDeps;
   /** The phone line: Vobiz and Twilio, faked in tests. */
@@ -92,7 +99,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const warmStop = new AbortController();
   const sim = new NetworkSim(store, config.netMinuteMs);
 
-  const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 64 * 1024, trustProxy: true });
+  const logOpts = deps.logger
+    ? {
+        ...(typeof deps.logger === 'object' ? deps.logger : {}),
+        // The short link code and the call's stream key are secrets in a URL: the request log never carries them.
+        serializers: { req: (r: any) => ({ method: r.method, url: redactUrl(r.url), host: r.host, remoteAddress: r.ip, remotePort: r.socket?.remotePort }) },
+      }
+    : false;
+  const app = Fastify({ logger: logOpts, bodyLimit: 64 * 1024, trustProxy: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
 
   app.addHook('onSend', async (req, reply, payload) => {

@@ -46,8 +46,12 @@ function transport() {
     closed: [] as string[],
     resolveSay: null as null | (() => void),
     rejectSay: null as null | ((why?: string) => void),
-    sayFixed(l: string, _lang: string, text: string) {
+    silent: [] as Array<() => void>,
+    fallbacks: 0,
+    noteFallback: () => void (t.fallbacks++),
+    sayFixed(l: string, _lang: string, text: string, own?: { graceMs: number; onSilent: () => void }) {
       t.said.push({ line: l, text });
+      if (own) t.silent.push(own.onSilent);
       return new Promise<void>((res, rej) => ((t.resolveSay = res), (t.rejectSay = (why = 'not_heard') => rej(new Error(why)))));
     },
     mute: (ms: number) => void t.muted.push(ms),
@@ -130,8 +134,20 @@ describe('a call as the incident transport', () => {
     const { sock, tr } = await callToCpr();
     expect(s.agentState.coach.beatOn).toBe(true);
     expect(of('play')).toHaveLength(0);
-    expect(sock.sent.some((m) => m.type === 'session.instructions.append' && m.content.includes(line('en', 'START')))).toBe(true);
+    // a line that is not a confirming question is conveyed in the voice's own words; the written one is the fallback
+    const read = () => sock.sent.some((m) => m.type === 'session.instructions.append' && m.content.includes(line('en', 'START')));
+    expect(sock.sent.some((m) => m.type === 'session.thinking.append' && m.content.includes(line('en', 'START')))).toBe(true);
+    expect(read()).toBe(false);
     expect(tr.said.map((x) => x.line)).toContain('START');
+    // the voice stayed silent for the grace: now it is read exactly, and the bridge is told it was a fallback
+    tr.silent.forEach((f) => f());
+    expect(read()).toBe(true);
+    expect(tr.fallbacks).toBeGreaterThan(0);
+  });
+
+  it('the practice-mode line ("this is practice, no alert is sent") is never said on a call', async () => {
+    const { sock } = await callToCpr();
+    expect(sock.sent.some((m) => String(m.content ?? '').includes(line('en', 'ALERT_PRACTICE')))).toBe(false);
   });
 
   it('on a call a confirming question is never counted as played, even when its audio was heard to the end', async () => {
