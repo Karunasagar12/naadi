@@ -171,7 +171,8 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     if (seenCalls.size >= maxSeen) return refuse(); // full of unexpired ones: nothing is forgotten early
     seenCalls.set(callId, t + CALL_ID_MEMORY_MS);
     const from = USABLE_NUMBER.test(raw) ? raw : '';
-    const nk = from ? numberKey(indianMobile(from) ?? from) : 'withheld';
+    // A withheld number has nothing to share a bucket with: it is keyed by its call, so two hidden callers never block each other.
+    const nk = from ? numberKey(indianMobile(from) ?? from) : `withheld:${callId}`;
     const hourAll = recentAll.filter((x) => t - x < 3600_000);
     recentAll.splice(0, recentAll.length, ...hourAll);
     // Every call counts against the cap from the moment it is answered until its bridge has closed.

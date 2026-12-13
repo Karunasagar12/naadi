@@ -2650,14 +2650,28 @@ describe('listen-fix: every caller utterance before compressions gets a spoken r
     expect(guides()).toEqual(['GUIDE_BREATHING']);
   });
 
-  it('two unclear replies in a row: the server starts compressions through the gate (the safe mistake)', async () => {
+  it('two plain unclear replies ("hello", filler) never start compressions', async () => {
     make({ agentTimeoutMs: 60_000 });
     await begin();
-    fake.decisions.push(SIT('unclear'));
+    for (const t of ['hello', 'hello', 'um', 'hello?']) {
+      fake.decisions.length = 0;
+      fake.decisions.push(SIT('unclear'));
+      await say(t);
+      clock.advance(3200);
+      await flush();
+    }
+    expect(lastState().phase).not.toBe('CPR');
+    expect(s.ledgerLog.some((l) => l.tool === 'start_compressions')).toBe(false);
+  });
+
+  it('two collapse_unclear replies in a row: the server starts compressions through the gate (the safe mistake)', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    fake.decisions.push(SIT('collapse_unclear'));
     await say("I don't know what to do");
     clock.advance(3200);
     expect(lastState().phase).not.toBe('CPR');
-    fake.decisions.push(SIT('unclear'));
+    fake.decisions.push(SIT('collapse_unclear'));
     await say('please help me');
     clock.advance(3200);
     await flush();
@@ -2799,11 +2813,11 @@ describe('Codex review of 544f542: escalation, stale guiding clips, the micropho
     expect(compressions()).toBe(false);
   });
 
-  it('two verdicts that are unclear start compressions, once per session', async () => {
+  it('two verdicts that say collapse_unclear start compressions, once per session', async () => {
     make({ agentTimeoutMs: 60_000 });
     await begin();
     for (const t of ["I don't know what to do", 'please help me']) {
-      slowVerdict('unclear');
+      slowVerdict('collapse_unclear');
       await say(t);
       await flush();
       clock.advance(3500);

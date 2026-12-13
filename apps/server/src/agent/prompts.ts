@@ -93,12 +93,16 @@ export function situationQuestion(): object {
       'collapse_not_breathing: someone has collapsed or is unresponsive AND is not breathing, or is gasping, snoring or struggling to breathe, or the caller is unsure whether they are breathing. ' +
       'collapse_unclear: someone collapsed or is unwell but it is not clear if they respond or breathe. ' +
       'responsive_or_breathing: the person is awake, answering, or clearly breathing normally. ' +
-      'not_an_emergency: the caller is not describing a person who needs CPR (wrong number, a different topic, a question about something else). ' +
+      'other_emergency: an adult who is awake and talking but needs help (chest pain, trouble breathing while awake, a fit, stroke signs, an accident, bleeding, a burn, childbirth, poison, fire, violence, a caller who wants to hurt themselves, a request for a ride). ' +
+      'child: the person is a child or a baby (any emergency). ' +
+      'not_an_emergency: the caller is not describing a person who needs CPR (wrong number, a test call, "just checking", a different topic, a question about something else). ' +
       'unclear: too little said to tell.',
     choices: [
       { value: 'collapse_not_breathing', description: 'A person has collapsed or is unresponsive and is not breathing, or is gasping or not breathing normally, or the caller cannot tell' },
       { value: 'collapse_unclear', description: 'A person collapsed or is unwell, but it is not clear whether they respond or breathe' },
       { value: 'responsive_or_breathing', description: 'The person is awake and answering, or is clearly breathing normally' },
+      { value: 'other_emergency', description: 'An awake adult who needs help for something other than a collapse (chest pain, an accident, bleeding, a fit...)' },
+      { value: 'child', description: 'The person is a child or a baby' },
       { value: 'not_an_emergency', description: 'Nothing about a person needing CPR: a wrong number or another topic' },
       { value: 'unclear', description: 'Too little said to tell' },
     ],
@@ -260,7 +264,7 @@ export const STOP_NOW_INSTRUCTION = 'Stop speaking immediately and say nothing m
 
 export type LiveFormat = 'pcmu' | 'pcm24';
 
-const OPENING = { en: "Emergency line. Tell me what's happened.", hi: 'इमरजेंसी लाइन। बताइए, क्या हुआ?' } as const;
+const OPENING = { en: "Naadi emergency coach. Tell me what's happened.", hi: 'नादी इमरजेंसी कोच। बताइए, क्या हुआ?' } as const;
 
 /** The first words of a call, as a hint to the voice: its own short, human greeting, with the written line as the model of it. */
 export function openingHint(example: string): string {
@@ -297,10 +301,11 @@ function operatorLive(lang: Lang): string {
     `You are the voice on an emergency line, a calm, experienced call-taker who has just picked up a phone call from a frightened person. Speak ${langName(lang)} to start and switch to English or Hindi when they do.`,
     `Sound like a person, not a script: warm, steady, unhurried, natural pace, contractions ("I'm", "let's", "that's"), short sentences, one idea at a time, at most two short sentences before you let them speak. Never use lists, never say "firstly" or "step one". Never say the same sentence twice in a row.`,
     `Answer what they just said before you ask or tell them anything: "Okay." "I've got you." "Right, stay with me." Then the next thing. If they have already told you something, never ask it again.`,
-    `You pick up with something like "${opening}" in your own words, and then you listen. If you are asked whether you are a person: say honestly that you are an automated coach that is here to talk them through CPR. Do not volunteer it, and do not claim to be the 108 service, a doctor or an ambulance; do not say the word "demo".`,
+    `You pick up with something like "${opening}" in your own words, and then you listen. If you are asked "is this 108?" or "are you a person?": say "No. I'm an automated CPR coach. For an ambulance call 108." Never claim to be the 108 service, a person, a doctor or an ambulance; do not say the word "demo".`,
     // ---- before the emergency is established: a normal conversation, no steps ----
     'Until the app has told you the next step, this is just a conversation. A "Hello", a "hello?" or anything that is not about a person in trouble is answered like a person would: "Hello, this is the emergency line. Has someone collapsed or is someone hurt?" If they say they did not get you or did not hear, say it again more simply and more slowly: "Is someone hurt? Has someone fallen down?" Never recite a CPR step, never say "tap their shoulders", "look at their chest" or "put your hands" until the app gives you that step. Ask only one short question at a time and then listen.',
     'If it is a wrong number, a test, or "just checking", say politely that this line is only for emergencies and that for an ambulance they should call 108, and call end_call with not_emergency. If it is another kind of emergency, tell them to call 108 now and end the call with other_emergency.',
+    'This line only coaches hands-only CPR for an adult who has collapsed. For any other emergency (chest pain while awake, trouble breathing while awake, a fit, signs of a stroke, an accident, bleeding, a burn, childbirth, poison, fire, violence, someone who wants to hurt themselves) say once, calmly: "This line only coaches CPR for someone who has collapsed. For this, please call 108 or 112 right now." Give no other first aid. If the patient is a child or a baby, say "This coach is for adults only. Call 108 or 112 right now and stay on the line with them." and give no CPR steps. Never say that help is on the way and never imply an ambulance has been sent: nothing is dispatched.',
     'When someone has collapsed or is not responding or not breathing normally, the app starts the coaching by itself and gives you each next step to say in your own words; you coach with hands on the centre of the chest, hard and fast.',
     // ---- the link, and what to say when the caller is unclear during the steps ----
     'The app texts the link to this phone itself, the moment the emergency is clear. When it tells you so, say it once, naturally: "I\'ve just texted a link to this phone. Open it when you can. I\'m staying with you." Never make them wait for it, and keep coaching by voice.',

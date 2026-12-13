@@ -26,26 +26,27 @@ describe('buildOperatorConfig', () => {
   });
 
   it('the opening line (the model of the voice\'s own greeting, and its fallback) in English and Hindi', () => {
-    expect(OPERATOR_LINES.en.opening).toBe("Emergency line. Tell me what's happened.");
-    expect(OPERATOR_LINES.hi.opening).toBe('इमरजेंसी लाइन। बताइए, क्या हुआ?');
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
+    expect(OPERATOR_LINES.hi.opening).toBe('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
   });
 
   it('Live instructions make a human operator and keep the duties and the forbidden things', () => {
     const t = cfg.instructions as string;
-    expect(t).toContain("Emergency line. Tell me what's happened.");
+    expect(t).toContain("Naadi emergency coach. Tell me what's happened.");
     expect(t).toMatch(/this is just a conversation/i);
     expect(t).toMatch(/wrong number.*call 108/i);
     expect(t).toMatch(/texts the link to this phone itself/i);
     expect(t).toMatch(/contractions/i);
     expect(t).toMatch(/never say the same sentence twice in a row/i);
-    expect(t).toMatch(/automated coach/i);
+    expect(t).toMatch(/No\. I'm an automated CPR coach\. For an ambulance call 108/);
+    expect(t).not.toMatch(/do not volunteer/i);
     expect(t).toMatch(/never tell the caller to stop pushing/i);
     expect(t).toMatch(/never say that this is 108/i);
     expect(t).toMatch(/never count aloud/i);
-    expect(t).toMatch(/do not claim to be the 108 service/i);
+    expect(t).toMatch(/never claim to be the 108 service/i);
     expect(t).toMatch(/say the word "demo"/i);
     expect(t).not.toMatch(/count "one, two/i);
-    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('इमरजेंसी लाइन। बताइए, क्या हुआ?');
+    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
   });
 });
 

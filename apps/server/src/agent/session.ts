@@ -38,6 +38,7 @@ import { convoText, type ConvoLine } from './convo-log.js';
 import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
+import { operatorLines } from '../call/operator-lines.js';
 import { OWN_WORDS_GRACE_MS, type AgentTransport, type Floor, type OperatorHooks } from './transport.js';
 import type { TextBrain } from './text-transport.js';
 import { MicGate, type GateNote } from './mic-gate.js';
@@ -431,6 +432,7 @@ export class AgentSession {
   /** A call's machine starts at the caller's first words, so the operator's own opening is not talked over. */
   private callStartPending = false;
   private heardTimer: unknown = null;
+  private redirected = false;
   private transcriptSeen = false;
   private linkAutoAt = 0;
   /** The operator's last words (the voice's own transcript), for telling whether a bare yes answers a question about a collapse. */
@@ -2096,7 +2098,8 @@ export class AgentSession {
     const e = this.recentUtts.find((x) => x.seq === seq);
     if (choice === 'responsive_or_breathing') this.awakeReported = true;
     if (!e) return;
-    e.unclear = choice === 'unclear' || choice === 'collapse_unclear';
+    // Only "someone is down but the details are unclear" counts: a greeting or filler (plain unclear) never reaches compressions.
+    e.unclear = choice === 'collapse_unclear';
     this.maybeEscalate();
   }
 
@@ -2106,7 +2109,7 @@ export class AgentSession {
    * verdict never counts, an answer resets it, and never after the person was reported awake or breathing.
    */
   private maybeEscalate(): void {
-    if (this.escalated || this.awakeReported || this.closed) return;
+    if (this.escalated || this.awakeReported || this.closed || this.transport) return; // never on a phone call
     const phase = this.agent.coach.phase;
     if (phase !== 'LISTEN' && phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING') return;
     const [a, b] = this.recentUtts.slice(-2);
@@ -2331,6 +2334,16 @@ export class AgentSession {
     this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
     if (this.agent.callerSeq !== u.seq) return; // the caller has spoken again: that sentence has its own check
     const bar = ans.confidence >= SITUATION_MIN_CONFIDENCE;
+    const down = bar && (ans.choice === 'collapse_unclear' || ans.choice === 'collapse_not_breathing');
+    // After the one redirect the operator stays for one more exchange in case the person then collapses; otherwise it ends politely.
+    if (this.redirected && !down) {
+      this.endCallPolitely('other_emergency', ans);
+      return;
+    }
+    if (bar && (ans.choice === 'other_emergency' || ans.choice === 'child')) {
+      this.redirectCaller(ans.choice, ans);
+      return;
+    }
     if (bar && (ans.choice === 'collapse_unclear' || ans.choice === 'collapse_not_breathing')) {
       this.startCallMachine('situation verdict', { verdict: ans.choice, confidence: ans.confidence });
       await this.serverStart(u, ans);
@@ -2343,15 +2356,32 @@ export class AgentSession {
     if (bar && ans.choice === 'not_an_emergency') this.endCallPolitely('not_emergency', ans);
   }
 
-  private endCallPolitely(reason: 'not_emergency', ans: Answer): void {
+  /** Not a collapse of an adult: one calm redirect (the voice's own words, the written line as the fallback), no steps, no text. */
+  private redirectCaller(kind: 'other_emergency' | 'child', ans: Answer): void {
+    const tr = this.transport;
+    if (!tr || this.closed) return;
+    const l = operatorLines(this.lang);
+    const text = kind === 'child' ? l.childPatient : l.otherEmergency;
+    this.redirected = true;
+    this.convo('call', { note: 'redirected: not an adult collapse', kind, confidence: ans.confidence });
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'call', accepted: true,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary: `call redirected to 108 or 112: ${kind}`,
+    });
+    this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
+    this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(this.lang, text) });
+    this.callSaysOwn(tr, 'NO_MATCH', this.lang, text);
+  }
+
+  private endCallPolitely(reason: 'not_emergency' | 'other_emergency', ans: Answer): void {
     const op = this.operator;
     const tr = this.transport;
     if (!op || !tr || this.closed || this.agent.coach.cprStartedAt != null) return;
     this.pushLedger({
       at: this.d.now(), version: this.agent.version, tool: 'end_call', accepted: true,
-      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary: 'call ended: not an emergency (the situation check)',
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary: reason === 'not_emergency' ? 'call ended: not an emergency (the situation check)' : 'call ended: redirected to 108 or 112, no collapse followed',
     });
-    this.convo('call', { note: 'ended politely: not an emergency', verdict: ans.choice, confidence: ans.confidence });
+    this.convo('call', { note: 'ended politely', reason, verdict: ans.choice, confidence: ans.confidence });
     this.callStartPending = false;
     const text = op.closingLine(reason, this.lang);
     if (tr.closeWithLine) void tr.closeWithLine(text, 12_000, 'operator_ended').catch(() => {});
@@ -2746,6 +2776,8 @@ export class AgentSession {
       this.timerH.delete(id);
       if (this.closed) return;
       // On a call a re-ask never lands on top of the caller: it waits while they speak and for CALL_REASK_QUIET_MS after.
+      // On a call, once the person is reported awake or breathing, no timer carries the call on to the position or compressions.
+      if (id === 'answer' && this.transport && (this.agent.coach.phase === 'CONSCIOUS' || this.agent.coach.phase === 'RECOVERY')) return;
       if (id === 'answer' && this.transport && (this.callerSpeaking() || this.d.now() - this.lastCallerDoneAt < CALL_REASK_QUIET_MS)) {
         this.setTimer(id, 500);
         return;

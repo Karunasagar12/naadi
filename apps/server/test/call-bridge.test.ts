@@ -51,7 +51,7 @@ function rig(o: { maxMs?: number; reconnectMs?: number; noVoice?: boolean } = {}
     operator: new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: 'tk', linkTimeoutMs: 40_000 }),
     callId: 'C1',
     liveConfig: (format: LiveFormat) => ({ model: 'gpt-live-1.1', audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } } }),
-    opening: "Emergency line. Tell me what's happened.",
+    opening: "Naadi emergency coach. Tell me what's happened.",
     sendToVobiz: (t) => void toVobiz.push(t),
     endVobiz: () => void vobizClosed++,
     now: clock.now,
@@ -105,15 +105,15 @@ describe('the call bridge: audio both ways', () => {
 
   it('the opening is a hint for the voice\'s own greeting once both the call and Live are up, and the written line only if the voice is silent for 2.5 s', async () => {
     await bridge.start();
-    expect(live().sent.some((m) => String(m.content).includes('Emergency line'))).toBe(false);
+    expect(live().sent.some((m) => String(m.content).includes('Naadi emergency coach'))).toBe(false);
     bridge.onVobizMessage(START);
-    const hints = live().sent.filter((m) => m.type === 'session.thinking.append' && String(m.content).includes("Emergency line. Tell me what's happened."));
+    const hints = live().sent.filter((m) => m.type === 'session.thinking.append' && String(m.content).includes("Naadi emergency coach. Tell me what's happened."));
     expect(hints).toHaveLength(1);
     bridge.onVobizMessage(START);
-    expect(live().sent.filter((m) => String(m.content ?? '').includes('Emergency line'))).toHaveLength(1);
-    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes('Emergency line'))).toBe(false);
+    expect(live().sent.filter((m) => String(m.content ?? '').includes('Naadi emergency coach'))).toHaveLength(1);
+    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes('Naadi emergency coach'))).toBe(false);
     clock.advance(2600);
-    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes("Read the following exactly") && String(m.content).includes('Emergency line'))).toBe(true);
+    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes("Read the following exactly") && String(m.content).includes('Naadi emergency coach'))).toBe(true);
   });
 
   it('forwards each caller frame to Live as input audio, unchanged', async () => {

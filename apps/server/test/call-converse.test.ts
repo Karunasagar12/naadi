@@ -213,3 +213,58 @@ function beforeEachAgain() {
   const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000 });
   s.startCall(sock.sb, tr, { sessionId: 'live_c', operator: op });
 }
+
+describe('other emergencies, children and the awake patient', () => {
+  it('(d) "my mother has chest pain but she is talking" gets the redirect once, no steps, no text; one more exchange, then a polite close', async () => {
+    await caller("my mother has chest pain but she's talking to me", { choice: 'other_emergency' });
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.otherEmergency))).toBe(true);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(sms.sent).toHaveLength(0);
+    expect(closing).toEqual([]);
+    await caller('okay thank you', { choice: 'unclear', confidence: 0.4 });
+    expect(closing).toEqual([OPERATOR_LINES.en.endOtherEmergency]);
+    expect(stepHints()).toEqual([]);
+    expect(sms.sent).toHaveLength(0);
+  });
+
+  it('after the redirect, if the person then collapses the coaching starts', async () => {
+    await caller('my mother has chest pain', { choice: 'other_emergency' });
+    await caller('she just collapsed, she is not breathing', { choice: 'collapse_not_breathing' });
+    expect(s.agentState.coach.phase).not.toBe('IDLE');
+    expect(closing).toEqual([]);
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it('(e) "my baby is not breathing": adults only, no count, no steps, no text', async () => {
+    await caller('my baby is not breathing', { choice: 'child' });
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.childPatient))).toBe(true);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(s.agentState.coach.beatOn).toBe(false);
+    expect(sms.sent).toHaveLength(0);
+    expect(stepHints()).toEqual([]);
+  });
+
+  it('(f) "a road accident, a man is bleeding" is redirected too', async () => {
+    await caller('there has been a road accident, a man is bleeding', { choice: 'other_emergency' });
+    expect(thinking().some((t) => t.includes('call 108 or 112'))).toBe(true);
+    expect(sms.sent).toHaveLength(0);
+    expect(thinking().some((t) => /help is on the way/i.test(t))).toBe(false);
+  });
+
+  it('once the person is reported awake on a call, no timer carries the call on to the position or compressions', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    sock.emit({ type: 'session.delegation.created', delegation: { id: 'dAw', type: 'delegation', target: 'responses' } });
+    sock.emit({ type: 'response.event', delegation_id: 'dAw', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'cAw', name: 'report_responsive', arguments: JSON.stringify({ answer: 'yes' }) } } });
+    await flush();
+    expect(s.agentState.coach.phase).toBe('CONSCIOUS');
+    clock.advance(10 * 60_000);
+    expect(s.agentState.coach.phase).toBe('CONSCIOUS');
+    expect(s.agentState.coach.beatOn).toBe(false);
+  });
+
+  it('the honest opening and the not-108 answer are written in both languages', () => {
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
+    expect(OPERATOR_LINES.en.notA108).toBe("No. I'm an automated CPR coach. For an ambulance call 108.");
+    for (const k of ['otherEmergency', 'childPatient', 'notA108'] as const) expect(OPERATOR_LINES.hi[k].length).toBeGreaterThan(10);
+  });
+});
