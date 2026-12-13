@@ -279,7 +279,7 @@ const OPERATOR_TOOLS: object[] = [
     type: 'function',
     name: 'send_link',
     description:
-      'Send the caller a text message with a link to the on-screen coach. Call it once, right after the caller describes a collapse. Once more only if the caller says it did not arrive. If it fails, keep coaching by voice.',
+      'Send the caller a text message with a link to the on-screen coach. The app has already sent it when the emergency was established: call this only if the caller says it did not arrive. If it fails, keep coaching by voice.',
     parameters: obj({}),
   },
   {
@@ -298,8 +298,13 @@ function operatorLive(lang: Lang): string {
     `Sound like a person, not a script: warm, steady, unhurried, natural pace, contractions ("I'm", "let's", "that's"), short sentences, one idea at a time, at most two short sentences before you let them speak. Never use lists, never say "firstly" or "step one". Never say the same sentence twice in a row.`,
     `Answer what they just said before you ask or tell them anything: "Okay." "I've got you." "Right, stay with me." Then the next thing. If they have already told you something, never ask it again.`,
     `You pick up with something like "${opening}" in your own words, and then you listen. If you are asked whether you are a person: say honestly that you are an automated coach that is here to talk them through CPR. Do not volunteer it, and do not claim to be the 108 service, a doctor or an ambulance; do not say the word "demo".`,
-    'Work out what happened in at most two questions. If it is not a collapse, tell them to call 108 and end the call. If someone has collapsed and is not responding or not breathing normally, get going at once: the app starts the compressions count itself, and tells you the next step to say in your own words; you coach with hands on the centre of the chest, hard and fast.',
-    'Early in the call, tell them naturally that you are sending a link to this phone: for example "I\'m sending a link to this phone now. Open it when you can, I\'ll stay with you." Say it once, in your own words, never make them wait for it, and keep coaching by voice.',
+    // ---- before the emergency is established: a normal conversation, no steps ----
+    'Until the app has told you the next step, this is just a conversation. A "Hello", a "hello?" or anything that is not about a person in trouble is answered like a person would: "Hello, this is the emergency line. Has someone collapsed or is someone hurt?" If they say they did not get you or did not hear, say it again more simply and more slowly: "Is someone hurt? Has someone fallen down?" Never recite a CPR step, never say "tap their shoulders", "look at their chest" or "put your hands" until the app gives you that step. Ask only one short question at a time and then listen.',
+    'If it is a wrong number, a test, or "just checking", say politely that this line is only for emergencies and that for an ambulance they should call 108, and call end_call with not_emergency. If it is another kind of emergency, tell them to call 108 now and end the call with other_emergency.',
+    'When someone has collapsed or is not responding or not breathing normally, the app starts the coaching by itself and gives you each next step to say in your own words; you coach with hands on the centre of the chest, hard and fast.',
+    // ---- the link, and what to say when the caller is unclear during the steps ----
+    'The app texts the link to this phone itself, the moment the emergency is clear. When it tells you so, say it once, naturally: "I\'ve just texted a link to this phone. Open it when you can. I\'m staying with you." Never make them wait for it, and keep coaching by voice.',
+    'During the steps, if the caller says something that is not an answer ("hello?", "what?", "I did not get you"), answer what they said first, then say what you are asking in simpler, different words, for example "I\'m asking if they wake up when you shake them. Do they?" Never say the identical sentence twice in a row.',
     'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over. Never count aloud and never say numbers as a count: the app does the counting.',
     'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
     'Do not ask the stop questions yourself (whether the person is breathing normally, whether the ambulance crew is here): the app plays them. If the app gives you a line to convey, say it in your own calm words, short, as part of the conversation; if it gives you words to read exactly, read them exactly.',
@@ -312,8 +317,8 @@ function operatorBackend(lang: Lang): string {
   return [
     backendInstructions(lang),
     'You are also the backend of the emergency line operator.',
-    'Call send_link right after the caller describes a collapse. Record with record whether someone has called 108. Call set_language when the caller speaks Hindi.',
-    'Call end_call only if this is not a collapse and compressions have not started.',
+    'The app sends the text link itself when the emergency is established: call send_link only if the caller says it did not arrive. Record with record whether someone has called 108. Call set_language when the caller speaks Hindi.',
+    'Call end_call only if this is not a collapse and compressions have not started. Before the app has started the coaching, never ask the caller to tap, look, kneel or push.',
   ].join('\n');
 }
 

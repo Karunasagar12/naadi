@@ -66,6 +66,14 @@ const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITI
 export const SPOKEN_COUNT_ALONE_MS = 8000;
 /** Before compressions every completed caller utterance gets a spoken reply: Live first, a recorded guiding line if Live has not spoken within this. */
 export const REPLY_WITHIN_MS = 3000;
+/** A call whose audio is never transcribed: a caller who was heard but has produced no transcript this long is treated as needing the steps. */
+export const NO_TRANSCRIPT_START_MS = 8000;
+/** On a call a timer-driven re-ask waits while the caller is speaking and this long after. */
+export const CALL_REASK_QUIET_MS = 2000;
+/** A bare, clear yes. */
+const isDirectYes = (t: string): boolean => /^\s*(?:(?:yes|yeah|yep|yup|yes please|haan|han|ha|हाँ|हां|जी हाँ|जी)\b[\s,.!]*){1,3}$/i.test(t.trim()) || /^\s*(?:yes|yeah|हाँ|हां)[,.!]?\s+(?:he|she|someone|my|they|वो|वह|कोई)\b/i.test(t.trim());
+/** The operator's last words asked whether someone has collapsed or is hurt. */
+const askedAboutCollapse = (t: string): boolean => /collaps|hurt|fallen|fell|unconscious|not (?:waking|responding)|गिर|घायल|बेहोश/i.test(t) && /\?\s*$/.test(t.trim());
 /** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
 const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
 const VOICE_WAIT_MAX_MS = 6000;
@@ -422,6 +430,12 @@ export class AgentSession {
   private callSocket = false;
   /** A call's machine starts at the caller's first words, so the operator's own opening is not talked over. */
   private callStartPending = false;
+  private heardTimer: unknown = null;
+  private transcriptSeen = false;
+  private linkAutoAt = 0;
+  /** The operator's last words (the voice's own transcript), for telling whether a bare yes answers a question about a collapse. */
+  private lastOperatorWords = '';
+  private lastCallLine: LineId | null = null;
   private skipLine: LineId | null = null;
   private pendingWeb: { id: string | null } | null = null;
   private pendingMuteH: unknown = null;
@@ -976,13 +990,66 @@ export class AgentSession {
    */
   callerHeard(): void {
     this.guarded(() => {
-      if (this.closed || !this.callStartPending) return;
-      this.callStartPending = false;
-      this.skipLine = 'GREETING';
-      this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
-      this.skipLine = null;
-      this.convo('call', { note: 'machine started: the caller was heard, no transcript yet' });
+      if (this.closed || !this.callStartPending || this.heardTimer != null) return;
+      // A greeting or a "hello" is not an emergency: the machine waits for what the caller says. Only if the call's audio is never
+      // transcribed (nothing arrives in a while) is the caller who was heard treated as one who needs the steps.
+      this.heardTimer = this.setT(() => {
+        this.heardTimer = null;
+        if (this.closed || !this.callStartPending || this.transcriptSeen) return;
+        this.startCallMachine('the caller was heard and no transcript arrived');
+      }, NO_TRANSCRIPT_START_MS);
     });
+  }
+
+  /**
+   * The emergency is established on a call (the situation check, a direct yes, or no transcript at all): the machine starts, the
+   * server requests the text link itself, and the log says why. Never on a greeting.
+   */
+  private startCallMachine(reason: string, extra: Record<string, unknown> = {}): void {
+    if (this.closed || !this.callStartPending) return;
+    this.callStartPending = false;
+    this.skipLine = 'GREETING';
+    try {
+      this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+    } finally {
+      this.skipLine = null;
+    }
+    this.convo('call', { note: 'machine started', reason, ...extra });
+    this.autoLink();
+  }
+
+  /** The text link, requested by the server the moment the machine starts on a call (at most the two sends a call has). */
+  private autoLink(): void {
+    const op = this.operator;
+    if (!op || this.floorOf !== 'call') return;
+    this.linkAutoAt = this.d.now();
+    void op.sendLink(this.lang).then((r) =>
+      this.guarded(() => {
+        if (this.closed) return;
+        const ok = r === 'sent';
+        this.pushLedger({
+          at: this.d.now(), version: this.agent.version, tool: 'send_link', accepted: ok,
+          ...(ok ? {} : { reason: (r === 'limit' ? 'link_limit' : 'send_failed') as AnyRefusal }),
+          phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase,
+          summary: ok ? 'text message with the link sent (the server, as soon as the emergency was established)' : r === 'no_number' ? 'text message not sent: no Indian mobile number' : 'text message failed',
+        });
+        if (ok) {
+          this.afterLinkSent(op);
+          this.hint("Say once, naturally, in your own words: you've just texted a link to this phone, they can open it when they can, and you are staying with them. Then carry on with the step.");
+        } else if (r === 'no_number') {
+          this.hint(`There is no way to text this phone. If it helps, say once that the address is ${op.shortAddress()}, but keep coaching by voice.`);
+        }
+      }),
+    );
+  }
+
+  private afterLinkSent(op: OperatorHooks): void {
+    if (this.linkHinted) return;
+    this.linkHinted = true;
+    this.linkH = this.setT(() => {
+      this.linkH = null;
+      if (!this.closed && this.floorOf === 'call' && this.live) this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: op.reminder() });
+    }, op.linkTimeoutMs);
   }
 
   /** The call is over: end the Live voice only. The machine, its timers and the count carry on (buttons only). */
@@ -1394,13 +1461,8 @@ export class AgentSession {
 
   /** The caller began speaking. Before anything else uses it: the version moves on, earlier replies are superseded. */
   private onUtteranceStart(at: number): void {
-    if (this.callStartPending) {
-      // The call's machine starts at the caller's first words. The operator already greeted them.
-      this.callStartPending = false;
-      this.skipLine = 'GREETING';
-      this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
-      this.skipLine = null;
-    }
+    // On a call the machine does not start here: a greeting is not an emergency (see callGate).
+    if (this.callStartPending) this.transcriptSeen = true;
     this.agent = noteCallerSpoke(this.agent, at);
     this.curUtt = { seq: this.agent.callerSeq, at, versionAtNote: this.agent.version };
     this.emitState();
@@ -1429,6 +1491,10 @@ export class AgentSession {
     const echoOfQuestion = this.echoesOpenQuestion(u.text);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo && !echoOfQuestion, ...(echoOfQuestion ? { echoOfQuestion: true } : {}), ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
     this.convo('caller', { seq: cur.seq, text: u.text, echo, beforeQuestion: echoOfQuestion });
+    if (!echo && !echoOfQuestion) {
+      this.lastCallerDoneAt = this.d.now();
+      this.callUnclearHint();
+    }
     this.d.trace?.({ t: this.d.now(), type: 'server.utterance', text: u.text.slice(0, 120), fromCaller: !echo && !echoOfQuestion, echo, echoOfQuestion, phase: this.agent.coach.phase });
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.lang, source: 'voice', intent: null }, this.d.now());
     this.fallbackArgs.set(cur.seq, { text: u.text, echo });
@@ -1441,6 +1507,15 @@ export class AgentSession {
       this.trackUtterance(u, cur.seq);
     }
     if (this.textBrain && this.lastUtt!.fromCaller) void this.thinkText(this.lastUtt!, this.textBrain);
+  }
+
+  /** On a call, while a question is open: answer what the caller said before asking again, in different words each time. */
+  private callUnclearHint(): void {
+    const phase = this.agent.coach.phase;
+    if (!this.transport || this.callStartPending || (phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING')) return;
+    this.hint(phase === 'ASK_RESPONSIVE'
+      ? 'The caller said something. First answer what they said, in one short sentence of your own. If it was not an answer, say what you are asking in simpler words, for example: "I\'m asking if they wake up when you shake them. Do they?" Never repeat your last sentence word for word.'
+      : 'The caller said something. First answer what they said, in one short sentence of your own. If it was not an answer, say what you are asking in simpler words, for example: "I mean, is their chest going up and down, like normal breathing? Is it?" Gasping is not normal breathing. Never repeat your last sentence word for word.');
   }
 
   /**
@@ -1582,6 +1657,7 @@ export class AgentSession {
     this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() });
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     this.convo('coach_voice', { text });
+    this.lastOperatorWords = text;
     this.claims(text);
     this.guard(text, phase);
   }
@@ -1773,6 +1849,12 @@ export class AgentSession {
         phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary,
       });
     if (name === 'send_link') {
+      // The server texts the link itself the moment the emergency is established: the model asking for it again right after
+      // is the same message, not a resend (a resend is for a caller who says it did not arrive).
+      if (this.linkAutoAt > 0 && this.d.now() - this.linkAutoAt < 45_000) {
+        this.replyToModel(callId, { ok: true, already_sent: true }, gen);
+        return;
+      }
       const r = await op.sendLink(this.lang);
       if (this.closed) return;
       if (gen !== this.gen) {
@@ -1796,13 +1878,7 @@ export class AgentSession {
         return;
       }
       entry(true, 'text message with the link sent');
-      if (!this.linkHinted) {
-        this.linkHinted = true;
-        this.linkH = this.setT(() => {
-          this.linkH = null;
-          if (!this.closed && this.floorOf === 'call' && this.live) this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: op.reminder() });
-        }, op.linkTimeoutMs);
-      }
+      this.afterLinkSent(op);
       this.replyToModel(callId, { ok: true }, gen);
       return;
     }
@@ -1935,6 +2011,10 @@ export class AgentSession {
     }
     if (!u.fromCaller) return;
     const phase = this.agent.coach.phase;
+    if (this.callStartPending) {
+      void this.callGate(u).catch((e) => this.serverFailed('start', e));
+      return;
+    }
     if (isConfirmPhase(phase)) {
       // An agent-asked question is the server's to answer (even when it ignores this utterance, e.g. one that began before the
       // question finished): the keyword fallback never gets to turn it into a stop.
@@ -2239,8 +2319,60 @@ export class AgentSession {
     });
   }
 
-  private async serverStart(u: NonNullable<AgentSession['lastUtt']>): Promise<void> {
-    let ans = u.eventId ? this.situations.get(u.eventId) : undefined;
+  /**
+   * A call before the machine has started: the caller's words decide. A collapse (at the existing bar) or a clear yes to the
+   * operator's own question about a collapse starts it; a wrong number or a test ends the call politely; anything else (a
+   * greeting, "I did not get you") is a conversation the operator has in its own words, with no CPR step.
+   */
+  private async callGate(u: NonNullable<AgentSession['lastUtt']>): Promise<void> {
+    const ans = await this.situationOf(u);
+    if (!ans || this.closed || !this.callStartPending) return;
+    this.noteVerdict(u.seq, ans.choice);
+    this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
+    if (this.agent.callerSeq !== u.seq) return; // the caller has spoken again: that sentence has its own check
+    const bar = ans.confidence >= SITUATION_MIN_CONFIDENCE;
+    if (bar && (ans.choice === 'collapse_unclear' || ans.choice === 'collapse_not_breathing')) {
+      this.startCallMachine('situation verdict', { verdict: ans.choice, confidence: ans.confidence });
+      await this.serverStart(u, ans);
+      return;
+    }
+    if (isDirectYes(u.text) && askedAboutCollapse(this.lastOperatorWords)) {
+      this.startCallMachine('direct yes to the question about a collapse');
+      return;
+    }
+    if (bar && ans.choice === 'not_an_emergency') this.endCallPolitely('not_emergency', ans);
+  }
+
+  private endCallPolitely(reason: 'not_emergency', ans: Answer): void {
+    const op = this.operator;
+    const tr = this.transport;
+    if (!op || !tr || this.closed || this.agent.coach.cprStartedAt != null) return;
+    this.pushLedger({
+      at: this.d.now(), version: this.agent.version, tool: 'end_call', accepted: true,
+      phaseBefore: this.agent.coach.phase, phaseAfter: this.agent.coach.phase, summary: 'call ended: not an emergency (the situation check)',
+    });
+    this.convo('call', { note: 'ended politely: not an emergency', verdict: ans.choice, confidence: ans.confidence });
+    this.callStartPending = false;
+    const text = op.closingLine(reason, this.lang);
+    if (tr.closeWithLine) void tr.closeWithLine(text, 12_000, 'operator_ended').catch(() => {});
+    else this.notifyTransport('operator_ended');
+  }
+
+  private async situationOf(u: NonNullable<AgentSession['lastUtt']>): Promise<Answer | undefined> {
+    const known = u.eventId ? this.situations.get(u.eventId) : undefined;
+    if (known) return known;
+    try {
+      const res = await this.decideWithin([{ role: 'user', content: u.text }], [situationQuestion()]);
+      const got = res.find((x) => x.name === 'situation');
+      return got ? { choice: got.choice, confidence: got.confidence } : undefined;
+    } catch (e) {
+      this.serverFailed('start', e);
+      return undefined;
+    }
+  }
+
+  private async serverStart(u: NonNullable<AgentSession['lastUtt']>, known?: Answer): Promise<void> {
+    let ans = known ?? (u.eventId ? this.situations.get(u.eventId) : undefined);
     if (!ans) {
       try {
         const res = await this.decideWithin([{ role: 'user', content: u.text }], [situationQuestion()]);
@@ -2252,7 +2384,7 @@ export class AgentSession {
       }
     }
     // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
-    if (ans) {
+    if (ans && !known) {
       this.noteVerdict(u.seq, ans.choice);
       this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
     }
@@ -2397,7 +2529,14 @@ export class AgentSession {
     }
     if (!this.textBrain && !openingQuestion && !FIXED_LINES.includes(id)) {
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
-      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
+      let content = thinkingFor(lang, text);
+      if (this.transport) {
+        // On a call: answer what the caller said, and never the identical sentence twice in a row.
+        content = callHint(lang, text);
+        if (this.lastCallLine === id) content += ' You said this a moment ago: do not say it the same way again. Say it more simply, in different words, and first answer anything the caller said in between.';
+        this.lastCallLine = id;
+      }
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content });
       return;
     }
     if (asClip) {
@@ -2414,7 +2553,9 @@ export class AgentSession {
     // what made the phone line sound robotic. The written line is read exactly only if the voice has not begun within
     // OWN_WORDS_GRACE_MS. (The confirming question is always read exactly, and on a call it never counts as played.)
     if (this.transport && confirmationId === undefined && id !== 'KEEP_GOING') {
-      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(lang, text) });
+      const again = this.lastCallLine === id;
+      this.lastCallLine = id;
+      this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: callHint(lang, text) + (again ? ' You said this a moment ago: do not say it the same way again. Say it more simply, in different words, and first answer anything the caller said in between.' : '') });
       this.callSaysOwn(this.transport, id, lang, text);
       return;
     }
@@ -2604,6 +2745,11 @@ export class AgentSession {
     this.timerH.set(id, this.setT(() => {
       this.timerH.delete(id);
       if (this.closed) return;
+      // On a call a re-ask never lands on top of the caller: it waits while they speak and for CALL_REASK_QUIET_MS after.
+      if (id === 'answer' && this.transport && (this.callerSpeaking() || this.d.now() - this.lastCallerDoneAt < CALL_REASK_QUIET_MS)) {
+        this.setTimer(id, 500);
+        return;
+      }
       // The confirm window must not close on a reply that is being said or evaluated: a real reply ("yes, he is breathing
       // normally") ends several seconds after the question and is then evaluated (found in rehearsal 2: it lost the race).
       const playedAt = this.agent.confirmation?.playedAt ?? null;

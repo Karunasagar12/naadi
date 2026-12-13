@@ -1,0 +1,215 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TIMINGS } from '@naadi/core';
+import { fakeOpenAI, type FakeOpenAI, type LiveSideband } from '../src/agent/openai.js';
+import { AgentSession, SPOKEN_ESTIMATE_MS } from '../src/agent/session.js';
+import type { AgentTransport } from '../src/agent/transport.js';
+import { Operator } from '../src/call/operator.js';
+import { OPERATOR_LINES } from '../src/call/operator-lines.js';
+import { fakeSms, type FakeSms } from '../src/call/twilio.js';
+import { Store } from '../src/store.js';
+import { flush, makeClock } from './clock-util.js';
+
+/** The phone operator holds a conversation until the situation check says there is an emergency (the production call e526f18c: "Hello" started the CPR script). */
+
+function liveSocket() {
+  const ev: Array<(e: any) => void> = [];
+  const sent: any[] = [];
+  const sb: LiveSideband = { send: (e) => void sent.push(e), close: () => {}, onEvent: (f) => void ev.push(f), onClose: () => {} };
+  return { sb, sent, emit: (e: object) => ev.forEach((f) => f(e)) };
+}
+
+let dir: string;
+let store: Store;
+let clock: ReturnType<typeof makeClock>;
+let fake: FakeOpenAI;
+let sms: FakeSms;
+let s: AgentSession;
+let sock: ReturnType<typeof liveSocket>;
+let closing: string[];
+let convo: Array<Record<string, any>>;
+let n = 0;
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'naadi-conv-'));
+  store = new Store(dir, 1e12);
+  clock = makeClock();
+  fake = fakeOpenAI();
+  sms = fakeSms();
+  closing = [];
+  convo = [];
+  const incidentId = store.create('practice', 'en').id;
+  s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip', convo: (l: any) => void convo.push(l) });
+  sock = liveSocket();
+  const tr: AgentTransport = { kind: 'call', sayFixed: () => new Promise(() => {}), mute: () => {}, close: () => {}, closeWithLine: async (text) => void closing.push(text) };
+  const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000 });
+  s.startCall(sock.sb, tr, { sessionId: 'live_c', operator: op });
+});
+afterEach(() => {
+  s.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function caller(text: string, verdict?: { choice: string; confidence?: number }) {
+  fake.decisions.length = 0;
+  if (verdict) fake.decisions.push({ name: 'situation', choice: verdict.choice, confidence: verdict.confidence ?? 0.92 });
+  for (const w of text.split(' ')) {
+    sock.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `d${++n}` });
+    clock.advance(100);
+  }
+  clock.advance(700);
+  sock.emit({ type: 'session.delegation.created', delegation: { id: `dl${++n}`, type: 'delegation', target: 'responses' } });
+  await flush();
+}
+function operatorSays(text: string) {
+  for (const w of text.split(' ')) {
+    sock.emit({ type: 'session.output_transcript.delta', delta: ` ${w}`, event_id: `o${++n}` });
+    clock.advance(50);
+  }
+  clock.advance(600);
+}
+const thinking = () => sock.sent.filter((m) => m.type === 'session.thinking.append').map((m) => String(m.content));
+const stepHints = () => thinking().filter((t) => /shoulders|chest|hands/i.test(t));
+const started = () => convo.filter((l) => l.kind === 'call' && l.note === 'machine started');
+
+describe('the machine does not start on a greeting', () => {
+  it('"Hello", "Hello?" and "I did not get you" leave the phase IDLE, recite no step and text nothing', async () => {
+    await caller('Hello', { choice: 'unclear', confidence: 0.4 });
+    await caller('Hello?', { choice: 'unclear', confidence: 0.4 });
+    await caller('No I did not get you', { choice: 'unclear', confidence: 0.5 });
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(stepHints()).toEqual([]);
+    expect(sms.sent).toHaveLength(0);
+    expect(started()).toHaveLength(0);
+  });
+
+  it('a loud turn with no words is not an emergency either; with no transcript at all it starts after 8 s (a call that is never transcribed)', async () => {
+    s.callerHeard();
+    clock.advance(3000);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    clock.advance(6000);
+    expect(s.agentState.coach.phase).not.toBe('IDLE');
+    expect(started()[0]!.reason).toMatch(/no transcript/);
+  });
+
+  it('(a) greetings, then "my father collapsed, he is not breathing": the machine starts, the link is requested by the server, the log says why', async () => {
+    await caller('Hello', { choice: 'unclear', confidence: 0.4 });
+    await caller("I didn't get you", { choice: 'unclear', confidence: 0.4 });
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    await caller("my father collapsed, he's not breathing", { choice: 'collapse_not_breathing' });
+    expect(s.agentState.coach.phase).not.toBe('IDLE');
+    expect(sms.sent).toHaveLength(1);
+    expect(sms.sent[0]!.body).toMatch(/^Naadi CPR coach\. Open: /);
+    expect(started()).toHaveLength(1);
+    expect(started()[0]).toMatchObject({ reason: 'situation verdict', verdict: 'collapse_not_breathing', confidence: 0.92 });
+    expect(thinking().some((t) => /texted a link to this phone/i.test(t))).toBe(true);
+  });
+
+  it('(b) straight in: "my husband has collapsed, he is not waking up" at collapse_unclear starts it and texts at once', async () => {
+    await caller('my husband has collapsed, he is not waking up', { choice: 'collapse_unclear' });
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(sms.sent).toHaveLength(1);
+    expect(s.ledgerLog.some((l) => l.tool === 'send_link' && l.accepted)).toBe(true);
+  });
+
+  it('a collapse below the bar does not start it', async () => {
+    await caller('maybe someone fell', { choice: 'collapse_unclear', confidence: 0.6 });
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(sms.sent).toHaveLength(0);
+  });
+
+  it('a clear yes to the operator\'s own question "Has someone collapsed?" starts it', async () => {
+    operatorSays('Hello, this is the emergency line. Has someone collapsed or is someone hurt?');
+    await caller('Yes', { choice: 'unclear', confidence: 0.3 });
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(started()[0]).toMatchObject({ reason: 'direct yes to the question about a collapse' });
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it('a bare yes that answers nothing about a collapse does not start it', async () => {
+    operatorSays('Can you hear me okay?');
+    await caller('Yes', { choice: 'unclear', confidence: 0.3 });
+    expect(s.agentState.coach.phase).toBe('IDLE');
+  });
+
+  it('the model asking for the link right after is the same message, not a resend', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    sock.emit({ type: 'response.event', delegation_id: 'dX', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'cX', name: 'send_link', arguments: '{}' } } });
+    await flush();
+    expect(sms.sent).toHaveLength(1);
+  });
+});
+
+describe('not an emergency', () => {
+  it('(c) "sorry, wrong number" ends politely with the closing line: no steps, no text', async () => {
+    await caller('sorry, wrong number', { choice: 'not_an_emergency', confidence: 0.95 });
+    expect(closing).toEqual([OPERATOR_LINES.en.endNotEmergency]);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(sms.sent).toHaveLength(0);
+    expect(stepHints()).toEqual([]);
+  });
+  it('below the bar it keeps talking', async () => {
+    await caller('is this the pizza place', { choice: 'not_an_emergency', confidence: 0.5 });
+    expect(closing).toEqual([]);
+  });
+});
+
+describe('during the steps', () => {
+  it('an unclear caller is answered first, then asked in simpler words, never the identical sentence', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    await caller("what? I didn't get you", { choice: 'unclear', confidence: 0.3 });
+    expect(thinking().some((t) => /First answer what they said/.test(t) && /simpler words/.test(t) && /Never repeat your last sentence/.test(t))).toBe(true);
+  });
+
+  it('a question asked twice in a row is worded differently the second time', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    (s as any).say('ASK_RESPONSIVE', 'en');
+    (s as any).say('ASK_RESPONSIVE', 'en');
+    const asks = thinking().filter((t) => /shoulders/i.test(t));
+    expect(asks).toHaveLength(3);
+    expect(asks[0]).not.toMatch(/do not say it the same way again/);
+    expect(asks[1]).toMatch(/do not say it the same way again/);
+    expect(asks[2]).toMatch(/do not say it the same way again/);
+  });
+
+  /** Seconds after the machine started at which the unanswered timer first fires, with nobody speaking. */
+  async function dueAfterStart(): Promise<number> {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    const t0 = clock.now();
+    for (let i = 0; i < 400 && s.agentState.coach.unanswered === 0; i++) clock.advance(50);
+    expect(s.agentState.coach.unanswered).toBe(1);
+    return clock.now() - t0;
+  }
+
+  it('a timer-driven re-ask waits for 2 s after the caller has spoken, and then goes on', async () => {
+    const due = await dueAfterStart();
+    s.close();
+    // the same call again, but the caller says "um okay" so that it ends 300 ms before the timer is due
+    beforeEachAgain();
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    const t0 = clock.now();
+    clock.advance(due - 1500);
+    await caller('um okay'); // 200 ms of words + 700 ms of quiet: ends about 600 ms before the timer is due
+    expect(clock.now() - t0).toBeGreaterThan(due - 1000);
+    clock.advance(700); // the timer is now due, but the caller spoke less than 2 s ago
+    expect(s.agentState.coach.unanswered).toBe(0);
+    clock.advance(2500);
+    expect(s.agentState.coach.unanswered).toBe(1);
+  });
+});
+
+function beforeEachAgain() {
+  clock = makeClock();
+  fake = fakeOpenAI();
+  sms = fakeSms();
+  closing = [];
+  convo = [];
+  const incidentId = store.create('practice', 'en').id;
+  s = new AgentSession({ incidentId, lang: 'en', openai: fake, store, emit: () => {}, now: clock.now, timers: clock.timers, fixedLines: 'clip', convo: (l: any) => void convo.push(l) });
+  sock = liveSocket();
+  const tr: AgentTransport = { kind: 'call', sayFixed: () => new Promise(() => {}), mute: () => {}, close: () => {}, closeWithLine: async (text) => void closing.push(text) };
+  const op = new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: store.get(incidentId)!.token, linkTimeoutMs: 40_000 });
+  s.startCall(sock.sb, tr, { sessionId: 'live_c', operator: op });
+}

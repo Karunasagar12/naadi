@@ -91,6 +91,8 @@ const of = <T extends AgentStreamEvent['event']>(name: T) => events.filter((e) =
 const lastState = () => of('state').at(-1)!.data;
 
 async function callerSays(sock: ReturnType<typeof liveSocket>, text: string, deleg: string) {
+  // The call's machine starts only on an emergency: the situation check says so for these sentences.
+  if (/collaps|not breathing|not waking/.test(text)) fake.decisions.push({ name: 'situation', choice: /not breathing/.test(text) ? 'collapse_not_breathing' : 'collapse_unclear', confidence: 0.92 });
   for (const w of text.split(' ')) {
     sock.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `d${++n}` });
     clock.advance(100);

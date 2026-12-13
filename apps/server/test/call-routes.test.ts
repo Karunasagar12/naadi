@@ -105,6 +105,7 @@ async function toCpr() {
   st.send(START);
   await until(() => fake.liveSockets.length === 1 && live().sent.some((m) => String(m.content ?? '').includes('Emergency line')));
   live().emitAudio(Buffer.alloc(160, 0x10)); // the operator's opening is heard
+  fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check: an emergency
   say('my father collapsed and he is not breathing');
   return { a, st };
 }

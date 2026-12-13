@@ -517,6 +517,7 @@ describe('a call with no voice (C)', () => {
   it('before a call-cap hangup during compressions, one closing line is spoken first', async () => {
     rig({ maxMs: 60_000, noVoice: false });
     await up();
+    fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check says emergency
     live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
     clock.advance(800);
     live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
@@ -545,6 +546,7 @@ describe('a call with no voice (C)', () => {
 describe('the call dropping with compressions running and no screen', () => {
   async function pushing() {
     await up();
+    fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check says emergency
     live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
     clock.advance(800);
     live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
@@ -556,8 +558,8 @@ describe('the call dropping with compressions running and no screen', () => {
     await pushing();
     bridge.onVobizClosed();
     await flush();
-    expect(sms.sent).toHaveLength(1);
-    expect(sms.sent[0]!.body).toMatch(/^Call dropped\. Open: https:\/\/naadi\.example\/coach2#i=/);
+    expect(sms.sent).toHaveLength(2); // the link texted when the emergency was established, then the dropped-call text
+    expect(sms.sent.at(-1)!.body).toMatch(/^Call dropped\. Open: https:\/\/naadi\.example\/coach2#i=/);
     expect(agent.agentState.coach.beatOn).toBe(true);
     expect(agent.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
   });
@@ -582,7 +584,8 @@ describe('the call dropping with compressions running and no screen', () => {
     clock.advance(1100);
     await p;
     await flush();
-    expect(sms.sent).toHaveLength(0);
+    expect(sms.sent).toHaveLength(1); // only the early link: a handover sends no dropped-call text
+    expect(sms.sent[0]!.body).not.toMatch(/^Call dropped/);
   });
 });
 
@@ -591,6 +594,7 @@ describe('the call ending and Live failing', () => {
     await up();
     bridge.onVobizMessage(START);
     // compressions running
+    fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.92 }); // the situation check says emergency
     live().emit({ type: 'session.input_transcript.delta', delta: ' he collapsed', event_id: 'a' });
     clock.advance(800);
     live().emit({ type: 'session.delegation.created', delegation: { id: 'd1', type: 'delegation', target: 'responses' } });
@@ -901,12 +905,14 @@ describe('the caller never hears long silence before compressions start', () => 
     expect(readsOf().some((c) => c.includes('Is someone hurt') || c.includes("I'm still here"))).toBe(true);
   });
 
-  it('the caller being heard starts the machine even when no transcript ever arrives', async () => {
+  it('the caller being heard does not start the machine at once; with no transcript at all it starts after 8 s', async () => {
     await up();
     live().emitAudio(LOUD);
     expect(agent.agentState.coach.phase).toBe('IDLE');
     caller(600);
     for (let t = 0; t < 900; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
+    expect(agent.agentState.coach.phase).toBe('IDLE'); // a sound is not an emergency
+    for (let t = 0; t < 9000; t += 100) clock.advance(100); // ...but a call whose audio is never transcribed is not left without the steps
     expect(agent.agentState.coach.phase).not.toBe('IDLE');
   });
 });
