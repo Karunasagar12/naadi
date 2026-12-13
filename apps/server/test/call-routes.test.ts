@@ -237,11 +237,18 @@ describe('the stream socket', () => {
 });
 
 describe('webhook replay and the stream key', () => {
-  it('an Answer without the timestamp Vobiz documents is refused even with valid signatures', async () => {
+  it('an Answer with no time field at all is accepted on its signatures', async () => {
     await boot();
     const f = { Event: 'StartApp', CallUUID: 'NT-1', From: PHONE, To: '+918064272304' };
+    const post = () => fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
+    expect((await post()).status).toBe(200);
+    expect(store.list()).toHaveLength(1);
+  });
+  it('a CallUUID that is not 1 to 100 of letters, digits, underscore and hyphen gets the hang-up reply', async () => {
+    await boot();
+    const f = { Event: 'StartApp', CallUUID: 'bad id!', From: PHONE, To: '+918064272304' };
     const r = await fetch(`${base}/api/call/answer`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...vobiz.sign(ANSWER, f) }, body: form(f) });
-    expect(r.status).toBe(403);
+    expect(await r.text()).toContain('<Hangup');
     expect(store.list()).toHaveLength(0);
   });
   it('the CallUUID memory holds 100,000 by default', async () => {

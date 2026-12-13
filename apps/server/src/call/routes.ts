@@ -51,6 +51,8 @@ export const MAX_SEEN_CALLS = 100_000;
 /** Vobiz may retry an Answer: within this long, before the stream connects, it gets the same XML again. */
 export const ANSWER_RETRY_MS = 30_000;
 /** A number we can text: digits, an optional leading +. Anything else (withheld, "anonymous") shares one bucket. */
+/** A sane call id: 1 to 100 of letters, digits, underscore and hyphen (a UUID fits). */
+const CALL_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const USABLE_NUMBER = /^\+?[0-9]{6,15}$/;
 /** The closing line of a handover is cut at this long if it never finishes. */
 export const CLOSING_LINE_MS = 8000;
@@ -81,7 +83,7 @@ function formOf(body: unknown): Record<string, string> {
 export function registerCallRoutes(ctx: CallRouteCtx): void {
   const { app, config, store, agent, now, timers } = ctx;
   const vobiz: VobizClient | null =
-    ctx.deps.vobiz !== undefined ? ctx.deps.vobiz : config.vobizAuthId && config.vobizAuthToken ? realVobiz({ authId: config.vobizAuthId, authToken: config.vobizAuthToken }) : null;
+    ctx.deps.vobiz !== undefined ? ctx.deps.vobiz : config.vobizAuthId && config.vobizAuthToken ? realVobiz({ authId: config.vobizAuthId, authToken: config.vobizAuthToken, callMaxMs: config.callMaxMinutes * 60_000 }) : null;
   const baseSms: SmsClient =
     ctx.deps.sms ??
     (config.twilioAccountSid && config.twilioApiKeySid && config.twilioApiKeySecret && config.twilioFrom
@@ -124,7 +126,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
   const verifyCtx = (req: FastifyRequest) => {
     const host = req.headers.host;
     const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
-    return { log: (line: string) => req.log.warn(line), ...(host ? { host } : {}), ...(q ? { query: q } : {}) };
+    return { log: (line: string) => req.log.warn(line), info: (line: string) => req.log.info(line), ...(host ? { host } : {}), ...(q ? { query: q } : {}) };
   };
 
   const finish = (c: CallRec) => {
@@ -154,7 +156,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
     // no number to text and is not lumped with other withheld ones in the per-number limits.
     const raw = (form.From ?? '').trim();
     const callId = form.CallUUID;
-    if (!agent.openai || !callId || raw.length > 40 || callId.length > 100) return refuse();
+    if (!agent.openai || !callId || raw.length > 40 || !CALL_ID.test(callId)) return refuse();
     const t = now();
     // A retry of the same Answer (Vobiz does that when it does not hear back) gets the same XML: same incident, same key.
     const dup = byCallId.get(callId);
