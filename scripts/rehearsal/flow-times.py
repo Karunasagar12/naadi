@@ -40,10 +40,15 @@ for f in sorted(glob.glob(os.path.join(d, '*.json'))):
     pl = r['pageLog']
     live = r['marks'].get('firstLiveAudioS')
     clips = [x['t'] for x in pl if x['kind'] == 'audio_play']
-    first_word = live if live is not None else (clips[0] if clips else None)
+    cands = [x for x in ([live] + clips[:1]) if x is not None]
+    first_word = min(cands) if cands else None
     sents = [(rel(t), s) for t, s in voice_sentences(t0, end)]
     opening = next((t for t, s in sents if re.search(r"here with you|guide you", s)), None)
     question = next((t for t, s in sents if re.search(r"respon|shoulder|shout", s, re.I)), None)
+    # the opening and the first question are recorded clips now: the 1st and 2nd clip the page played
+    if question is None and len(clips) >= 2: question = clips[1]
+    if opening is None and clips: opening = clips[0]
+    opening_ends = next((x['t'] for x in pl if x['kind'] == 'audio_ended'), None)
     counting = r['marks'].get('firstCountingTrueS')
     # the page's own count starts when its state turns counting; the first digit lit is the screen's proof
     digit = next((s['t'] for s in r['samples'] if s.get('digits')), None)
@@ -66,7 +71,7 @@ for f in sorted(glob.glob(os.path.join(d, '*.json'))):
             a, b = max(a, c0), min(b, stop if stop is not None else r['secs'])
             if b > a: ducked += b - a
     f1 = lambda x: '-' if x is None else f'{x:.1f}'
-    print(f"{name:22} first word {f1(first_word)} | opening said {f1(opening)} | first question {f1(question)} | compressions (server state) {f1(counting)}, first digit {f1(digit)} | stop {f1(stop)} | spoken count ducked {ducked:.1f} s")
+    print(f"{name:22} first word {f1(first_word)} | opening clip {f1(opening)}-{f1(opening_ends)} | first question starts {f1(question)} | compressions (server state) {f1(counting)}, first digit {f1(digit)} | stop {f1(stop)} | spoken count ducked {ducked:.1f} s")
     for t, s in acts: print(f"{'':22}   coach action at {t:.1f}: {s}")
     for t, s in sents[:40]:
         if t is not None and (opening is None or t >= (opening or 0) - 0.1): pass

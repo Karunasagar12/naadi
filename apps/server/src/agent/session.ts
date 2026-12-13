@@ -336,6 +336,8 @@ export class AgentSession {
   private lastCallerDoneAt = 0;
   /** True while the opening START is applied: the first question is then a recorded clip (Live cannot speak first). */
   private clipOpening = false;
+  /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
+  private openingClipPending = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
   private quiet = false;
   private silenced = false;
@@ -478,7 +480,8 @@ export class AgentSession {
     if (this.pendingWeb) out.push({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
     // A text session starts its first clip before the browser's stream is open (nothing else tells the browser): the clip that
     // is playing, or waiting to be reported, is announced again to a stream that connects. A reconnect mid-clip may replay it.
-    if (this.textBrain && this.clipPlaying) {
+    // The same holds for the web coach's opening question (its session is created before the stream opens).
+    if ((this.textBrain || this.openingClipPending) && this.clipPlaying) {
       const c = this.clipPlaying;
       out.push({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
     }
@@ -686,6 +689,7 @@ export class AgentSession {
         try {
           this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
         } finally {
+          this.openingClipPending = clipOpening && this.clipPlaying !== null;
           this.clipOpening = false;
           this.skipLine = null;
         }
@@ -2301,6 +2305,7 @@ export class AgentSession {
   }
 
   private finishClip(ended: boolean): void {
+    this.openingClipPending = false;
     if (this.clipPlaying) {
       this.d.timers.clear(this.clipPlaying.h);
       if (this.clipPlaying.confirmationId !== undefined) this.gate?.clipFinished(ended ? 'ended' : 'fallback');

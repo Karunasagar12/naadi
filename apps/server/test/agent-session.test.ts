@@ -2284,6 +2284,14 @@ describe('free flow: calm opening, a more agentic middle', () => {
     expect(lastState()).toMatchObject({ phase: 'ASK_RESPONSIVE', counting: false });
   });
 
+  it('a stream that opens after the session was created is told about the opening question (the page missed the live event)', async () => {
+    await beginOpened();
+    const snap = s.snapshot();
+    expect(snap.find((e) => e.event === 'play')).toMatchObject({ data: { line: 'ASK_RESPONSIVE', lang: 'en' } });
+    s.onClipEnded('ASK_RESPONSIVE');
+    expect(s.snapshot().some((e) => e.event === 'play')).toBe(false);
+  });
+
   it('opened, in Hindi: the same, with the Hindi first question', async () => {
     make({ lang: 'hi' });
     await beginOpened();
