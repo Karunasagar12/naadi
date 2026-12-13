@@ -124,3 +124,26 @@ export function inboundToPcm24(payload: Buffer, f: InboundFormat): Buffer {
   const pcm8 = f.encoding === 'l16' ? toRate8k(bufferToPcm(payload), f.sampleRate) : ulawDecode(payload);
   return pcmToBuffer(upsample8to24(pcm8));
 }
+
+/**
+ * For a mu-law frame: the loudest sample (0 to 1), the share of samples at or near full scale, and the two sums behind
+ * "roughness" (how much each sample jumps from the last, against how loud it is): speech is smooth, noise is not.
+ */
+export function frameStats(ulaw: Buffer): { peak: number; clip: number; dsum: number; asum: number } {
+  if (ulaw.length === 0) return { peak: 0, clip: 0, dsum: 0, asum: 0 };
+  let m = 0;
+  let clipped = 0;
+  let dsum = 0;
+  let asum = 0;
+  let prev = DECODE[ulaw[0]!]!;
+  for (let i = 0; i < ulaw.length; i++) {
+    const x = DECODE[ulaw[i]!]!;
+    const v = Math.abs(x);
+    if (v > m) m = v;
+    if (v >= 30000) clipped++;
+    dsum += Math.abs(x - prev);
+    asum += v;
+    prev = x;
+  }
+  return { peak: m / 32768, clip: clipped / ulaw.length, dsum, asum };
+}

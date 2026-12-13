@@ -39,7 +39,8 @@ describe('vobiz stream codec', () => {
       expect(() => v.parse(g)).not.toThrow();
     }
     expect(v.parse('{"event":"media","media":{"payload":7}}')).toEqual({ type: 'other' });
-    expect(v.parse('{"event":"start","start":{"callId":3}}')).toEqual({ type: 'other' });
+    // a start is a start, whatever it carries (PR #56 refused real ones): ids that are not strings are simply not read
+    expect(v.parse('{"event":"start","start":{"callId":3}}')).toEqual({ type: 'start' });
     expect(v.parse('x'.repeat(200_000))).toEqual({ type: 'other' });
   });
   it('builds play and clear messages with the stream id, raw mu-law at 8000', () => {

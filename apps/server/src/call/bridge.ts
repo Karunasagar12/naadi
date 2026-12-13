@@ -3,9 +3,9 @@ import type { LiveCallSocket, OpenAIClient } from '../agent/openai.js';
 import { openingHint, readExactly } from '../agent/prompts.js';
 import type { AgentSession, AgentTimers } from '../agent/session.js';
 import { OWN_WORDS_GRACE_MS, type AgentTransport, type OperatorHooks } from '../agent/transport.js';
-import { bufferToPcm, downsample24to8, inboundFormat, inboundToPcm24, inboundToUlaw8k, peak, ulawEncode, type InboundFormat } from './g711.js';
+import { bufferToPcm, downsample24to8, frameStats, inboundFormat, inboundToPcm24, inboundToUlaw8k, peak, ulawEncode, type InboundFormat } from './g711.js';
 import { operatorLines } from './operator-lines.js';
-import type { VobizClient } from './vobiz.js';
+import { messageShape, type VobizClient } from './vobiz.js';
 
 /**
  * One phone call: Vobiz's stream socket on one side, a GPT-Live WebSocket on the other, and the incident's
@@ -47,7 +47,7 @@ export interface CallBridgeDeps {
   reconnectMs?: number;
   /** The call is ended if no voice is heard this long after the stream starts, or after a reconnect (default 6 s). */
   noVoiceMs?: number;
-  /** The stream is closed if no valid `start` arrives this long after it opened (default 2 s). */
+  /** The stream is closed if neither a `start` nor any frame arrives this long after it opened (default 10 s). */
   startWaitMs?: number;
   onEnded?: (reason: string) => void;
   /** One INFO line per call event (never a transcript, a number or a value). Optional. */
@@ -149,11 +149,26 @@ export class CallBridge implements AgentTransport {
   private inPeak = 0;
   private inFirstLen = 0;
   private inChecked = false;
+  private msgSeen = 0;
+  private sizeGuess: InboundFormat | null = null;
+  private backstopDone = false;
+  private bsFrames = 0;
+  private bsDeclared = { peak: 0, clip: 0, dsum: 0, asum: 0 };
+  private bsAlt = { peak: 0, clip: 0, dsum: 0, asum: 0 };
   // ----- the silence watchdog
   private silenceH: unknown = null;
   private lastCallerLoud = 0;
   private lastPromptAt = 0;
   private prompts = 0;
+
+  /** A call event line whose text is already a safe shape string (letters, digits and the punctuation of a shape). */
+  private eventRaw(name: string, text: string): void {
+    try {
+      this.d.log?.(`call ${this.d.tag ?? '-'} ${name} ${text.replace(/[^A-Za-z0-9_.:,()=\[\] -]/g, '_').slice(0, 400)}`);
+    } catch {
+      /* logging never breaks a call */
+    }
+  }
 
   /** One call event line: `call <tag> <event> k=v ...`. Values are numbers or plain words, never text the caller said. */
   event(name: string, fields: Record<string, string | number> = {}): void {
@@ -178,7 +193,7 @@ export class CallBridge implements AgentTransport {
     this.startH = d.timers.set(() => {
       this.startH = null;
       if (!this.streamId) this.finish('no_start');
-    }, d.startWaitMs ?? 2000);
+    }, d.startWaitMs ?? 10_000);
   }
 
   // ---------- starting ----------
@@ -278,49 +293,108 @@ export class CallBridge implements AgentTransport {
   onVobizMessage(raw: string): void {
     try {
       if (this.finished) return;
+      // The shape (never the values) of the first messages of every call: what Vobiz really sends, so nobody has to guess.
+      if (this.msgSeen < 3) {
+        this.msgSeen++;
+        this.eventRaw('socket_message', `n=${this.msgSeen} ${messageShape(raw)}`);
+      }
       const m = this.d.vobiz.parse(raw);
       if (m.type === 'start') {
         // The stream key was issued for one CallUUID: a stream that says it is another call is not this call.
-        if (m.callId !== this.d.callId) {
+        if (m.callId !== undefined && m.callId !== this.d.callId) {
           this.finish('call_mismatch');
           return;
         }
-        this.streamId = m.streamId;
-        this.streamAt = this.d.now();
-        this.inDeclared = !!m.mediaFormat && typeof m.mediaFormat.encoding === 'string';
-        this.inFmt = inboundFormat(m.mediaFormat);
-        const enc = typeof m.mediaFormat?.encoding === 'string' ? m.mediaFormat.encoding : 'none';
-        this.event('stream_started', { encoding: enc, rate: typeof m.mediaFormat?.sampleRate === 'number' ? m.mediaFormat.sampleRate : 0, decoded_as: this.inFmt.encoding });
-        this.armSilence();
-        if (this.startH != null) this.d.timers.clear(this.startH);
-        this.startH = null;
-        this.greet();
+        this.beginStream(m.streamId, m.mediaFormat, true);
       } else if (m.type === 'media') {
-        // Nothing reaches Live until a valid start has been seen: otherwise the caller could be heard but never answered.
-        const s = this.sock;
-        if (!s || !this.streamId || m.payload.length === 0) return;
-        if (this.inFrames === 0) {
-          this.inFirstLen = m.payload.length;
-          // No declared format: a 20 ms frame is 160 bytes of u-law, 320 of 8 kHz L16, 640 of 16 kHz L16.
-          if (!this.inDeclared && (m.payload.length === 320 || m.payload.length === 640)) {
-            this.inFmt = { encoding: 'l16', sampleRate: m.payload.length === 320 ? 8000 : 16000 };
-            this.event('inbound_format_inferred', { decoded_as: 'l16', rate: this.inFmt.sampleRate, first_frame_bytes: m.payload.length });
-          }
-        }
-        const ulaw = inboundToUlaw8k(m.payload, this.inFmt);
-        this.inFrames++;
-        this.inBytes += m.payload.length;
-        const pk = peak(ulaw);
-        if (pk > this.inPeak) this.inPeak = pk;
-        if (!this.inChecked && this.streamAt && this.d.now() - this.streamAt >= 3000) {
-          this.inChecked = true;
-          this.inboundEvent('inbound_audio_3s');
-        }
-        this.watchCaller(ulaw);
-        s.sendAudio(this.format === 'pcmu' ? ulaw : inboundToPcm24(m.payload, this.inFmt));
+        // Media before (or without) a start: the call is bridged anyway, on the ids we issued and the default format.
+        if (!this.streamId) this.beginStream(undefined, undefined, false);
+        this.onCallerFrame(m.payload);
       }
     } catch {
       /* a bad frame never ends the call */
+    }
+  }
+
+  /** The stream is up: from a `start` event, or (if none came) from the first media frame. */
+  private beginStream(streamId: string | undefined, mediaFormat: { encoding?: unknown; sampleRate?: unknown } | undefined, fromStart: boolean): void {
+    if (this.streamId) return;
+    // Without a streamId from Vobiz the call id we issued stands in for it.
+    this.streamId = streamId ?? this.d.callId;
+    this.streamAt = this.d.now();
+    this.inDeclared = !!mediaFormat && typeof mediaFormat.encoding === 'string' && mediaFormat.encoding !== '';
+    this.inFmt = inboundFormat(mediaFormat);
+    const enc = typeof mediaFormat?.encoding === 'string' ? mediaFormat.encoding : 'none';
+    this.event(fromStart ? 'stream_started' : 'stream_started_without_start', {
+      format: this.inDeclared ? 'declared' : 'unknown',
+      encoding: enc,
+      rate: typeof mediaFormat?.sampleRate === 'number' ? mediaFormat.sampleRate : 0,
+      decoded_as: this.inFmt.encoding,
+      ids: streamId ? 'vobiz' : 'issued',
+    });
+    this.armSilence();
+    if (this.startH != null) this.d.timers.clear(this.startH);
+    this.startH = null;
+    this.greet();
+  }
+
+  /** One frame of the caller's voice, read in the format Vobiz declared (or the one its size says). */
+  private onCallerFrame(payload: Buffer): void {
+    const s = this.sock;
+    if (!s || !this.streamId || payload.length === 0) return;
+    if (this.inFrames === 0) {
+      this.inFirstLen = payload.length;
+      // 20 ms frames: 160 bytes of 8 kHz u-law, 320 of 8 kHz L16, 640 of 16 kHz L16.
+      this.sizeGuess = payload.length === 320 ? { encoding: 'l16', sampleRate: 8000 } : payload.length === 640 ? { encoding: 'l16', sampleRate: 16000 } : null;
+      if (!this.inDeclared && this.sizeGuess) {
+        this.inFmt = this.sizeGuess;
+        this.event('inbound_format_inferred', { decoded_as: 'l16', rate: this.inFmt.sampleRate, first_frame_bytes: payload.length });
+      }
+    }
+    const ulaw = inboundToUlaw8k(payload, this.inFmt);
+    this.inFrames++;
+    this.inBytes += payload.length;
+    const st = frameStats(ulaw);
+    if (st.peak > this.inPeak) this.inPeak = st.peak;
+    this.checkBackstop(payload, st);
+    if (!this.inChecked && this.streamAt && this.d.now() - this.streamAt >= 3000) {
+      this.inChecked = true;
+      this.inboundEvent('inbound_audio_3s');
+    }
+    this.watchCaller(ulaw);
+    s.sendAudio(this.format === 'pcmu' ? ulaw : inboundToPcm24(payload, this.inFmt));
+  }
+
+  /**
+   * Backstop for a wrong declaration: for the first second, the frames are also read the way their size says. If the
+   * declared reading is near-silence or clipped noise and the other reading is a clean signal, switch (and log it).
+   */
+  private checkBackstop(payload: Buffer, st: { peak: number; clip: number; dsum: number; asum: number }): void {
+    if (this.backstopDone || !this.sizeGuess) return;
+    const same = this.sizeGuess.encoding === this.inFmt.encoding && this.sizeGuess.sampleRate === this.inFmt.sampleRate;
+    if (same) {
+      this.backstopDone = true;
+      return;
+    }
+    const alt = frameStats(inboundToUlaw8k(payload, this.sizeGuess));
+    this.bsFrames++;
+    this.bsDeclared.peak = Math.max(this.bsDeclared.peak, st.peak);
+    this.bsDeclared.clip += st.clip;
+    this.bsDeclared.dsum += st.dsum;
+    this.bsDeclared.asum += st.asum;
+    this.bsAlt.peak = Math.max(this.bsAlt.peak, alt.peak);
+    this.bsAlt.clip += alt.clip;
+    this.bsAlt.dsum += alt.dsum;
+    this.bsAlt.asum += alt.asum;
+    if (this.bsFrames < 45) return; // about a second of 20 ms frames
+    this.backstopDone = true;
+    const rough = (x: { dsum: number; asum: number }) => x.dsum / (x.asum + 1);
+    // Garbage reads as near-silence, as clipping, or as noise (every sample jumps about as far as it is loud); a voice does not.
+    const declaredBad = this.bsDeclared.peak < 0.01 || this.bsDeclared.clip / this.bsFrames > 0.3 || rough(this.bsDeclared) > 0.9;
+    const altGood = this.bsAlt.peak >= 0.01 && this.bsAlt.clip / this.bsFrames <= 0.3 && rough(this.bsAlt) < 0.6;
+    if (declaredBad && altGood) {
+      this.event('inbound_format_switched', { from: this.inFmt.encoding, to: this.sizeGuess.encoding, rate: this.sizeGuess.sampleRate, declared_peak_pct: Math.round(this.bsDeclared.peak * 100), other_peak_pct: Math.round(this.bsAlt.peak * 100) });
+      this.inFmt = this.sizeGuess;
     }
   }
 
