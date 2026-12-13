@@ -905,15 +905,16 @@ describe('the caller never hears long silence before compressions start', () => 
     expect(readsOf().some((c) => c.includes('Is someone hurt') || c.includes("I'm still here"))).toBe(true);
   });
 
-  it('the caller being heard does not start the machine at once; with no transcript at all it starts after 8 s', async () => {
+  it('the caller being heard does not start the machine, with or without a transcript; a turn with no words logs transcript_missing', async () => {
     await up();
     live().emitAudio(LOUD);
     expect(agent.agentState.coach.phase).toBe('IDLE');
     caller(600);
     for (let t = 0; t < 900; t += 20) bridge.onVobizMessage(media(QUIET)), clock.advance(20);
     expect(agent.agentState.coach.phase).toBe('IDLE'); // a sound is not an emergency
-    for (let t = 0; t < 9000; t += 100) clock.advance(100); // ...but a call whose audio is never transcribed is not left without the steps
-    expect(agent.agentState.coach.phase).not.toBe('IDLE');
+    for (let t = 0; t < 40_000; t += 100) clock.advance(100); // nor is silence from the transcriber: the operator asks, then says it cannot hear
+    expect(agent.agentState.coach.phase).toBe('IDLE');
+    expect(lines.some((l) => l.includes('transcript_missing'))).toBe(true);
   });
 });
 

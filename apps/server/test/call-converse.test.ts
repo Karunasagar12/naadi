@@ -85,13 +85,43 @@ describe('the machine does not start on a greeting', () => {
     expect(started()).toHaveLength(0);
   });
 
-  it('a loud turn with no words is not an emergency either; with no transcript at all it starts after 8 s (a call that is never transcribed)', async () => {
+  it('a loud turn with no words never starts the machine: the operator asks "Has someone collapsed?", and 15 s later says it cannot hear, sends the link and stays IDLE', async () => {
     s.callerHeard();
     clock.advance(3000);
     expect(s.agentState.coach.phase).toBe('IDLE');
-    clock.advance(6000);
+    clock.advance(6000); // 9 s: the direct question
+    expect(thinking().some((t) => /Has someone collapsed\?/.test(t))).toBe(true);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(sms.sent).toHaveLength(0);
+    clock.advance(15_500);
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.cannotHear))).toBe(true);
+    expect(sms.sent).toHaveLength(1);
+    expect(s.agentState.coach.phase).toBe('IDLE');
+    expect(started()).toHaveLength(0);
+    clock.advance(10 * 60_000);
+    expect(s.agentState.coach.phase).toBe('IDLE'); // no timer marches the call anywhere
+  });
+
+  it('a transcript that arrives after the direct question is handled like any other: a collapse starts the coaching, from a verdict', async () => {
+    s.callerHeard();
+    clock.advance(9000);
+    await caller('yes my father has collapsed', { choice: 'collapse_unclear' });
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(started()[0]!.reason).toBe('situation verdict');
+  });
+
+  it('the transcript event names Live-style APIs use are taken as the caller\'s words', async () => {
+    fake.decisions.length = 0;
+    fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.9 });
+    for (const w of ['my', 'father', 'collapsed']) {
+      sock.emit({ type: 'conversation.item.input_audio_transcription.delta', delta: ` ${w}`, event_id: `a${++n}` });
+      clock.advance(100);
+    }
+    clock.advance(800);
+    sock.emit({ type: 'session.delegation.created', delegation: { id: 'dq', type: 'delegation', target: 'responses' } });
+    await flush();
+    expect(s.transcriptWords).toBe(3);
     expect(s.agentState.coach.phase).not.toBe('IDLE');
-    expect(started()[0]!.reason).toMatch(/no transcript/);
   });
 
   it('(a) greetings, then "my father collapsed, he is not breathing": the machine starts, the link is requested by the server, the log says why', async () => {
@@ -286,5 +316,15 @@ describe('the bars on a call', () => {
   it('wrong number needs the full bar to end the call', async () => {
     await caller('is this the pizza shop', { choice: 'not_an_emergency', confidence: 0.7 });
     expect(closing).toEqual([]);
+  });
+});
+
+
+describe('no march on timers', () => {
+  it('a quiet caller after the verdict start is asked once more and then waited for, never walked to the position', async () => {
+    await caller('my husband has collapsed', { choice: 'collapse_unclear' });
+    clock.advance(10 * 60_000);
+    expect(['ASK_RESPONSIVE', 'ASK_BREATHING']).toContain(s.agentState.coach.phase); // never POSITION or CPR on silence
+    expect(s.agentState.coach.beatOn).toBe(false);
   });
 });
