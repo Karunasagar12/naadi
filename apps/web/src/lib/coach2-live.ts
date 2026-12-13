@@ -39,9 +39,19 @@ export interface LiveView {
   version: number;
   listening: 'on' | 'off' | 'agent_down';
   ended: boolean;
+  /** The count was started by the Start tap on this phone and the server has not yet said compressions are running. */
+  localStart: boolean;
 }
 
-export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false };
+export const initialView: LiveView = { step: 'start', counting: false, cprMs: 0, cprAt: 0, version: -1, listening: 'on', ended: false, localStart: false };
+
+/**
+ * Start was tapped: the push screen and the count begin now, before the Live session has connected. The server is told
+ * compressions are running (`cprRunning`), and until its first counting state arrives its opening states are not shown.
+ */
+export function startedView(v: LiveView, nowMs: number): LiveView {
+  return { ...v, step: 'push', counting: true, cprMs: 0, cprAt: nowMs, localStart: true };
+}
 
 export function reduceView(v: LiveView, ev: ClientEvent, nowMs: number): LiveView {
   switch (ev.event) {
@@ -51,7 +61,9 @@ export function reduceView(v: LiveView, ev: ClientEvent, nowMs: number): LiveVie
     case 'state':
       // An older state never overwrites a newer one; an equal one is the replay after a reconnect.
       if (ev.data.version < v.version) return v;
-      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version };
+      // After a Start tap the server's opening states (it has not heard it yet) must not take the count away. A stop it shows is believed.
+      if (v.localStart && !ev.data.counting && ev.data.step !== 'recovery' && ev.data.step !== 'handover') return v;
+      return { ...v, step: ev.data.step, counting: ev.data.counting, cprMs: ev.data.cprMs, cprAt: nowMs, version: ev.data.version, localStart: false };
     case 'listening':
       return { ...v, listening: ev.data.status };
     case 'ended':
@@ -89,6 +101,16 @@ export function degradedButton(v: LiveView, action: AgentAction): LiveView {
     case 'reset':
       return { ...v, counting: false, step: 'start' };
   }
+}
+
+/**
+ * What a button press does. With no connected session (the first connection is pending, or failed) it acts on the local
+ * count at once AND is kept for the server in case the session does connect; a failed connection can never leave it
+ * unapplied. With a connected session the server decides and its state wins. After the session ended it is local only.
+ */
+export function pressPlan(v: Pick<LiveView, 'ended'>, connected: boolean): { local: boolean; send: boolean } {
+  if (v.ended) return { local: true, send: false };
+  return { local: !connected, send: true };
 }
 
 export const screenFor = (v: LiveView): Screen => v.step;
@@ -282,6 +304,9 @@ export interface StartDeps {
   isDisposed: () => boolean;
   onConnected: (conn: AgentConnection, inc: PracticeIncident) => void;
   onFallback: () => void;
+  /** True when the count is already running on this phone (Start tapped): a failed connection then carries on instead of leaving. */
+  countRuns?: () => boolean;
+  onCarryOn?: () => void;
 }
 
 /**
@@ -300,6 +325,8 @@ export async function runStart(d: StartDeps): Promise<void> {
     d.onConnected(conn, inc);
   } catch {
     releaseMic();
-    if (!d.isDisposed()) d.onFallback();
+    if (d.isDisposed()) return;
+    if (d.countRuns?.() && d.onCarryOn) d.onCarryOn();
+    else d.onFallback();
   }
 }

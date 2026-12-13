@@ -2,6 +2,7 @@
  * The one owner of the Live voice element's `muted`: it is muted while a fixed-line clip plays OR inside
  * a mute window the server asked for. Both paths recompute from the same two facts, so neither can undo
  * the other, and overlapping mutes extend to the later end.
+ * The server can also end a window early (`release`, after an accepted stop): then only a playing clip keeps it muted.
  */
 export interface MuteTarget {
   muted: boolean;
@@ -9,6 +10,8 @@ export interface MuteTarget {
 
 export interface MuterLike {
   muteFor(ms: number): void;
+  /** End a mute window now (the server's accepted stop). A playing clip still mutes until it ends. */
+  release(): void;
   /** Keep the voice muted whatever else happens, until released (a page opened from a call link). */
   hold?(on: boolean): void;
   setClip(playing: boolean): void;
@@ -38,6 +41,11 @@ export class VoiceMuter implements MuterLike {
 
   muteFor(ms: number) {
     this.until = Math.max(this.until, this.now() + ms);
+    this.apply();
+  }
+
+  release() {
+    this.until = 0;
     this.apply();
   }
 

@@ -132,6 +132,32 @@ describe('agent routes', () => {
     await leash.stop();
   });
 
+  it('cprRunning on the offer starts the session with compressions already running (Start tapped before Live connected); anything else is refused', async () => {
+    const inc = await incident();
+    const bad = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', cprRunning: 'yes' });
+    expect(bad.status).toBe(400);
+    const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', cprRunning: true });
+    expect(r.status).toBe(201);
+    const stream = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => stream.frames.some((f) => f.event === 'state'));
+    expect(stream.frames.find((f) => f.event === 'state')!.data).toMatchObject({ phase: 'CPR', step: 'push', counting: true });
+    await stream.stop();
+  });
+
+  it('POST /end ends the session a failed browser leaves behind, and frees its slot (token required)', async () => {
+    const inc = await incident();
+    expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(404); // no session yet
+    await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', cprRunning: true });
+    expect((await post(`/api/agent/${inc.id}/end`, 'wrong-token', {})).status).toBeGreaterThanOrEqual(400);
+    const closes = () => (fake.sideband.sent as any[]).filter((m) => m.type === 'session.close').length;
+    expect(closes()).toBe(0);
+    expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(204);
+    expect(closes()).toBe(1);
+    // a second end is harmless, and the incident can start a new session
+    expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(204);
+    expect((await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER2', lang: 'en' })).status).toBe(201);
+  });
+
   it('every new stream connection starts with the current state, and a late leash replays the ledger from the start', async () => {
     const inc = await incident();
     await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'hi' });

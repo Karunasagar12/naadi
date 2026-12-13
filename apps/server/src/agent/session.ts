@@ -52,6 +52,8 @@ import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
 /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). The reasoning model takes 2.5 to 4 s. */
 export const AGENT_TIMEOUT_MS = 5000;
 /** The confirm window waits (1.5 s at a time, up to 4 times) for a reply being said or evaluated. */
+/** Live splits a sentence into utterances when its transcript stalls: two caller utterances this close are read together for the stop question. */
+const ASK_JOIN_MS = 3000;
 const CONFIRM_HOLD_MS = 1500;
 const MAX_CONFIRM_HOLDS = 4;
 /** Words of the confirming question heard back as the caller: refused as a reply if its speech began less than this after the clip ended. */
@@ -110,6 +112,8 @@ export type AgentStreamEvent =
   | { event: 'state'; data: { phase: Phase; step: Step; counting: boolean; version: number; cprMs: number } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
+  /** The mute the confirming question started ends now: the stop was accepted, the voice may guide recovery. */
+  | { event: 'unmute'; data: Record<string, never> }
   | { event: 'listening'; data: { status: ListeningStatus } }
   /** Who holds the floor: the phone call, or the screen. The browser's Live voice is unmuted only by `web`. */
   | { event: 'floor'; data: { holder: 'call' | 'web' } }
@@ -140,11 +144,14 @@ export interface AgentSessionDeps {
   trace?: (line: Record<string, unknown>) => void;
 }
 
+/** The agent coach's own stop questions: shorter than the machine's CONFIRM_* lines (which the old coach keeps using). */
+export const askLine = (kind: StopKind): LineId => (kind === 'breathing' ? 'ASK_STOP_BREATHING' : 'ASK_STOP_CREW');
+
 export const DEFAULT_BRAIN_MODEL = 'gpt-6.3-astra';
 
 /** Lines played as clips (or read exactly), not worded by the voice. */
 export const FIXED_LINES: readonly LineId[] = [
-  'POSITION', 'START', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'KEEP_GOING', 'RECOVERY', 'RESTART', 'HANDOVER', 'ALERT_PRACTICE',
+  'POSITION', 'START', 'CONFIRM_BREATHING', 'CONFIRM_AMBULANCE', 'ASK_STOP_BREATHING', 'ASK_STOP_CREW', 'KEEP_GOING', 'RECOVERY', 'RESTART', 'HANDOVER', 'ALERT_PRACTICE',
 ];
 
 const KNOWN_TOOLS = new Set([
@@ -284,6 +291,9 @@ export class AgentSession {
   private readonly stopEvals = new Map<number, Promise<StopOutcome | null>>();
   /** The voice is being kept quiet around a confirming question until this time (server ms). */
   private silenceUntil = 0;
+  private prevUtt: { text: string; doneAt: number } | null = null;
+  /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
+  private quiet = false;
   private silenced = false;
   /** Server stop evaluations in flight, and how many times the confirm window has been held open for one. */
   private evaluating = 0;
@@ -345,7 +355,7 @@ export class AgentSession {
   private readonly timerH = new Map<TimerId, unknown>();
   private readonly waiting = new Map<TimerId, number>();
   private clipQueue: Array<{ line: LineId; lang: Lang; confirmationId?: number }> = [];
-  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null } } | null = null;
+  private clipPlaying: { line: LineId; h: unknown; text: string; entry: { text: string; at: number; end: number | null }; confirmationId?: number } | null = null;
 
   private lastKey = '';
   private lastPhase: Phase = 'IDLE';
@@ -427,11 +437,11 @@ export class AgentSession {
 
   // ---------- lifecycle ----------
 
-  async start(sdp: string): Promise<string> {
+  async start(sdp: string, opts: { cprRunning?: boolean } = {}): Promise<string> {
     if (this.started) throw new Error('session already started');
     this.started = true;
     try {
-      return await this.connect(sdp, true);
+      return await this.connect(sdp, true, opts.cprRunning === true);
     } catch (err) {
       if (!this.closed) this.started = false;
       throw err;
@@ -447,7 +457,7 @@ export class AgentSession {
     return this.connect(sdp, false);
   }
 
-  private async connect(sdp: string, first: boolean): Promise<string> {
+  private async connect(sdp: string, first: boolean, cprRunning = false): Promise<string> {
     let created: { id: string; sdp: string };
     created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
     // Closed while the create request was outstanding: end the session as soon as its id is known.
@@ -483,7 +493,8 @@ export class AgentSession {
       if (this.closed) throw new Error('incident gone');
       this.listening = 'on';
       this.emit({ event: 'listening', data: { status: 'on' } });
-      if (first) this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+      if (first && cprRunning) this.startRunning();
+      else if (first) this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
       if (this.limitH != null) this.d.timers.clear(this.limitH);
       this.limitH = this.setT(() => this.endLive('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
       this.armIdle();
@@ -494,6 +505,22 @@ export class AgentSession {
       throw err;
     }
     return created.sdp;
+  }
+
+  /**
+   * The caller tapped Start on /coach2 and the phone began the count and its first instruction at once, before this session
+   * existed. The machine follows: START, then `start_compressions` through the gate, with no opening lines spoken (the
+   * phone has said its own). The voice is told compressions are running.
+   */
+  private startRunning(): void {
+    this.quiet = true;
+    try {
+      this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+      this.serverTool({ tool: 'start_compressions' }, 'Start tapped: compressions were already running on the phone');
+    } finally {
+      this.quiet = false;
+    }
+    this.hint('Compressions are already running: the caller tapped Start and the phone is counting aloud. Do not ask whether they are responding or breathing. Say one short sentence: hands in the centre of the chest, arms straight, push hard and fast. Do not count aloud.');
   }
 
   /** Ends the paid OpenAI session: through our sideband if it is up, else through a fresh one. Once. */
@@ -1118,11 +1145,13 @@ export class AgentSession {
     // The confirming question's own words heard back are never a reply, whatever the estimated timing.
     const echoOfQuestion = this.echoesOpenQuestion(u.text);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo && !echoOfQuestion, ...(echoOfQuestion ? { echoOfQuestion: true } : {}), ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.d.trace?.({ t: this.d.now(), type: 'server.utterance', text: u.text.slice(0, 120), fromCaller: !echo && !echoOfQuestion, echo, echoOfQuestion, phase: this.agent.coach.phase });
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.lang, source: 'voice', intent: null }, this.d.now());
     this.fallbackArgs.set(cur.seq, { text: u.text, echo });
     if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
     this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
+    this.prevUtt = this.lastUtt!.fromCaller ? { text: u.text, doneAt: this.d.now() } : null;
   }
 
   /**
@@ -1133,7 +1162,7 @@ export class AgentSession {
   private echoesOpenQuestion(text: string): boolean {
     const conf = this.agent.confirmation;
     if (!conf || !isConfirmPhase(this.agent.coach.phase)) return false;
-    const q = words(lineText(this.lang, conf.kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE'));
+    const q = words(this.confirmText.get(conf.id) ?? lineText(this.lang, askLine(conf.kind)));
     const w = words(text);
     if (w.length === 0 || q.length === 0) return false;
     const qs = new Set(q);
@@ -1553,7 +1582,7 @@ export class AgentSession {
       ({ verdict, confidence } = toVerdict(a));
     } else {
       try {
-        const asked = lineText(this.lang, (kind as StopKind) === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
+        const asked = this.agent.confirmation ? (this.confirmText.get(this.agent.confirmation.id) ?? lineText(this.lang, askLine(kind as StopKind))) : lineText(this.lang, askLine(kind as StopKind));
         const res = await this.decideWithin(
           [{ role: 'assistant', content: asked }, { role: 'user', content: u.text }],
           [replyQuestion()],
@@ -1596,6 +1625,31 @@ export class AgentSession {
       }
       void this.serverStop(u).catch((e) => this.serverFailed('stop', e));
     } else if (PRE_CPR.includes(phase)) void this.serverStart(u).catch((e) => this.serverFailed('start', e));
+    else if (phase === 'CPR') this.serverAsk(u);
+  }
+
+  /**
+   * Compressions are running and the caller says breathing or the crew: the server asks the confirming question itself,
+   * at once, instead of waiting for the backend model (about 3 s in the rehearsals). Only the question: the stop still needs
+   * the played question, a clear yes that names the thing, and everything else the gate asks for.
+   */
+  private serverAsk(u: NonNullable<AgentSession['lastUtt']>): void {
+    if (this.transport) return; // on a phone call a voice stop cannot count as played: the screen's question and buttons apply
+    const prev = this.prevUtt;
+    const joined = prev && this.d.now() - prev.doneAt <= ASK_JOIN_MS ? `${prev.text} ${u.text}` : null;
+    const heard = matchIntent(u.text, this.lang) ? u.text : joined && matchIntent(joined, this.lang) ? joined : u.text;
+    if (isHedged(heard) || (joined !== null && isHedged(joined))) return;
+    const intent = matchIntent(heard, this.lang)?.intent;
+    const kind: StopKind | null = intent === 'BREATHING' ? 'breathing' : intent === 'AMBULANCE' ? 'crew' : null;
+    if (!kind) return;
+    const out = this.serverTool({ tool: 'ask_stop_confirmation', kind }, 'server check: the caller said ' + (kind === 'breathing' ? 'they are breathing' : 'the crew is here') + ', confirming question asked, compressions continue');
+    if (!out.accepted) return;
+    // The server has this utterance: the keyword fallback must not also act on it.
+    const h = this.respTimers.get(u.seq);
+    if (h !== undefined) {
+      this.d.timers.clear(h);
+      this.respTimers.delete(u.seq);
+    }
   }
 
   /** A server check that could not run (Decisions down or too slow): ledgered as a failure, never mistaken for an unclear reply. */
@@ -1711,7 +1765,7 @@ export class AgentSession {
   }
 
   private async evaluateStop(u: NonNullable<AgentSession['lastUtt']>, kind: StopKind, confId: number): Promise<StopOutcome | null> {
-    const asked = this.confirmText.get(confId) ?? lineText(this.lang, kind === 'breathing' ? 'CONFIRM_BREATHING' : 'CONFIRM_AMBULANCE');
+    const asked = this.confirmText.get(confId) ?? lineText(this.lang, askLine(kind));
     let verdict: 'clear_yes' | 'clear_no' | 'unclear' = 'unclear';
     let confidence = 0;
     try {
@@ -1753,6 +1807,7 @@ export class AgentSession {
     for (const e of effects) {
       switch (e.type) {
         case 'say': {
+          if (this.quiet) break; // the phone already said its opening line (Start tapped before Live connected)
           let id = confirmationId;
           // A confirming question the machine raised itself (button, network, fallback) becomes the gate's confirmation, so
           // the server can evaluate the reply through `stop_cpr`.
@@ -1765,6 +1820,7 @@ export class AgentSession {
           break;
         }
         case 'ask':
+          if (this.quiet) break;
           this.say(e.line, e.lang);
           this.startTimer('answer', e.timeoutMs, true);
           break;
@@ -1792,7 +1848,10 @@ export class AgentSession {
     }
   }
 
-  private say(id: LineId, lang: Lang, confirmationId?: number): void {
+  private say(machineId: LineId, lang: Lang, confirmationId?: number): void {
+    // The machine's long confirming lines are replaced by the agent coach's short ones, whoever raised the question.
+    // (On a phone call the question is the call's own recorded line, unchanged.)
+    const id: LineId = this.transport ? machineId : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
     if (this.skipLine === id) return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
@@ -1802,7 +1861,7 @@ export class AgentSession {
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
     // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
-    const asClip = !this.transport && FIXED_LINES.includes(id) && (this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'CONFIRM_BREATHING' || id === 'CONFIRM_AMBULANCE');
+    const asClip = !this.transport && FIXED_LINES.includes(id) && (this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'ASK_STOP_BREATHING' || id === 'ASK_STOP_CREW');
     if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
@@ -1840,7 +1899,7 @@ export class AgentSession {
     this.coachRecent.push(entry);
     if (this.coachRecent.length > 20) this.coachRecent.shift();
     const h = this.setT(() => this.finishClip(false), CLIP_FALLBACK_MS);
-    this.clipPlaying = { line: c.line, h, text, entry };
+    this.clipPlaying = { line: c.line, h, text, entry, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) };
     // Only a question the agent asked silences the voice; one the machine raised (a button, the network) is just adopted.
     if (c.confirmationId !== undefined && !this.adoptedIds.has(c.confirmationId)) this.beginSilence();
     this.emit({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
@@ -1859,6 +1918,19 @@ export class AgentSession {
       this.silenced = true;
       this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: SILENT_INSTRUCTION });
     }
+    if (this.silenceH != null) this.d.timers.clear(this.silenceH);
+    this.silenceH = this.setT(() => {
+      this.silenceH = null;
+      this.endSilence();
+    }, this.silenceUntil - this.d.now() + 50);
+  }
+
+  /** The confirming clip has ended: the voice stays silent for the confirm window that starts now. */
+  private extendSilence(): void {
+    const until = this.d.now() + TIMINGS.confirmMs + 200;
+    if (until <= this.silenceUntil) return;
+    this.silenceUntil = until;
+    this.emit({ event: 'mute', data: { ms: TIMINGS.confirmMs + 200 } });
     if (this.silenceH != null) this.d.timers.clear(this.silenceH);
     this.silenceH = this.setT(() => {
       this.silenceH = null;
@@ -1888,6 +1960,9 @@ export class AgentSession {
       // The 8 seconds of possible echo run from when the clip ended.
       this.clipPlaying.entry.end = this.d.now();
       if (ended) this.clipPlaying.entry.at = this.d.now();
+      // The silence was sized for a 4 s question; the real clip can be longer (Hindi: 7 s). The confirm window starts when the
+      // clip ends, so the mute is extended over it from now (the contract only extends: it never shortens).
+      if (this.silenced && this.clipPlaying.confirmationId !== undefined && !this.adoptedIds.has(this.clipPlaying.confirmationId)) this.extendSilence();
     }
     this.clipPlaying = null;
     this.nextClip();
@@ -1961,7 +2036,15 @@ export class AgentSession {
       this.lastPhase = phase;
       if (!isConfirmPhase(phase)) this.confirmHolds = 0;
       if (phase === 'RECOVERY' || phase === 'HANDOVER') this.stopFailures = 0;
-      if (this.silenced && !isConfirmPhase(phase)) this.endSilence();
+      if (this.silenced && !isConfirmPhase(phase)) {
+        this.endSilence();
+        // An accepted stop (or a button stop) ends the mute at once: the browser's own window was counted from the clip's start
+        // and would otherwise keep the voice from guiding recovery for 6 to 9 s. A lost sideband keeps its own long mute.
+        if ((phase === 'RECOVERY' || phase === 'HANDOVER') && this.sbUp) {
+          this.silenceUntil = this.d.now();
+          this.emit({ event: 'unmute', data: {} });
+        }
+      }
       if (!this.closed && this.started) this.armIdle();
       if (!guardedPhase(phase)) {
         // Words from before are not judged against the new phase.

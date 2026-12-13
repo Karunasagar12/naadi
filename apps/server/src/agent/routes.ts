@@ -44,7 +44,7 @@ export interface AgentRouteCtx {
   address: (req: FastifyRequest) => string;
 }
 
-const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']) });
+const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']), cprRunning: z.boolean().optional() });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
 const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
@@ -268,7 +268,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     hub.session = session;
     hub.addr = addr;
     try {
-      return reply.code(201).send({ sdp: await session.start(body.data.sdp) });
+      return reply.code(201).send({ sdp: await session.start(body.data.sdp, { cprRunning: body.data.cprRunning === true }) });
     } catch {
       session.close('start_failed');
       hub.session = null;
@@ -346,6 +346,19 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
   action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true, true);
   action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false, true);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);
+
+  // A browser that created a session and then failed to connect asks for it to end, so it does not hold a slot until the
+  // time limit. Never while a call holds the floor: a failing page must not end the call's session.
+  app.post<{ Params: { id: string } }>('/api/agent/:id/end', async (req, reply) => {
+    if (ctx.limitedEvents(req, reply)) return;
+    const inc = ctx.incidentFor(req);
+    if (!inc) return reply.code(404).send({ error: 'not_found' });
+    const session = hubs.get(inc.id)?.session;
+    if (!session) return reply.code(404).send({ error: 'no_session' });
+    if (session.floor === 'call') return reply.code(409).send({ error: 'call_holds_floor' });
+    session.close('client_gone');
+    return reply.code(204).send();
+  });
 
   // The screen reports it can speak and hear. If a call holds the floor, the floor passes to the screen now.
   app.post<{ Params: { id: string } }>('/api/agent/:id/ready', async (req, reply) => {

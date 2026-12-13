@@ -53,6 +53,37 @@ describe('VoiceMuter: one owner of audioEl.muted', () => {
     vi.advanceTimersByTime(200);
     expect(el.muted).toBe(false);
   });
+  it('release ends a mute window at once, whatever time was left', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(9000);
+    vi.advanceTimersByTime(500);
+    expect(el.muted).toBe(true);
+    m.release();
+    expect(el.muted).toBe(false);
+    vi.advanceTimersByTime(10_000);
+    expect(el.muted).toBe(false);
+  });
+  it('release does not unmute a clip that is still playing; the clip ending then unmutes', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(9000);
+    m.setClip(true);
+    m.release();
+    expect(el.muted).toBe(true);
+    m.setClip(false);
+    expect(el.muted).toBe(false);
+  });
+  it('a mute after a release works as before', () => {
+    const el = { muted: false };
+    const m = new VoiceMuter(el);
+    m.muteFor(9000);
+    m.release();
+    m.muteFor(1000);
+    expect(el.muted).toBe(true);
+    vi.advanceTimersByTime(1100);
+    expect(el.muted).toBe(false);
+  });
   it('dispose clears the timer', () => {
     const el = { muted: false };
     const m = new VoiceMuter(el);
