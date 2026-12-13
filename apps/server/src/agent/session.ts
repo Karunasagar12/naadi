@@ -2556,7 +2556,8 @@ export class AgentSession {
   }
 
   private finishClip(ended: boolean): void {
-    this.openingClipPending = false;
+    // The opening is the calm line and the first question's two short lines: the stream is told about each until the last has ended.
+    this.openingClipPending = this.openingClipPending && this.clipQueue.length > 0;
     if (this.clipPlaying) {
       this.d.timers.clear(this.clipPlaying.h);
       if (this.clipPlaying.confirmationId !== undefined) this.gate?.clipFinished(ended ? 'ended' : 'fallback');
