@@ -1,3 +1,4 @@
+import { convoSink } from './convo-log.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -198,6 +199,11 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
       maxMs: ctx.config.agentMaxMinutes * 60_000,
       agentTimeoutMs: ctx.config.agentTimeoutMs,
       log: (l) => app.log.info(l, 'agent'),
+      // Debugging switch, off by default: records WHAT CALLERS SAY. See convo-log.ts and .env.example.
+      ...(() => {
+        const convo = convoSink((m) => app.log.info(m), inc.id);
+        return convo ? { convo } : {};
+      })(),
       ...(process.env.AGENT_TRACE === '1' ? { trace: (l: Record<string, unknown>) => console.log('AGENT_TRACE', incidentTag(inc.id), scrub(JSON.stringify(l)).slice(0, 1500)) } : {}),
     });
   };

@@ -1,3 +1,4 @@
+import { convoSink } from '../agent/convo-log.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -220,6 +221,10 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
         fixedLines: config.agentFixedLines,
         brainModel: config.agentBrainModel,
         maxMs: config.callMaxMinutes * 60_000,
+        ...(() => {
+          const convo = convoSink((m) => app.log.info(m), inc.id);
+          return convo ? { convo } : {};
+        })(),
       }),
     );
     if (!session) {

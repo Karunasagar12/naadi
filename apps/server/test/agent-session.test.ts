@@ -2966,3 +2966,74 @@ describe('calm first minute: answers by button, and what counts as a reply', () 
     expect(p.indexOf('CALM_HANDS')).toBeLessThan(p.indexOf('CALM_START'));
   });
 });
+
+describe('the opt-in conversation log', () => {
+  let convo: Array<Record<string, any>>;
+  const withConvo = (on: boolean) => {
+    convo = [];
+    s.close();
+    const base = s;
+    void base;
+    incidentId = store.create('practice', 'en').id;
+    clock = makeClock();
+    fake = fakeOpenAI();
+    events = [];
+    logs = [];
+    cn = 0;
+    s = new AgentSession({
+      incidentId, lang: 'en', openai: fake, store, emit: (e) => void events.push(e), now: clock.now, timers: clock.timers,
+      fixedLines: 'clip', agentTimeoutMs: 60_000, log: (l) => void logs.push(l),
+      ...(on ? { convo: (l: any) => void convo.push(l) } : {}),
+    });
+  };
+
+  it('on: caller words, the voice, clips, verdicts, gate decisions and mode events, in order with timings', async () => {
+    withConvo(true);
+    await begin();
+    fake.decisions.push({ name: 'situation', choice: 'collapse_not_breathing', confidence: 0.9 });
+    await say('my father collapsed and he is not breathing');
+    await flush();
+    voice('Put both hands on the centre of the chest.');
+    s.onMic('muted');
+    const kinds = convo.map((l) => l.kind);
+    for (const k of ['caller', 'coach_voice', 'coach_clip', 'verdict', 'gate', 'mic']) expect(kinds).toContain(k);
+    const caller = convo.find((l) => l.kind === 'caller')!;
+    expect(caller).toMatchObject({ text: 'my father collapsed and he is not breathing', seq: 1, echo: false, beforeQuestion: false });
+    expect(convo.find((l) => l.kind === 'verdict')).toMatchObject({ question: 'situation', choice: 'collapse_not_breathing', confidence: 0.9 });
+    expect(convo.find((l) => l.kind === 'gate' && l.tool === 'start_compressions')).toMatchObject({ accepted: true });
+    expect(convo.find((l) => l.kind === 'coach_clip')).toMatchObject({ line: expect.any(String), lang: 'en', text: expect.any(String) });
+    expect(convo.find((l) => l.kind === 'coach_voice')!.text).toMatch(/centre of the chest/);
+    expect(convo.every((l) => typeof l.t === 'number' && typeof l.phase === 'string')).toBe(true);
+    const ts = convo.map((l) => l.t);
+    expect([...ts].sort((a, b) => a - b)).toEqual(ts);
+  });
+
+  it('on: a phone number said by the caller is masked, and each text is capped at 300 characters', async () => {
+    withConvo(true);
+    await begin();
+    await say('call my brother on 9876543210 ' + 'blah '.repeat(100));
+    const c = convo.find((l) => l.kind === 'caller')!;
+    expect(c.text).not.toMatch(/9876543210/);
+    expect(c.text).toContain('[number]');
+    expect(c.text.length).toBeLessThanOrEqual(300);
+  });
+
+  it('on: an echo of the confirming question is flagged', async () => {
+    withConvo(true);
+    await toCpr();
+    await say('he is breathing now');
+    voice('Keep pushing. Normal breathing? Say: breathing normally.');
+    await say('keep pushing normal breathing say breathing normally');
+    expect(convo.filter((l) => l.kind === 'caller').some((l) => l.echo === true || l.beforeQuestion === true)).toBe(true);
+  });
+
+  it('off: no conversation line, and no transcript text in any other log line', async () => {
+    withConvo(false);
+    await begin();
+    await say('my secret words about my father');
+    voice('Okay, I am here with you.');
+    s.onMic('muted');
+    expect(convo).toEqual([]);
+    expect(JSON.stringify(logs)).not.toMatch(/secret words|father|here with you/);
+  });
+});
