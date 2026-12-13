@@ -17,6 +17,8 @@ export interface OperatorDeps {
   linkTimeoutMs: number;
   /** Makes the short address code for this call's link (see ShortLinks). When absent the long link is used. */
   shortCode?: (lang: Lang) => string;
+  /** Triggers the simulated network's "ambulance dispatched" event for this call's practice incident. Nothing real is sent. */
+  dispatch?: () => void;
   /** One call-event log line. */
   event?: (name: string, fields?: Record<string, string | number>) => void;
 }
@@ -80,6 +82,16 @@ export class Operator implements OperatorHooks {
       return new URL(this.d.publicUrl).host;
     } catch {
       return this.d.publicUrl;
+    }
+  }
+
+  /** The demonstration dispatch (the operator says an ambulance is being sent): the simulated network shows a simulated ambulance. */
+  dispatchSimulated(): void {
+    try {
+      this.d.dispatch?.();
+      this.d.event?.('dispatch_simulated');
+    } catch {
+      /* the demonstration never breaks a call */
     }
   }
 

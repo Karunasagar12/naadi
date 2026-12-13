@@ -26,13 +26,13 @@ describe('buildOperatorConfig', () => {
   });
 
   it('the opening line (the model of the voice\'s own greeting, and its fallback) in English and Hindi', () => {
-    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
-    expect(OPERATOR_LINES.hi.opening).toBe('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency line, this is a demo. What's your emergency?");
+    expect(OPERATOR_LINES.hi.opening).toBe('नादी इमरजेंसी लाइन, यह एक डेमो है। आपकी क्या इमरजेंसी है?');
   });
 
   it('Live instructions make a human operator and keep the duties and the forbidden things', () => {
     const t = cfg.instructions as string;
-    expect(t).toContain("Naadi emergency coach. Tell me what's happened.");
+    expect(t).toContain("Naadi emergency line, this is a demo. What's your emergency?");
     expect(t).toMatch(/this is just a conversation/i);
     expect(t).toMatch(/wrong number.*call 108/i);
     expect(t).toMatch(/texts the link to this phone itself/i);
@@ -44,9 +44,10 @@ describe('buildOperatorConfig', () => {
     expect(t).toMatch(/never say that this is 108/i);
     expect(t).toMatch(/never count aloud/i);
     expect(t).toMatch(/never claim to be the 108 service/i);
-    expect(t).toMatch(/say the word "demo"/i);
+    expect(t).toMatch(/This is a demonstration line, and your opening says so/);
+    expect(t).not.toMatch(/no ambulance has been sent/i); // the owner dropped the "is it real" rule
     expect(t).not.toMatch(/count "one, two/i);
-    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('नादी इमरजेंसी कोच। बताइए, क्या हुआ?');
+    expect((buildOperatorConfig('hi', 'm', 'pcmu') as any).instructions).toContain('नादी इमरजेंसी लाइन, यह एक डेमो है। आपकी क्या इमरजेंसी है?');
   });
 });
 
@@ -436,5 +437,28 @@ describe('a tool result that finishes after the floor moved is dropped (H)', () 
     expect(sock2.sent.some((m) => m.type === 'response.item.create')).toBe(false);
     expect(s2.ledgerLog.some((e) => (e.reason as string) === 'not_floor_holder')).toBe(true);
     s2.close();
+  });
+});
+
+describe('the demonstration dispatch lines', () => {
+  it('the opening labels the call as a demo, in English and Hindi', () => {
+    expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency line, this is a demo. What's your emergency?");
+    expect(OPERATOR_LINES.hi.opening).toContain('डेमो');
+  });
+  it('the dispatch line covers the four points in order, with and without the text', () => {
+    const t = OPERATOR_LINES.en.dispatch;
+    const i = ['sending an ambulance', 'he needs CPR', 'texted a link', 'staying on the line'].map((x) => t.indexOf(x));
+    expect(i.every((x) => x >= 0)).toBe(true);
+    expect([...i].sort((a, b) => a - b)).toEqual(i);
+    expect(OPERATOR_LINES.en.dispatchNoText).not.toMatch(/texted/);
+    expect(OPERATOR_LINES.hi.dispatch.length).toBeGreaterThan(40);
+  });
+  it('the operator prompt scripts the dispatch on an adult collapse, and nothing about claiming it is real or saying it is not', () => {
+    const t = (buildOperatorConfig('en', 'm', 'pcmu') as any).instructions as string;
+    expect(t).toMatch(/I'm sending an ambulance to you now/);
+    expect(t).toMatch(/I'm staying on the line with you/);
+    expect(t).not.toMatch(/no ambulance has been sent/i);
+    expect(t).not.toMatch(/really coming/i);
+    expect(t).toMatch(/For these callers never say that help is on the way/); // other emergencies and children: no pretend dispatch
   });
 });

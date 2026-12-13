@@ -397,6 +397,13 @@ export class AgentSession {
   private scene: SceneFacts = emptyFacts();
   private sharedScene = '';
   private asked108 = false;
+  /** A call opened this incident: emergency services are on their way (the demonstration dispatch), so the web coach never asks about 108. */
+  private hadCall = false;
+  /** A direct /coach2 session: whether an ambulance is on the way, from the one early check (null until answered). */
+  private helpOnWay: boolean | null = null;
+  private ambCheckH: unknown = null;
+  private ambAdviceGiven = false;
+  private lastReassureAt = 0;
   private lastSwapAskAt: number | null = null;
   private aedAnswered = false;
   private flowH: unknown = null;
@@ -1006,6 +1013,7 @@ export class AgentSession {
   startCall(sb: LiveSideband, transport: AgentTransport, opts: { sessionId: string; maxMs?: number; operator?: OperatorHooks }): void {
     if (this.started) throw new Error('session already started');
     this.started = true;
+    this.hadCall = true;
     this.operator = opts.operator ?? null;
     this.callStartPending = true;
     this.persist({ kind: 'lang', lang: this.lang }, this.d.now());
@@ -1149,6 +1157,7 @@ export class AgentSession {
       this.skipLine = null;
     }
     this.convo('call', { note: 'machine started', reason, ...extra });
+    this.operator?.dispatchSimulated?.();
     this.autoLink();
   }
 
@@ -1169,12 +1178,32 @@ export class AgentSession {
         });
         if (ok) {
           this.afterLinkSent(op);
-          this.hint("Say once, naturally, in your own words: you've just texted a link to this phone, they can open it when they can, and you are staying with them. Then carry on with the step.");
+          this.dispatchLine(op, true);
         } else if (r === 'no_number') {
+          this.dispatchLine(op, false);
           this.hint(`There is no way to text this phone. If it helps, say once that the address is ${op.shortAddress()}, but keep coaching by voice.`);
+        } else {
+          this.dispatchLine(op, false); // the text failed: the demonstration dispatch is still said, without the link
         }
       }),
     );
+  }
+
+  /**
+   * The demonstration dispatch, said like a 108 operator: sending an ambulance, CPR meanwhile, the texted link, staying on the line.
+   * The voice's own words in that order; the written line is read if it says nothing within 2.5 s. The ambulance is simulated.
+   */
+  private dispatchLine(_op: OperatorHooks, texted: boolean): void {
+    const tr = this.transport;
+    if (!tr || this.closed) return;
+    const l = operatorLines(this.lang);
+    const text = texted ? l.dispatch : l.dispatchNoText;
+    this.sendLive({
+      type: 'session.thinking.append',
+      delegation_id: null,
+      content: callHint(this.lang, `${text} Say these points briefly, in your own words, in this order.`),
+    });
+    this.callSaysOwn(tr, 'NO_MATCH', this.lang, text);
   }
 
   private afterLinkSent(op: OperatorHooks): void {
@@ -2440,8 +2469,32 @@ export class AgentSession {
   private noteScene(text: string): void {
     this.lastCallerDoneAt = this.d.now();
     this.scene = noteCallerWords(this.scene, text, this.lang);
+    this.noteAmbulanceAnswer(text);
     this.shareScene();
     if (this.agent.coach.phase === 'CPR' && this.scene.aedMentioned && !this.aedAnswered) this.coachAct('aed_here', 'the caller said an AED is here: told to follow its own voice and keep pushing');
+  }
+
+  /** Is help (simulated, as on the call) on its way, for the reassurance and the scene facts? */
+  private helpComing(): boolean {
+    return this.hadCall || this.helpOnWay === true;
+  }
+
+  /** The answer to the one early check, "Is an ambulance on the way?": yes (or nothing) means yes from then on; no gets one line, once. */
+  private noteAmbulanceAnswer(text: string): void {
+    if (!this.asked108 || this.helpOnWay !== null || this.hadCall) return;
+    const t = text.toLowerCase();
+    const no = /\b(no|nope|not yet|nobody|no one|haven'?t|have not|didn'?t|not called)\b|नहीं/.test(t) && !/\bno problem\b/.test(t);
+    const yes = /\b(yes|yeah|yep|called|coming|on the way|on its way)\b|हाँ|हां|आ रही/.test(t);
+    if (yes && !no) this.helpOnWay = true;
+    else if (no && !yes) {
+      this.helpOnWay = false;
+      if (!this.ambAdviceGiven) {
+        this.ambAdviceGiven = true;
+        this.hint('Say once, in one short sentence: "Call 108 on another phone if you can, or ask someone to. Keep pushing." Do not raise it again.');
+      }
+    } else return;
+    if (this.ambCheckH != null) this.d.timers.clear(this.ambCheckH);
+    this.ambCheckH = null;
   }
 
   private cprSecs(): number {
@@ -2455,6 +2508,7 @@ export class AgentSession {
       another_person_here: f.secondPerson === null ? 'not known' : f.secondPerson,
       alone: f.secondPerson === false,
       called_108: f.called108 === null ? 'not known' : f.called108,
+      help_dispatched: this.helpComing(),
       aed_mentioned: f.aedMentioned,
       caller_sounds_tired: f.tired,
       caller_last_said: f.lastSaid,
@@ -2464,16 +2518,16 @@ export class AgentSession {
   /** Tell the voice what changed in the scene (not what the caller said: it hears that itself). Only when a fact changes. */
   private shareScene(): void {
     const f = this.scene;
-    const line = `Scene facts now: ${f.secondPerson === false ? 'the caller is ALONE (never ask them to get someone to call 108: say speaker phone, and a second phone if in reach, otherwise keep pushing); ' : ''}another person here: ${f.secondPerson === null ? 'not known' : f.secondPerson ? 'yes' : 'no'}; 108 called: ${f.called108 === null ? 'not known' : f.called108 ? 'yes' : 'no'}; AED mentioned: ${f.aedMentioned ? 'yes' : 'no'}; caller sounds tired: ${f.tired ? 'yes' : 'no'}. Use them quietly, do not read them out.`;
+    const line = `Scene facts now: ${this.helpComing() ? 'help on the way: emergency services are on their way (simulated), never ask about 108 or an ambulance, and at natural moments say briefly "Emergency services are on their way. You\'re doing a great job. Keep going." at most once every 45 seconds; ' : ''}${f.secondPerson === false ? 'the caller is ALONE (never ask them to get someone to call 108: say speaker phone, and a second phone if in reach, otherwise keep pushing); ' : ''}another person here: ${f.secondPerson === null ? 'not known' : f.secondPerson ? 'yes' : 'no'}; 108 called: ${f.called108 === null ? 'not known' : f.called108 ? 'yes' : 'no'}; AED mentioned: ${f.aedMentioned ? 'yes' : 'no'}; caller sounds tired: ${f.tired ? 'yes' : 'no'}. Use them quietly, do not read them out.`;
     if (line === this.sharedScene || !this.sbUp) return;
-    if (f.secondPerson === null && f.called108 === null && !f.aedMentioned && !f.tired) return;
+    if (f.secondPerson === null && f.called108 === null && !f.aedMentioned && !f.tired && !this.helpComing()) return;
     this.sharedScene = line;
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: line });
   }
 
   /** Why a coach action would not be spoken now, or null. The gate only checks the phase; this is the coach's own manners. */
   private actionBlocked(action: unknown): string | null {
-    if (action === 'ask_108') return this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : this.cprSecs() < ASK_108_AFTER_SECS / 2 ? 'too_early_let_them_start_pushing' : null;
+    if (action === 'ask_108') return this.hadCall || this.helpOnWay !== null ? 'help_already_on_the_way' : this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : this.cprSecs() < ASK_108_AFTER_SECS / 2 ? 'too_early_let_them_start_pushing' : null;
     if (action === 'ask_swap') {
       if (this.scene.secondPerson === false) return 'caller_is_alone';
       // Not again within 90 s, and not once someone is already helping and a swap was asked before.
@@ -2498,8 +2552,14 @@ export class AgentSession {
       this.hint(
         this.scene.secondPerson === false
           ? 'The caller is alone: do not ask them to get someone to call 108. Say in one short sentence: put the phone on speaker, and call 108 only if a second phone is within reach, otherwise keep pushing. Do not stop the pushing.'
-          : 'Ask in one short sentence whether someone has called 108, and if not, to get someone to call now. Do not stop the pushing.',
+          : 'Ask in one short sentence only: "Is an ambulance on the way?" Do not stop the pushing.',
       );
+      // No answer in 15 s counts as yes from then on.
+      if (this.ambCheckH != null) this.d.timers.clear(this.ambCheckH);
+      this.ambCheckH = this.setT(() => {
+        this.ambCheckH = null;
+        if (this.helpOnWay === null) this.helpOnWay = true;
+      }, 15_000);
     } else if (action === 'ask_swap') {
       this.lastSwapAskAt = this.d.now();
       this.hint(
@@ -2525,7 +2585,14 @@ export class AgentSession {
     this.flowH = this.setT(() => {
       this.flowH = null;
       if (this.closed || this.agent.coach.phase !== 'CPR') return; // re-armed when compressions are running again
-      const due = dueFlowAction(this.scene, { cprSecs: this.cprSecs(), asked108: this.asked108, lastSwapAskAt: this.lastSwapAskAt, now: this.d.now(), quiet: this.voiceFree() });
+      // Emergency services on their way (simulated): at natural moments, one short reassurance, at most once every 45 s.
+      if (this.helpComing() && this.cprSecs() >= 20 && this.d.now() - this.lastReassureAt >= 45_000 && this.voiceFree()) {
+        this.lastReassureAt = this.d.now();
+        this.convo('call', { note: 'reassurance: emergency services on their way' });
+        this.hint("Say in your own words, in one short sentence or two, without stopping the pushing: emergency services are on their way, they're doing a great job, keep going.");
+      }
+      this.shareScene();
+      const due = dueFlowAction(this.scene, { cprSecs: this.cprSecs(), asked108: this.asked108 || this.hadCall || this.helpOnWay !== null, lastSwapAskAt: this.lastSwapAskAt, now: this.d.now(), quiet: this.voiceFree() });
       if (due === 'ask_108') this.coachAct('ask_108', 'time passed and nobody said whether 108 was called: asked once');
       else if (due === 'ask_swap') this.coachAct('ask_swap', this.scene.tired ? 'the caller sounds tired: asked about a swap, compressions go on' : 'about two minutes of compressions: asked about a swap, compressions go on');
       this.armFlow();

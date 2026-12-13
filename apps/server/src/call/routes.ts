@@ -47,6 +47,8 @@ export interface CallRouteCtx {
   now: () => number;
   timers: AgentTimers;
   address: (req: FastifyRequest) => string;
+  /** The simulated 108 network's "ambulance dispatched" for a practice incident (a demonstration: nothing real is sent). */
+  dispatchSimulated?: (incidentId: string) => void;
 }
 
 /** A stream key unused after this long is dead, and its number is free again. */
@@ -306,6 +308,7 @@ export function registerCallRoutes(ctx: CallRouteCtx): void {
       incidentId: inc.id,
       incidentToken: inc.token,
       linkTimeoutMs: config.callLinkTimeoutMs,
+      dispatch: () => ctx.dispatchSimulated?.(inc.id),
       shortCode: (lang) => shortLinks.make({ incidentId: inc.id, token: inc.token, lang }),
       event: (name, fields) => bridgeRef?.event(name, fields),
     });
