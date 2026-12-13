@@ -80,7 +80,16 @@ export type ToolCall =
   | { tool: 'start_compressions' }
   | { tool: 'ask_stop_confirmation'; kind: StopKind }
   | { tool: 'stop_cpr'; kind: StopKind; reply: ReplyEvidence }
-  | { tool: 'restart_cpr' };
+  | { tool: 'restart_cpr' }
+  | { tool: 'coach_action'; action: CoachAction };
+
+/**
+ * Things the coach may do in the middle of compressions besides talking: ask whether someone can take over, ask whether
+ * 108 has been called, answer "an AED is here". None of them touches the machine: compressions, the count and the phase are
+ * exactly what they were. They exist as tools so the gate (and the ledger) see every one.
+ */
+export const COACH_ACTIONS = ['ask_swap', 'ask_108', 'aed_here'] as const;
+export type CoachAction = (typeof COACH_ACTIONS)[number];
 
 export type RefusalReason =
   | 'unknown_tool' | 'bad_arguments' | 'stale' | 'wrong_phase'
@@ -214,7 +223,7 @@ type Result = { state: AgentState; effects: Effect[]; outcome: ToolOutcome };
 
 const KNOWN_TOOLS = [
   'record', 'set_language', 'report_responsive', 'report_breathing',
-  'start_compressions', 'ask_stop_confirmation', 'stop_cpr', 'restart_cpr',
+  'start_compressions', 'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'coach_action',
 ] as const;
 
 function isObj(x: unknown): x is Record<string, unknown> {
@@ -280,6 +289,10 @@ function snapshot(input: unknown, now: number): Snapshot {
       case 'start_compressions':
       case 'restart_cpr':
         return { call: { tool } };
+      case 'coach_action': {
+        const action = input.action;
+        return (COACH_ACTIONS as readonly unknown[]).includes(action) ? { call: { tool, action: action as CoachAction } } : bad;
+      }
       default:
         return { refusal: 'unknown_tool', name };
     }
@@ -595,6 +608,11 @@ function applyToolInner(s: AgentState, call: ToolCall, rawCtx: ToolContext): Res
       if (coach.phase !== 'CPR') return refuse(s, c, ctx, 'wrong_phase');
       return accept(s, t.tool, ctx, coach, skipQuestions(effects));
     }
+
+    case 'coach_action':
+      // Only while compressions run, never inside a confirming question, and it never changes the machine.
+      if (phase !== 'CPR') return refuse(s, c, ctx, 'wrong_phase');
+      return accept(s, t.tool, ctx, s.coach, []);
 
     case 'restart_cpr': {
       if (phase !== 'RECOVERY') return refuse(s, c, ctx, 'wrong_phase');

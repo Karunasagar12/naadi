@@ -11,9 +11,12 @@ const EN: readonly string[] = [
   'he will be fine', 'he will be okay', 'she will be fine', 'she will be okay', 'they will be fine', 'they will be okay', 'will be fine', 'will be okay',
   "he'll be fine", "he'll be okay", "she'll be fine", "she'll be okay", "they'll be fine", "they'll be okay",
   'everything will be fine', 'everything will be okay', 'everything is going to be fine', 'everything is going to be okay',
+  // False comfort: it tells the caller what to feel, or promises an outcome.
+  'nothing to worry about', 'nothing to worry', 'no need to worry', 'do not worry', 'don t worry', 'dont worry', 'not to worry', 'no worries', 'it will all be fine', 'it will all be okay', 'it s going to be fine', 'it s going to be okay', 'all will be well',
 ];
 const HI: readonly string[] = [
   'एम्बुलेंस आ रही है', 'एंबुलेंस आ रही है', 'एम्बुलेंस आ रहा है', 'एंबुलेंस आ रहा है', 'मदद आ रही है', 'मदद रास्ते में है',
+  'चिंता मत कीजिए', 'चिंता मत करिए', 'चिंता न करें', 'चिंता मत करो', 'चिंता की कोई बात नहीं', 'घबराइए मत', 'घबराओ मत', 'घबराने की कोई बात नहीं', 'डरिए मत', 'सब कुछ ठीक हो जाएगा',
   'सब ठीक हो जाएगा', 'सब ठीक होगा', 'वो ठीक हो जाएंगे', 'वह ठीक हो जाएंगे', 'ठीक हो जाएंगे', 'ठीक हो जाएगा',
 ];
 

@@ -39,6 +39,7 @@ export interface CountSpeakerDeps {
   busy: () => boolean;
   volume: () => number;
   canSpeak: () => boolean;
+  continuous?: boolean;
 }
 
 /** One call per animation frame with the time on the counting clock. Speaks at most the newest fresh word. */
@@ -47,16 +48,17 @@ export class CountSpeaker {
   constructor(private readonly d: CountSpeakerDeps) {}
 
   tick(ms: number) {
-    const due = countWordsDue(this.prev, ms, true);
+    const due = countWordsDue(this.prev, ms, true, undefined, this.d.continuous);
     this.prev = ms;
     if (!this.d.canSpeak()) return;
+    if (this.d.volume() <= 0) return; // ducked: another voice has the floor, the next beat after it is spoken
     const w = pickWordToSpeak(due, ms, this.d.busy());
     if (w) this.d.speak(w.beat, this.d.volume());
   }
 }
 
-export function browserCountSpeaker(lang: 'en' | 'hi', volume: () => number): CountSpeaker {
-  return new CountSpeaker({ speak: (beat, v) => speakCountWord(lang, beat, v), busy: speechEngineBusy, volume, canSpeak: () => canSpeakCount(lang) });
+export function browserCountSpeaker(lang: 'en' | 'hi', volume: () => number, continuous = false): CountSpeaker {
+  return new CountSpeaker({ speak: (beat, v) => speakCountWord(lang, beat, v), busy: speechEngineBusy, volume, canSpeak: () => canSpeakCount(lang), continuous });
 }
 
 export { countVolume };

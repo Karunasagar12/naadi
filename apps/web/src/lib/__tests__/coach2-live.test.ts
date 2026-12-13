@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -237,7 +237,7 @@ describe('withTimeout', () => {
   });
 });
 
-describe('Start tapped: the count and the first instruction begin before Live connects', () => {
+describe('the local fallback view (Live did not connect): the count and the recorded first instruction', () => {
   it('startedView: the push screen with the count running from the tap, marked as local', () => {
     const v = startedView(initialView, 5000);
     expect(v).toMatchObject({ step: 'push', counting: true, cprMs: 0, cprAt: 5000, localStart: true });
@@ -277,7 +277,7 @@ describe('Start tapped: the count and the first instruction begin before Live co
   });
 });
 
-describe('runStart when the count already runs', () => {
+describe('runStart: a connection that fails leaves the caller on /coach2 with the local coach', () => {
   const track = { stopped: false, stop() { this.stopped = true; } };
   const mk = () => ({
     mic: Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
@@ -288,22 +288,22 @@ describe('runStart when the count already runs', () => {
     onFallback: vi.fn(),
     onCarryOn: vi.fn(),
   });
-  it('if the agent never connects the count carries on: no navigation away, the mic is released', async () => {
+  it('if the agent never connects the screen carries on locally: no navigation away, the mic is released', async () => {
     track.stopped = false;
-    const d = { ...mk(), countRuns: () => true };
+    const d = { ...mk(), carryOn: () => true };
     await runStart(d);
     expect(d.onCarryOn).toHaveBeenCalledTimes(1);
     expect(d.onFallback).not.toHaveBeenCalled();
     expect(track.stopped).toBe(true);
   });
   it('a failed incident does the same', async () => {
-    const d = { ...mk(), createIncident: vi.fn(async () => { throw new Error('net'); }), countRuns: () => true };
+    const d = { ...mk(), createIncident: vi.fn(async () => { throw new Error('net'); }), carryOn: () => true };
     await runStart(d);
     expect(d.onCarryOn).toHaveBeenCalledTimes(1);
     expect(d.onFallback).not.toHaveBeenCalled();
   });
-  it('with no count running the old fallback is used', async () => {
-    const d = { ...mk(), countRuns: () => false };
+  it('from a call link (no carry-on) the old fallback is used', async () => {
+    const d = { ...mk(), carryOn: () => false };
     await runStart(d);
     expect(d.onFallback).toHaveBeenCalledTimes(1);
     expect(d.onCarryOn).not.toHaveBeenCalled();
@@ -436,5 +436,89 @@ describe('a button press always takes effect', () => {
   it('the local effect of a stop press while the connection is pending stops the local count', () => {
     const v = degradedButton(startedView(initialView, 0), 'crew');
     expect(v).toMatchObject({ counting: false, step: 'handover' });
+  });
+});
+
+describe('runStart: Live must connect within 4 s', () => {
+  const track = { stopped: false, stop() { this.stopped = true; } };
+  const mk = (connect: () => Promise<AgentConnection>) => ({
+    mic: Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
+    createIncident: vi.fn(async () => ({ id: 'i', token: 't', leashToken: 'l' })),
+    connect: vi.fn(connect),
+    isDisposed: () => false,
+    onConnected: vi.fn(),
+    onFallback: vi.fn(),
+    onCarryOn: vi.fn(),
+    onLate: vi.fn(),
+    carryOn: () => true,
+    connectTimeoutMs: 4000,
+  });
+  it('a connection that takes longer: the local coach carries on at 4 s; the late connection is handed over to be ended, never used', async () => {
+    vi.useFakeTimers();
+    let release: (c: AgentConnection) => void = () => undefined;
+    const d = mk(() => new Promise<AgentConnection>((r) => { release = r; }));
+    const done = runStart(d);
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(d.onCarryOn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    await done;
+    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
+    expect(d.onFallback).not.toHaveBeenCalled();
+    const conn = fakeConn();
+    release(conn);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(d.onLate).toHaveBeenCalledWith(conn, { id: 'i', token: 't', leashToken: 'l' });
+    expect(d.onConnected).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+  it('a connection inside 4 s is used and nothing falls back', async () => {
+    vi.useFakeTimers();
+    const d = mk(async () => fakeConn());
+    await runStart(d);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(d.onConnected).toHaveBeenCalledTimes(1);
+    expect(d.onCarryOn).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+  it('the 4 s are counted from the microphone being ready: a permission prompt is not a failure', async () => {
+    vi.useFakeTimers();
+    let grant: () => void = () => undefined;
+    const d = { ...mk(async () => { await new Promise((r) => setTimeout(r, 500)); return fakeConn(); }), mic: new Promise<MediaStream>((r) => { grant = () => r({ getTracks: () => [track] } as unknown as MediaStream); }) };
+    const done = runStart(d);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(d.onCarryOn).not.toHaveBeenCalled();
+    grant();
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(d.onConnected).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it('but never for ever: 15 s from the tap', async () => {
+    vi.useFakeTimers();
+    const d = { ...mk(() => new Promise<AgentConnection>(() => undefined)), mic: new Promise<MediaStream>(() => undefined) };
+    const done = runStart(d);
+    await vi.advanceTimersByTimeAsync(15_100);
+    await done;
+    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+
+describe('playInOrder', () => {
+  it('plays the next line only when the one before has ended', async () => {
+    const log: string[] = [];
+    let busy = 0;
+    const player = {
+      get playing() { return busy > 0; },
+      play: async (ev: { line: string }) => { log.push(ev.line); busy = 3; },
+    };
+    const sleep = async () => { if (busy > 0) busy--; };
+    await playInOrder(player as never, 'en', ['REASSURE', 'START'], { sleep });
+    expect(log).toEqual(['REASSURE', 'START']);
+  });
+  it('stops when the screen is gone', async () => {
+    const log: string[] = [];
+    await playInOrder({ playing: false, play: async (ev) => void log.push(ev.line) }, 'en', ['REASSURE', 'START'], { sleep: async () => undefined, stopped: () => log.length >= 1 });
+    expect(log).toEqual(['REASSURE']);
   });
 });

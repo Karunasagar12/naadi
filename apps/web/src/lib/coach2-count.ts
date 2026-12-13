@@ -13,6 +13,8 @@ export interface CountOptions {
   bpm?: number;
   onMs?: number;
   offMs?: number;
+  /** One unbroken count with no rests (the live coach: the voice and the clips take the floor by ducking the sound, not by pausing the count). */
+  continuous?: boolean;
 }
 
 export interface CountState {
@@ -25,6 +27,10 @@ export interface CountState {
 
 export function countAt(elapsedMs: number, opts: CountOptions = {}): CountState {
   const bpm = opts.bpm ?? DEFAULT_BPM;
+  if (opts.continuous) {
+    const n = Math.floor(Math.max(0, elapsedMs) / periodMs(bpm));
+    return { phase: 'count', beat: ((n % 4) + 1) as 1 | 2 | 3 | 4, msToChange: periodMs(bpm) - (Math.max(0, elapsedMs) % periodMs(bpm)) };
+  }
   const onMs = opts.onMs ?? COUNT_ON_MS;
   const offMs = opts.offMs ?? COUNT_OFF_MS;
   const t = Math.max(0, elapsedMs) % (onMs + offMs);

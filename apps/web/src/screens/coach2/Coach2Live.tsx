@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Lang } from '@naadi/core';
+import { DEFAULT_BPM, type Lang } from '@naadi/core';
 import { navigate } from '../../lib/router';
 import { connectAgent, fetchSseStream, type AgentConnection, type ClientEvent } from '../../lib/agent-client';
 import { connectTextAgent, sttListener } from '../../lib/coach2-text';
@@ -12,7 +12,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, pressPlan, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
+import { CONNECT_TIMEOUT_MS, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, isTextLang, Outbox, playInOrder, pressPlan, reduceView, runStart, startedView, type JoinLink, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -139,11 +139,12 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       void textCtx.resume().catch(() => undefined);
       resume.watch(textCtx);
     }
-    // The count and the first instruction begin now, inside the tap, before the agent has connected. In English and Hindi the
-    // count is spoken; in the six other languages there are no recorded count clips, so it is shown only (the screen says so)
-    // and the first instruction is the recorded line in that language. (A page opened from a call link joins a call that is
-    // already under way: nothing starts here.)
-    if (join === null) {
+    // English and Hindi (Live): the conversation opens at once and the count begins only when compressions actually start (the server's
+    // state). If Live is not there within 4 s, or fails, the recorded opening and first instruction play and the local count and
+    // buttons carry on (see onCarryOn). The six text languages keep what they had: the count and the first instruction begin now,
+    // inside the tap, and the server is told compressions are running.
+    const countAtTap = textCtx !== null && join === null;
+    if (countAtTap) {
       setView((v) => startedView(v, performance.now()));
       void clips.play({ line: 'START', lang });
     }
@@ -156,7 +157,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
               incidentId: inc.id,
               token: inc.token,
               lang,
-              cprRunning: join === null,
+              cprRunning: countAtTap,
               onEvent,
               fetch: timedFetch,
               EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
@@ -180,17 +181,27 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
-          cprRunning: join === null,
           fromCall: join !== null,
           // The floor was not handed over: this page closes its connection and stays silent; the call goes on.
           onFloorFailed: () => connRef.current?.close(),
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
-      countRuns: () => join === null && viewRef.current.counting,
+      carryOn: () => join === null && (textCtx === null || viewRef.current.counting),
+      connectTimeoutMs: textCtx === null ? CONNECT_TIMEOUT_MS : undefined,
+      onLate: (conn, inc) => {
+        // Live arrived after the local fallback took over: it is ended, not used.
+        conn.close();
+        void timedFetch(`/api/agent/${encodeURIComponent(inc.id)}/end`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-incident-token': inc.token }, body: '{}' }).catch(() => undefined);
+      },
       onCarryOn: () => {
-        // The agent never connected: the count, the buttons and this screen carry on locally (nobody is sent back to the start).
+        // The agent never connected (or was too slow): the recorded opening and first instruction play, and the count, the buttons and
+        // this screen carry on locally (nobody is left in silence, nobody is sent back to the start).
         setConnecting(false);
+        if (!viewRef.current.counting && join === null) {
+          setView((v) => startedView(v, performance.now()));
+          void playInOrder(clips, lang, ['REASSURE', 'START'], { stopped: () => disposed.current });
+        }
         setView((v) => ({ ...v, ended: true, localStart: false }));
       },
       onConnected: (conn, inc) => {
@@ -217,7 +228,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     const t0 = performance.now() + COUNT_LEAD_MS;
     let raf = 0;
     const volume = () => countVolume({ clip: clipRef.current?.playing ?? false, live: liveAudible.current });
-    const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume) : null;
+    const speaker = isClipLang(lang) ? browserCountSpeaker(lang, volume, true) : null;
     let driver: CountDriver | null = null;
     let scheduler: CountClipScheduler | null = null;
     let clipsState: 'wait' | 'ready' | 'none' = countAudio.current ? 'wait' : 'none';
@@ -227,7 +238,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
       const a = countAudio.current;
       if (c && a) {
         const ctx = a.ctx as unknown as CountCtx;
-        scheduler = new CountClipScheduler(ctx, c, volume, () => aloudRef.current);
+        scheduler = new CountClipScheduler(ctx, c, volume, () => aloudRef.current, DEFAULT_BPM, true);
         driver = new CountDriver({
           ctx,
           scheduler,
@@ -241,7 +252,7 @@ export default function Coach2Live({ lang, theme, join = null }: { lang: Lang; t
     });
     const tick = () => {
       const ms = performance.now() - t0;
-      const next = countAt(ms);
+      const next = countAt(ms, { continuous: true }); // one unbroken clock: speech ducks the sound, never the count
       setCount((c) => (c && c.beat === next.beat && c.phase === next.phase ? c : next));
       if (clipsState === 'ready') driver?.tick(ms);
       else if (clipsState === 'none' && aloudRef.current) speaker?.tick(ms); // only the newest fresh word is ever spoken

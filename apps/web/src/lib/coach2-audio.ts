@@ -24,9 +24,18 @@ export interface DueWord {
  * The beats that fall in (prevMs, nowMs] on the counting clock: nothing when `counting` is false and
  * nothing during the 10 s rests. Each burst restarts at "one". Pass prevMs = -1 for the first window.
  */
-export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, bpm = DEFAULT_BPM): DueWord[] {
+export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, bpm = DEFAULT_BPM, continuous = false): DueWord[] {
   if (!counting || nowMs <= prevMs) return [];
   const period = periodMs(bpm);
+  if (continuous) {
+    // No rests: one unbroken clock, so the words never restart from 1 except on the beat that is "1".
+    const out: DueWord[] = [];
+    for (let k = Math.max(0, Math.floor(prevMs / period)); k * period <= nowMs; k++) {
+      const t = k * period;
+      if (t > prevMs && t <= nowMs) out.push({ beat: ((k % 4) + 1) as DueWord['beat'], atMs: t });
+    }
+    return out;
+  }
   const cycle = COUNT_ON_MS + COUNT_OFF_MS;
   const out: DueWord[] = [];
   for (let c = Math.max(0, Math.floor(prevMs / cycle)); c * cycle <= nowMs; c++) {
@@ -55,9 +64,12 @@ export function speechEngineBusy(): boolean {
   return typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending);
 }
 
-/** The count drops to 40% while a clip or the Live voice can be heard, and is never switched off. */
+/**
+ * One voice at a time: while a clip or the Live voice can be heard the SPOKEN count is silent, and it is back at full volume on the
+ * next beat when the speech ends. Only the sound is affected: the numbers on screen and the pace are one clock that never pauses.
+ */
 export function countVolume(a: { clip: boolean; live: boolean }): number {
-  return a.clip || a.live ? 0.4 : 1;
+  return a.clip || a.live ? 0 : 1;
 }
 
 export function speechVoiceFor(lang: Lang): SpeechSynthesisVoice | null {

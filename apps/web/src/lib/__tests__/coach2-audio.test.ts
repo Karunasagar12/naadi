@@ -35,10 +35,10 @@ describe('countWordsDue (which word is spoken when)', () => {
 });
 
 describe('countVolume', () => {
-  it('is 40% while a clip or the Live voice is audible, else full', () => {
+  it('is silent while a clip or the Live voice is audible (one voice at a time), else full', () => {
     expect(countVolume({ clip: false, live: false })).toBe(1);
-    expect(countVolume({ clip: true, live: false })).toBe(0.4);
-    expect(countVolume({ clip: false, live: true })).toBe(0.4);
+    expect(countVolume({ clip: true, live: false })).toBe(0);
+    expect(countVolume({ clip: false, live: true })).toBe(0);
   });
 });
 
@@ -282,5 +282,16 @@ describe('cancelling speech (the count code cancels the speech engine)', () => {
     u[0]!.onend?.();
     cancelAllSpeech();
     expect(onEnd.mock.calls).toEqual([[true]]);
+  });
+});
+
+describe('countWordsDue, continuous', () => {
+  it('has no rests: words keep coming through what would be the 10 s gap, numbered by one clock', () => {
+    const due = countWordsDue(20_000, 31_000, true, undefined, true);
+    expect(due.length).toBeGreaterThan(15);
+    for (const d of due) expect(d.beat).toBe(((Math.floor(d.atMs / 545) % 4) + 1) as 1 | 2 | 3 | 4);
+  });
+  it('the old shape (with rests) is the default', () => {
+    expect(countWordsDue(20_100, 29_900, true)).toEqual([]);
   });
 });

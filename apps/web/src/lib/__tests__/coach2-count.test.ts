@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodMs } from '@naadi/core';
+import { periodMs, DEFAULT_BPM } from '@naadi/core';
 import { countAt, formatElapsed, COUNT_ON_MS, COUNT_OFF_MS } from '../coach2-count';
 
 const P = periodMs(110);
@@ -41,5 +41,23 @@ describe('formatElapsed', () => {
     expect(formatElapsed(0)).toBe('0:00');
     expect(formatElapsed(65_900)).toBe('1:05');
     expect(formatElapsed(600_000)).toBe('10:00');
+  });
+});
+
+describe('continuous count (the live coach: no routine rests)', () => {
+  it('never rests, never restarts from 1 except on the beat that is one, across the old 20 s / 10 s cycle', () => {
+    let prev: number | null = null;
+    for (let ms = 0; ms < 120_000; ms += 100) {
+      const c = countAt(ms, { continuous: true });
+      expect(c.phase).toBe('count');
+      expect(c.beat).not.toBeNull();
+      const n = Math.floor(ms / periodMs(DEFAULT_BPM));
+      expect(c.beat).toBe(((n % 4) + 1) as 1 | 2 | 3 | 4);
+      prev = n;
+    }
+    expect(prev).toBeGreaterThan(200);
+  });
+  it('the default is still the 20 s count with a 10 s rest (preview unchanged)', () => {
+    expect(countAt(25_000).phase).toBe('rest');
   });
 });

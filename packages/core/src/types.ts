@@ -66,6 +66,8 @@ export const INTENTS: Intent[] = [
 
 export type LineId =
   | 'GREETING'
+  /** The agent coach's calm opening before the first question (en and hi; the other languages carry their GREETING text and never play it). */
+  | 'REASSURE'
   | 'ASK_RESPONSIVE'
   | 'ASK_BREATHING'
   | 'ALERT'
@@ -98,6 +100,7 @@ export type LineId =
 
 export const LINE_IDS: LineId[] = [
   'GREETING',
+  'REASSURE',
   'ASK_RESPONSIVE',
   'ASK_BREATHING',
   'ALERT',

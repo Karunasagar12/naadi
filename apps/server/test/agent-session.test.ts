@@ -2247,3 +2247,149 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
   });
 });
 
+
+describe('free flow: calm opening, a more agentic middle', () => {
+  const thinking = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => m.content as string);
+  const ledgerTools = () => s.ledgerLog.map((l) => `${l.tool}:${l.accepted ? 'ok' : l.reason}`);
+  const hasHint = (re: RegExp) => thinking().some((t) => re.test(t));
+
+  it('opens with the calm line, then the first question, in English', async () => {
+    await begin();
+    const t = thinking();
+    const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
+    const ask = t.findIndex((x) => x.includes('Tap their shoulders'));
+    expect(calm).toBeGreaterThanOrEqual(0);
+    expect(ask).toBeGreaterThan(calm);
+    expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
+  });
+
+  it('opens with the Hindi calm line in Hindi', async () => {
+    make({ lang: 'hi' });
+    await begin();
+    expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(true);
+  });
+
+  it('a long quiet stretch: asks once whether 108 was called, and compressions carry on', async () => {
+    await toCpr();
+    clock.advance(25_000);
+    expect(ledgerTools()).toContain('coach_action:ok');
+    expect(hasHint(/called 108/)).toBe(true);
+    const n = thinking().filter((x) => /called 108/.test(x)).length;
+    clock.advance(60_000);
+    expect(thinking().filter((x) => /called 108/.test(x)).length).toBe(n);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('does not ask about 108 when the caller already said it was called', async () => {
+    await toCpr();
+    await say('I called 108 already');
+    clock.advance(25_000);
+    expect(hasHint(/called 108/)).toBe(false);
+  });
+
+  it('after about two minutes it asks whether someone can take over, without stopping', async () => {
+    await toCpr();
+    await say('my brother is here and I called 108');
+    clock.advance(100_000);
+    expect(hasHint(/switch with the other person/)).toBe(false);
+    clock.advance(40_000);
+    expect(hasHint(/switch with the other person/)).toBe(true);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+    expect(of('state').every((e) => e.data.step === 'push' || e.data.step !== 'recovery')).toBe(true);
+  });
+
+  it('"my arms hurt" brings the swap question early; a caller who is alone is never asked', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' }); // the agent took it: the keyword fallback stays out
+    clock.advance(9000); // the voice must have been quiet for 3 s, and the check runs every 4 s
+    expect(hasHint(/whether someone else can take over/)).toBe(true);
+    make();
+    await toCpr();
+    await say('I am alone and I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' });
+    clock.advance(300_000);
+    expect(hasHint(/take over|switch with/)).toBe(false);
+  });
+
+  it('the keyword fallback\'s own tired line counts as the swap question: not asked again on top of it', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt'); // nobody answers: the fallback speaks its tired line
+    clock.advance(30_000);
+    expect(thinking().filter((x) => /take over|switch with the other/.test(x)).length).toBe(0);
+  });
+
+  it('the swap question is not repeated for a while', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' });
+    clock.advance(10_000);
+    const n = thinking().filter((x) => /take over/.test(x)).length;
+    expect(n).toBe(1);
+    clock.advance(90_000);
+    expect(thinking().filter((x) => /take over/.test(x)).length).toBe(1);
+  });
+
+  it('nothing is raised while the confirming question plays', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    clock.advance(8000);
+    expect(hasHint(/called 108/)).toBe(false);
+    expect(ledgerTools()).not.toContain('coach_action:ok');
+  });
+
+  it('"an AED is here": told to follow the AED\'s own voice and keep pushing; compressions untouched, once', async () => {
+    await toCpr();
+    await say('there is an AED here');
+    expect(hasHint(/AED's own voice and keep pushing/)).toBe(true);
+    expect(ledgerTools()).toContain('coach_action:ok');
+    await say('the AED is open now');
+    expect(thinking().filter((x) => /AED's own voice/.test(x)).length).toBe(1);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('the reasoning model can use coach_action and session_facts; the voice is told; no stop, no pause', async () => {
+    await toCpr();
+    await say('my brother is here');
+    await tool('session_facts');
+    expect(outputs().at(-1)).toMatchObject({ ok: true, another_person_here: true, called_108: 'not known', aed_mentioned: false });
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+    expect(hasHint(/switch with the other person/)).toBe(true);
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'asked_a_moment_ago' });
+    await tool('coach_action', { action: 'stop_pushing' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false });
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('coach_action is refused before compressions start (the gate) and says nothing', async () => {
+    await begin();
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'wrong_phase' });
+    expect(hasHint(/called 108/)).toBe(false);
+  });
+
+  it('a genuine stop still works exactly as before with all of this running', async () => {
+    await toCpr();
+    await say('I called 108');
+    clock.advance(30_000);
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    const q = of('play').at(-1)!.data.confirmationId!;
+    s.onPlayed(q);
+    clock.advance(1500);
+    await say('he is breathing normally');
+    expect(['RECOVERY', 'CONFIRM_BREATHING']).toContain(lastState().phase);
+  });
+});

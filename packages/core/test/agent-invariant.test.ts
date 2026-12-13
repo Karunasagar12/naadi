@@ -281,6 +281,7 @@ describe('agent gate invariant (randomised)', () => {
           } else {
             call = pick<ToolCall>([
               { tool: 'start_compressions' }, { tool: 'restart_cpr' }, { tool: 'record', fact: 'x' },
+              { tool: 'coach_action', action: pick(['ask_swap', 'ask_108', 'aed_here'] as const) },
               { tool: 'set_language', lang: pick(LANGS) },
               { tool: 'report_responsive', answer: pick(['yes', 'no', 'unsure'] as const) },
               { tool: 'report_breathing', answer: pick(['normal', 'not_normal', 'unsure'] as const) },

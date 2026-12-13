@@ -326,3 +326,16 @@ describe('CountDriver: resume, and the speech fallback while the context cannot 
     expect(f.started.length).toBeGreaterThan(0);
   });
 });
+
+describe('CountClipScheduler ducking and the continuous count', () => {
+  it('a continuous scheduler hands words to the audio clock through what would be a rest', () => {
+    const { c, ctx, started } = fakeCtx({ currentTime: 0 });
+    const sch = new CountClipScheduler(c, clips(), () => 1, () => true, DEFAULT_BPM, true);
+    for (let ms = 19_000; ms < 31_000; ms += 16) {
+      ctx.currentTime = ms / 1000; // the audio clock runs with the frame clock
+      sch.tick(ms);
+    }
+    const inRest = started.filter((s) => s.when > 20.2 && s.when < 29.8); // what the 10 s rest would have left empty;
+    expect(inRest.length).toBeGreaterThan(10);
+  });
+});
