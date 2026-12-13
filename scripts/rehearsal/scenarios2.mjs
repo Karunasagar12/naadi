@@ -59,5 +59,10 @@ export const SCENARIOS = {
   'talk-over':    { langs: ['en'], secs: 45, steps: [{ say: 'dontKnow', at: 2 }, { say: 'pleaseHelp', at: 4 }, { say: 'collapse', at: 7 }] },
   'adapt-a':      { langs: ['en'], secs: 50, steps: [{ say: 'dadA', at: 2 }] },
   'adapt-b':      { langs: ['en'], secs: 70, steps: [{ say: 'ohGod', at: 2 }, { say: 'ohGod', at: 10 }, { say: 'dunno', at: 20 }, { say: 'chestNo', at: 32 }] },
+  // one-voice scenes against real Live
+  'ov-genuine':   { langs: ['en'], secs: 70, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'breathingNormallyShort', afterCounting: 23 }]) },
+  'ov-hedged':    { langs: ['en'], secs: 70, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'hedgedMaybe', afterCounting: 19 }]) },
+  'ov-early':     { langs: ['en'], secs: 70, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'breathingNormallyShort', afterCounting: 14 }]) },
+  'ov-interrupt': { langs: ['en'], secs: 75, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'waitWhat', afterQuestionStart: [0.6, 1.0] }]) },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

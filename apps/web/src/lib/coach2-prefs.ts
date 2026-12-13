@@ -9,7 +9,7 @@ export interface KV {
   removeItem?(k: string): void;
 }
 
-export const COUNT_ALOUD_DEFAULT = false;
+export const COUNT_ALOUD_DEFAULT = true;
 
 const KEY = 'naadi.coach2.countAloud';
 

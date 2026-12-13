@@ -50,7 +50,6 @@ export interface AgentRouteCtx {
 
 const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']), cprRunning: z.boolean().optional(), opened: z.boolean().optional() });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
-const VoiceEndedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
 const MicZ = z.object({ state: z.enum(['ok', 'muted', 'ended', 'dead', 'denied']) });
 const ReadyZ = z.object({ handoverId: z.string().max(64).optional() });
@@ -376,7 +375,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     });
   }
   action('played', PlayedZ, (s, b) => s.onPlayed(b.confirmationId), true, true);
-  action('voice-ended', VoiceEndedZ, (s, b) => s.onVoiceEnded(b.confirmationId), true, true);
+  action('clip-failed', ClipEndedZ, (s, b) => s.onClipFailed(b.line), false, true);
   action('clip-ended', ClipEndedZ, (s, b) => s.onClipEnded(b.line), false, true);
   action('mic', MicZ, (s, b) => s.onMic(b.state), false);
   action('button', ButtonZ, (s, b) => s.onButton(b.action), false);

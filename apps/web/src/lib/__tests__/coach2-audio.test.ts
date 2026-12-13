@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, VoiceEndDetector, CallerDuck, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
+import { COUNT_WORDS, CallerDuck, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../coach2-audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -401,50 +401,32 @@ describe('caller speech wins', () => {
 });
 
 
-describe('VoiceEndDetector: the browser reports the Live voice ended only for the question it was told about', () => {
-  const run = (d: VoiceEndDetector, levels: Array<[number, number]>) => levels.map(([lv, t]) => d.feed(lv, t));
-  it('does nothing until armed, so a voice that was already audible can never count', () => {
-    const d = new VoiceEndDetector();
-    expect(run(d, [[0.3, 0], [0.3, 120], [0, 600], [0, 1000]])).toEqual([null, null, null, null]);
-  });
-  it('audible then silent for 400 ms: reports the armed id once', () => {
-    const d = new VoiceEndDetector();
-    d.arm(7);
-    const out = run(d, [[0.3, 0], [0.3, 120], [0.3, 240], [0, 360], [0, 520], [0, 700], [0, 800], [0, 900]]);
-    expect(out.filter((x) => x !== null)).toEqual([7]);
-    expect(out.indexOf(7)).toBeGreaterThanOrEqual(5);
-    expect(run(d, [[0, 1200], [0, 1500]])).toEqual([null, null]);
-  });
-  it('silence alone (the voice never spoke) reports nothing', () => {
-    const d = new VoiceEndDetector();
-    d.arm(3);
-    expect(run(d, [[0, 0], [0, 500], [0, 1000], [0, 5000]])).toEqual([null, null, null, null]);
-  });
-  it('a gap shorter than 400 ms inside the speech is not the end', () => {
-    const d = new VoiceEndDetector();
-    d.arm(2);
-    expect(run(d, [[0.3, 0], [0.3, 120], [0, 240], [0, 360], [0.3, 480], [0.3, 600]])).toEqual([null, null, null, null, null, null]);
-  });
-  it('re-arming for a new question starts again', () => {
-    const d = new VoiceEndDetector();
-    d.arm(1);
-    run(d, [[0.3, 0], [0.3, 200], [0, 300], [0, 800]]);
-    d.arm(2);
-    expect(run(d, [[0, 900], [0, 1500]])).toEqual([null, null]);
-  });
-});
-
 describe('the recorded line in the Live voice, and never the phone\'s own speech (English and Hindi, web coach)', () => {
   it('fetches ?voice=live for English and Hindi when liveVoice is set', async () => {
     const { deps } = clipDeps();
     await new ClipPlayer({ ...deps, liveVoice: true }).play({ line: 'POSITION', lang: 'hi' });
     expect(deps.fetch).toHaveBeenCalledWith('/api/voice/hi/POSITION?voice=live');
   });
-  it('a clip that cannot be fetched is not spoken by the phone: it just ends, unplayed', async () => {
+  it('a failed non-confirming clip while Live is connected is handed to the Live voice (reported, not spoken by the phone)', async () => {
     const { deps, spoken } = clipDeps({ fetchOk: false });
-    await new ClipPlayer({ ...deps, liveVoice: true }).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 5 });
+    const onClipFailed = vi.fn();
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => true, onClipFailed }).play({ line: 'KEEP_GOING', lang: 'en' });
     expect(spoken).toEqual([]);
-    expect(deps.onClipEnded).toHaveBeenCalledWith('CONFIRM_BREATHING');
-    expect(deps.onPlayed).not.toHaveBeenCalled();
+    expect(onClipFailed).toHaveBeenCalledWith('KEEP_GOING');
+    expect(deps.onClipEnded).toHaveBeenCalledWith('KEEP_GOING');
+  });
+  it('the confirming question clip that cannot be fetched is read by the phone as the last resort, and is played only when that ends cleanly', async () => {
+    const { deps, spoken, endSpeech } = clipDeps({ fetchOk: false });
+    const onClipFailed = vi.fn();
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => true, onClipFailed }).play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 5 });
+    expect(spoken).toEqual(['text of CONFIRM_BREATHING']);
+    expect(onClipFailed).not.toHaveBeenCalled();
+    endSpeech(true);
+    expect(deps.onPlayed).toHaveBeenCalledWith(5);
+  });
+  it('with Live down (the fallback coach) a failed clip is read by the phone', async () => {
+    const { deps, spoken } = clipDeps({ fetchOk: false });
+    await new ClipPlayer({ ...deps, liveVoice: true, liveUp: () => false }).play({ line: 'POSITION', lang: 'hi' });
+    expect(spoken).toEqual(['text of POSITION']);
   });
 });

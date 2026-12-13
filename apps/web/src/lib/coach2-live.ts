@@ -319,6 +319,9 @@ export class Outbox {
   clipEnded(line: Parameters<AgentConnection['clipEnded']>[0]) {
     this.run((c) => c.clipEnded(line));
   }
+  clipFailed(line: Parameters<AgentConnection['clipEnded']>[0]) {
+    this.run((c) => c.clipFailed?.(line));
+  }
   button(action: AgentAction) {
     this.run((c) => c.button(action));
   }

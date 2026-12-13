@@ -164,7 +164,7 @@ function fakeConn(): AgentConnection & { calls: unknown[][] } {
     calls,
     played: (...a) => calls.push(['played', ...a]),
     clipEnded: (...a) => calls.push(['clipEnded', ...a]),
-    voiceEnded: (...a) => calls.push(['voiceEnded', ...a]),
+    clipFailed: (...a) => calls.push(['clipFailed', ...a]),
     button: (...a) => calls.push(['button', ...a]),
     muteVoice: () => undefined,
     close: () => calls.push(['close']),
