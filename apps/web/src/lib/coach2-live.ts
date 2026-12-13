@@ -1,6 +1,7 @@
 import { isLang, type Lang, type Phase } from '@naadi/core';
 import type { AgentAction, AgentConnection, AgentStep, ClientEvent } from './agent-client';
 import type { C2LiveLabels } from './coach2-labels';
+import type { PlayEvent } from './coach2-audio';
 
 /** Pure logic for the live /coach2 screens: what the server's events mean on screen. */
 
@@ -297,6 +298,10 @@ export class Outbox {
   button(action: AgentAction) {
     this.run((c) => c.button(action));
   }
+  /** Calls kept for a connection that has not arrived yet. */
+  queued(): number {
+    return this.queue.length;
+  }
   attach(c: AgentConnection) {
     this.conn = c;
     const q = this.queue;
@@ -313,14 +318,19 @@ export interface StartDeps {
   isDisposed: () => boolean;
   onConnected: (conn: AgentConnection, inc: PracticeIncident) => void;
   onFallback: () => void;
-  /** True when the count is already running on this phone (Start tapped): a failed connection then carries on instead of leaving. */
-  countRuns?: () => boolean;
+  /** True when the count is already running on this phone (a text language's Start tap): a failed connection then carries on instead of leaving. */
+  carryOn?: () => boolean;
   onCarryOn?: () => void;
 }
 
+/** Live has this long, from the moment the microphone is ready, to be live (English and Hindi on a plain /coach2); never longer than the max from the tap. */
+export const CONNECT_TIMEOUT_MS = 4000;
+export const CONNECT_MAX_WAIT_MS = 15_000;
+
 /**
- * Start the live coach. Any failure releases the microphone and falls back to today's coach. If the screen
- * went away before the connection arrived, the connection is closed and nothing else happens.
+ * Start the text-language and call-link coaches (English and Hindi on a plain /coach2 use the start machine, coach2-mode.ts).
+ * Any failure releases the microphone and falls back to today's coach, or carries on locally when the count already runs. If the
+ * screen went away before the connection arrived, the connection is closed and nothing else happens.
  */
 export async function runStart(d: StartDeps): Promise<void> {
   const releaseMic = () => void d.mic.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => undefined);
@@ -335,7 +345,53 @@ export async function runStart(d: StartDeps): Promise<void> {
   } catch {
     releaseMic();
     if (d.isDisposed()) return;
-    if (d.countRuns?.() && d.onCarryOn) d.onCarryOn();
+    if (d.carryOn?.() && d.onCarryOn) d.onCarryOn();
     else d.onFallback();
   }
+}
+
+/** Recorded lines one after the other, each when the previous has ended (the player plays one at a time). */
+export async function playInOrder(
+  player: { playing: boolean; play: (ev: PlayEvent) => Promise<void> },
+  lang: Lang,
+  lines: Array<PlayEvent['line']>,
+  opts: { sleep?: (ms: number) => Promise<void>; stopped?: () => boolean } = {},
+): Promise<void> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (const line of lines) {
+    if (opts.stopped?.()) return;
+    void player.play({ line, lang });
+    await sleep(60); // `playing` is set as the clip starts
+    while (player.playing && !opts.stopped?.()) await sleep(120);
+  }
+}
+
+/** Resolves when the player is not playing (or after `capMs`, or when the screen is gone): a clip that is playing is not cut off. */
+export async function whenIdle(
+  player: { playing: boolean } | null,
+  stopped: () => boolean = () => false,
+  opts: { sleep?: (ms: number) => Promise<void>; capMs?: number } = {},
+): Promise<void> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const cap = opts.capMs ?? 6000;
+  for (let waited = 0; player?.playing && waited < cap && !stopped(); waited += 100) await sleep(100);
+}
+
+/** How the Start tap behaves for one kind of page. English and Hindi on a plain /coach2 open Live at once with a 4 s limit; nothing else does. */
+export function startPolicy(a: { text: boolean; join: boolean }): { liveLimit: boolean; openingAtTap: boolean; countAtTap: boolean } {
+  return { liveLimit: !a.text && !a.join, openingAtTap: !a.text && !a.join, countAtTap: a.text && !a.join };
+}
+
+/** The count's own clock: English and Hindi (Live) are one unbroken count; the six text languages are exactly as on main. */
+export function countClock(lang: Lang): { continuous: boolean } {
+  return { continuous: !isTextLang(lang) };
+}
+
+/**
+ * The fallback takes over (Live was too slow or failed): does it start the local count? Not once the caller has pressed a stop
+ * button (a press is final), and not when the count is already running or the screen is past the opening.
+ */
+export function carryOnStartsCount(v: LiveView, stopPressed: boolean, join: boolean): boolean {
+  if (join || stopPressed || v.counting || v.ended) return false;
+  return v.step === 'start' || v.step === 'shout' || v.step === 'breathing' || v.step === 'hands';
 }

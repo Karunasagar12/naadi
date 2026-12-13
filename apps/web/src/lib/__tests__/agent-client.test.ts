@@ -526,6 +526,23 @@ describe('connectAgent', () => {
     expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ lang: 'en', cprRunning: true });
   });
 
+  it('opened is sent with the offer only when asked for (the phone already played the calm opening)', async () => {
+    const a = setup();
+    const pa = connectAgent({ ...a.deps, opened: true });
+    await vi.advanceTimersByTimeAsync(20);
+    await pa;
+    const [, init] = a.fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/session'))!;
+    const body = JSON.parse((init as RequestInit).body as string);
+    expect(body).toMatchObject({ lang: 'en', opened: true });
+    expect(body.cprRunning).toBeUndefined();
+    const b = setup();
+    const pb = connectAgent(b.deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await pb;
+    const [, init2] = b.fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/session'))!;
+    expect(JSON.parse((init2 as RequestInit).body as string).opened).toBeUndefined();
+  });
+
   it('played, clipEnded and button post to the contract endpoints with the token', async () => {
     const { deps, fetchMock } = setup();
     const p = connectAgent(deps);
@@ -848,5 +865,59 @@ describe('connectAgent: resilience', () => {
     expect(muter.muteFor).toHaveBeenCalledWith(2500);
     conn.close();
     expect(muter.dispose).toHaveBeenCalled();
+  });
+});
+
+describe('connectAgent: downAfterMs', () => {
+  it('downAfterMs sets how long a dropped media path is tolerated (3 s for the start flow)', async () => {
+    const s = setup();
+    const p = connectAgent({ ...s.deps, downAfterMs: 3000 });
+    await vi.advanceTimersByTimeAsync(50);
+    await p;
+    FakePC.last.connectionState = 'failed';
+    FakePC.last.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(s.events.filter((e) => e.event === 'listening')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.events.at(-1)).toEqual({ event: 'listening', data: { status: 'agent_down' } });
+  });
+});
+
+describe('connectAgent signals for the start machine (onSignal)', () => {
+  type Sig = { kind: string; state?: string };
+  const withSignals = async () => {
+    const s = setup();
+    const sig: Sig[] = [];
+    const p = connectAgent({ ...s.deps, onSignal: (x) => sig.push(x) });
+    await vi.advanceTimersByTimeAsync(50);
+    await p;
+    return { s, sig };
+  };
+  it('reports the peer connection state every time it changes (right now, not once)', async () => {
+    const { sig } = await withSignals();
+    for (const st of ['connected', 'disconnected', 'connected']) {
+      FakePC.last.connectionState = st;
+      FakePC.last.onconnectionstatechange?.();
+    }
+    expect(sig.filter((x) => x.kind === 'pc').map((x) => x.state)).toEqual(['connected', 'disconnected', 'connected']);
+  });
+  it('reports playing only when the remote audio clock really advances', async () => {
+    const { s, sig } = await withSignals();
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sig.some((x) => x.kind === 'playing')).toBe(false); // play() resolved but nothing is flowing
+    s.audioEl.currentTime = 0.5;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sig.filter((x) => x.kind === 'playing')).toHaveLength(1);
+  });
+  it('reports blocked playback', async () => {
+    const { s, sig } = await withSignals();
+    s.audioEl.play = vi.fn(async () => {
+      throw new Error('NotAllowedError');
+    });
+    FakePC.last.ontrack!({ track: {}, streams: [{}] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sig.some((x) => x.kind === 'blocked')).toBe(true);
+    expect(sig.some((x) => x.kind === 'playing')).toBe(false);
   });
 });

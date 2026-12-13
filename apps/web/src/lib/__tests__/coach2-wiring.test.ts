@@ -1,3 +1,4 @@
+import { periodMs, DEFAULT_BPM } from '@naadi/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CountSpeaker, createClipWiring } from '../coach2-wiring';
 
@@ -77,5 +78,22 @@ describe('CountSpeaker (the count loop never speaks more than the newest word)',
     const speak = vi.fn();
     new CountSpeaker({ speak, busy: () => false, volume: () => 1, canSpeak: () => false }).tick(0);
     expect(speak).not.toHaveBeenCalled();
+  });
+});
+
+describe('one voice at a time: the spoken count ducks to silent and comes back on the beat', () => {
+  it('while ducked no word is spoken; after it the next beat is spoken with the number the clock says (never "one" again)', () => {
+    const spoken: number[] = [];
+    let vol = 1;
+    const s = new CountSpeaker({ speak: (b) => void spoken.push(b), busy: () => false, volume: () => vol, canSpeak: () => true, continuous: true });
+    const P = periodMs(DEFAULT_BPM);
+    s.tick(10 * P + 5); // beat index 10 -> 3
+    vol = 0; // an agent voice or a clip begins
+    for (let k = 11; k <= 14; k++) s.tick(k * P + 5);
+    expect(spoken).toEqual([3]);
+    vol = 1; // the speech ends
+    s.tick(15 * P + 5); // index 15 -> 4
+    s.tick(16 * P + 5); // index 16 -> 1, on the clock's own beat
+    expect(spoken).toEqual([3, 4, 1]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, runStart, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -237,7 +237,7 @@ describe('withTimeout', () => {
   });
 });
 
-describe('Start tapped: the count and the first instruction begin before Live connects', () => {
+describe('the local fallback view (Live did not connect): the count and the recorded first instruction', () => {
   it('startedView: the push screen with the count running from the tap, marked as local', () => {
     const v = startedView(initialView, 5000);
     expect(v).toMatchObject({ step: 'push', counting: true, cprMs: 0, cprAt: 5000, localStart: true });
@@ -277,7 +277,7 @@ describe('Start tapped: the count and the first instruction begin before Live co
   });
 });
 
-describe('runStart when the count already runs', () => {
+describe('runStart: a connection that fails leaves the caller on /coach2 with the local coach', () => {
   const track = { stopped: false, stop() { this.stopped = true; } };
   const mk = () => ({
     mic: Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
@@ -288,22 +288,22 @@ describe('runStart when the count already runs', () => {
     onFallback: vi.fn(),
     onCarryOn: vi.fn(),
   });
-  it('if the agent never connects the count carries on: no navigation away, the mic is released', async () => {
+  it('if the agent never connects the screen carries on locally: no navigation away, the mic is released', async () => {
     track.stopped = false;
-    const d = { ...mk(), countRuns: () => true };
+    const d = { ...mk(), carryOn: () => true };
     await runStart(d);
     expect(d.onCarryOn).toHaveBeenCalledTimes(1);
     expect(d.onFallback).not.toHaveBeenCalled();
     expect(track.stopped).toBe(true);
   });
   it('a failed incident does the same', async () => {
-    const d = { ...mk(), createIncident: vi.fn(async () => { throw new Error('net'); }), countRuns: () => true };
+    const d = { ...mk(), createIncident: vi.fn(async () => { throw new Error('net'); }), carryOn: () => true };
     await runStart(d);
     expect(d.onCarryOn).toHaveBeenCalledTimes(1);
     expect(d.onFallback).not.toHaveBeenCalled();
   });
-  it('with no count running the old fallback is used', async () => {
-    const d = { ...mk(), countRuns: () => false };
+  it('from a call link (no carry-on) the old fallback is used', async () => {
+    const d = { ...mk(), carryOn: () => false };
     await runStart(d);
     expect(d.onFallback).toHaveBeenCalledTimes(1);
     expect(d.onCarryOn).not.toHaveBeenCalled();
@@ -436,5 +436,78 @@ describe('a button press always takes effect', () => {
   it('the local effect of a stop press while the connection is pending stops the local count', () => {
     const v = degradedButton(startedView(initialView, 0), 'crew');
     expect(v).toMatchObject({ counting: false, step: 'handover' });
+  });
+});
+
+describe('playInOrder', () => {
+  it('plays the next line only when the one before has ended', async () => {
+    const log: string[] = [];
+    let busy = 0;
+    const player = {
+      get playing() { return busy > 0; },
+      play: async (ev: { line: string }) => { log.push(ev.line); busy = 3; },
+    };
+    const sleep = async () => { if (busy > 0) busy--; };
+    await playInOrder(player as never, 'en', ['REASSURE', 'START'], { sleep });
+    expect(log).toEqual(['REASSURE', 'START']);
+  });
+  it('stops when the screen is gone', async () => {
+    const log: string[] = [];
+    await playInOrder({ playing: false, play: async (ev) => void log.push(ev.line) }, 'en', ['REASSURE', 'START'], { sleep: async () => undefined, stopped: () => log.length >= 1 });
+    expect(log).toEqual(['REASSURE']);
+  });
+});
+
+describe('whenIdle', () => {
+  it('waits while a clip plays, then lets the next one start', async () => {
+    let n = 3;
+    const p = { get playing() { return n > 0; } };
+    await whenIdle(p, () => false, { sleep: async () => void n-- });
+    expect(n).toBe(0);
+  });
+  it('gives up after the cap and when the screen is gone', async () => {
+    const p = { playing: true };
+    await whenIdle(p, () => false, { sleep: async () => undefined, capMs: 300 });
+    await whenIdle(p, () => true, { sleep: async () => undefined });
+    await whenIdle(null);
+  });
+});
+
+describe('what the Start tap does on each kind of page (startPolicy)', () => {
+  it('English and Hindi on a plain /coach2: opening at the tap, 4 s limit, no count at the tap', () => {
+    expect(startPolicy({ text: false, join: false })).toEqual({ liveLimit: true, openingAtTap: true, countAtTap: false });
+  });
+  it('a page opened from the phone line\'s link: no 4 s fallback, no opening, no count at the tap (as on main)', () => {
+    expect(startPolicy({ text: false, join: true })).toEqual({ liveLimit: false, openingAtTap: false, countAtTap: false });
+    expect(startPolicy({ text: true, join: true })).toEqual({ liveLimit: false, openingAtTap: false, countAtTap: false });
+  });
+  it('the six text languages: count at the tap as on main, no Live limit', () => {
+    expect(startPolicy({ text: true, join: false })).toEqual({ liveLimit: false, openingAtTap: false, countAtTap: true });
+  });
+});
+
+describe('the count clock: the text languages are exactly as on main', () => {
+  it('only English and Hindi count without rests', () => {
+    expect(countClock('en')).toEqual({ continuous: true });
+    expect(countClock('hi')).toEqual({ continuous: true });
+    for (const l of ['ta', 'te', 'kn', 'ml', 'bn', 'mr'] as const) expect(countClock(l)).toEqual({ continuous: false });
+  });
+});
+
+describe('a stop button is final (carryOnStartsCount)', () => {
+  const pre = { ...initialView };
+  it('with nothing pressed the fallback starts the local count', () => {
+    expect(carryOnStartsCount(pre, false, false)).toBe(true);
+  });
+  it('after "they\'re breathing" or the crew button the fallback must not start a count', () => {
+    const after = degradedButton(pre, 'breathing');
+    expect(after).toMatchObject({ step: 'recovery', counting: false });
+    expect(carryOnStartsCount(after, true, false)).toBe(false);
+    expect(carryOnStartsCount(degradedButton(pre, 'crew'), false, false)).toBe(false); // even if the flag were lost, the screen is past the opening
+  });
+  it('not when the count already runs, the session ended, or on a call link', () => {
+    expect(carryOnStartsCount({ ...pre, counting: true, step: 'push' }, false, false)).toBe(false);
+    expect(carryOnStartsCount({ ...pre, ended: true }, false, false)).toBe(false);
+    expect(carryOnStartsCount(pre, false, true)).toBe(false);
   });
 });

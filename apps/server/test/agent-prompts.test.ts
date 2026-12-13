@@ -30,9 +30,9 @@ describe('buildSessionConfig', () => {
     expect(backend).toContain('Never tell anyone to stop pushing; only the stop tool can end compressions.');
   });
 
-  it('declares exactly the seven tools with strict parameters', () => {
+  it('declares the seven coach tools plus the two flow tools, all with strict parameters', () => {
     const tools = cfg.delegation.responses.tools as any[];
-    expect(tools.map((t) => t.name)).toEqual(['record', 'report_responsive', 'report_breathing', 'start_compressions', 'ask_stop_confirmation', 'stop_cpr', 'restart_cpr']);
+    expect(tools.map((t) => t.name)).toEqual(['record', 'report_responsive', 'report_breathing', 'start_compressions', 'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'coach_action', 'session_facts']);
     for (const t of tools) {
       expect(t.type).toBe('function');
       expect(t.parameters.type).toBe('object');
@@ -103,5 +103,32 @@ describe('rehearsal 2 prompts', () => {
     const q = cfg.triggers[0].decisions.questions as any[];
     expect(q.map((x) => x.name)).toEqual(['reply', 'situation']);
     expect(q[1].choices.map((c: any) => c.value)).toEqual(['collapse_not_breathing', 'collapse_unclear', 'responsive_or_breathing', 'not_an_emergency', 'unclear']);
+  });
+});
+
+describe('the free-flowing middle: prompts', () => {
+  it('the voice is calm, steady and brief, and may never comfort falsely', () => {
+    const en = cfg.instructions as string;
+    expect(en).toMatch(/calm, steady, warm, unhurried but brief/);
+    expect(en).toMatch(/Never shout/);
+    expect(en).toMatch(/Never say "nothing to worry about", "don't worry"/);
+    expect(en).toMatch(/Never tell the caller to stop pushing/);
+    expect(en).toMatch(/one short sentence at a time/);
+  });
+  it('the AED guidance is the AED\'s own voice and nothing invented', () => {
+    expect(cfg.instructions as string).toMatch(/follow the AED's own voice and keep pushing/);
+  });
+  it('the backend knows the flow tools and still has every rule', () => {
+    const b = cfg.delegation.responses.instructions as string;
+    expect(b).toMatch(/coach_action ask_swap/);
+    expect(b).toMatch(/ask_108 once/);
+    expect(b).toMatch(/None of these can stop or pause compressions/);
+    for (const rule of RULE_SHEET) expect(b).toContain(rule);
+  });
+  it('the phone operator keeps its own tools (no flow tools)', async () => {
+    const { buildOperatorConfig } = await import('../src/agent/prompts.js');
+    const names = ((buildOperatorConfig('en', 'm', 'pcmu') as any).delegation.responses.tools as any[]).map((t) => t.name);
+    expect(names).not.toContain('coach_action');
+    expect(names).not.toContain('session_facts');
   });
 });

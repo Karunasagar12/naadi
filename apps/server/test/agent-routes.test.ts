@@ -144,6 +144,18 @@ describe('agent routes', () => {
     await stream.stop();
   });
 
+  it('opened on the offer is accepted (the phone played the calm opening); anything else is refused', async () => {
+    const inc = await incident();
+    const bad = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', opened: 'yes' });
+    expect(bad.status).toBe(400);
+    const r = await post(`/api/agent/${inc.id}/session`, inc.token, { sdp: 'OFFER', lang: 'en', opened: true });
+    expect(r.status).toBe(201);
+    const stream = sse(`/api/agent/${inc.id}/stream`, inc.token);
+    await until(() => stream.frames.some((f) => f.event === 'state'));
+    expect(stream.frames.find((f) => f.event === 'state')!.data).toMatchObject({ phase: 'ASK_RESPONSIVE', counting: false });
+    await stream.stop();
+  });
+
   it('POST /end ends the session a failed browser leaves behind, and frees its slot (token required)', async () => {
     const inc = await incident();
     expect((await post(`/api/agent/${inc.id}/end`, inc.token, {})).status).toBe(404); // no session yet

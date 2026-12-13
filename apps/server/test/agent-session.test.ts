@@ -152,7 +152,12 @@ async function toCpr() {
   expect(lastState().phase).toBe('CPR');
 }
 function drainClips() {
-  for (let i = 0; i < 10 && s.playingClip; i++) s.onClipEnded(s.playingClip);
+  // Instruction clips are paced (8 s of the spoken count on its own between them): a waiting clip is let through by the clock.
+  for (let i = 0; i < 12; i++) {
+    if (s.playingClip) s.onClipEnded(s.playingClip);
+    else if (s.clipsWaiting > 0) clock.advance(8100);
+    else break;
+  }
 }
 
 describe('start', () => {
@@ -196,8 +201,11 @@ describe('effects from the gate', () => {
     // ALERT_PRACTICE, POSITION, START play in order, each when the previous clip ended.
     expect(plays()).toEqual(['ALERT_PRACTICE']);
     s.onClipEnded('ALERT_PRACTICE');
+    expect(plays()).toEqual(['ALERT_PRACTICE']); // the spoken count has 8 s to itself first
+    clock.advance(8100);
     expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
     s.onClipEnded('POSITION');
+    clock.advance(8100);
     s.onClipEnded('START');
     expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
     expect(store.get(incidentId)!.events.some((e) => e.kind === 'record' && e.record === 'cpr_started')).toBe(true);
@@ -1029,8 +1037,9 @@ describe('second review', () => {
       await tool('start_compressions');
       clock.advance(20_000); // the first clips are slow to finish
       s.onClipEnded('ALERT_PRACTICE');
-      clock.advance(9000);
+      clock.advance(9000); // (POSITION waited for the spoken count's 8 s)
       s.onClipEnded('POSITION');
+      clock.advance(8100);
       expect(s.playingClip).toBe('START');
       clock.advance(3000);
       await say('Push down hard and fast with the beat. Let the chest come back up each time.');
@@ -1090,7 +1099,9 @@ describe('second review', () => {
       await tool('start_compressions');
       clock.advance(1000);
       s.onClipEnded('ALERT_PRACTICE');
+      clock.advance(8100);
       s.onClipEnded('POSITION');
+      clock.advance(8100);
       expect(s.playingClip).toBe('START');
       clock.advance(2000);
       s.onClipEnded('START'); // ended now
@@ -1891,7 +1902,7 @@ describe('stop version when the delegation predates the reply', () => {
   describe('timers and the fallback (rehearsal 2)', () => {
     it('a timer tick does not make an in-flight tool call stale', async () => {
       await toCpr();
-      await say('he is doing something');
+      await say('he is doing something and I called 108');
       clock.advance(19000); // the encourage timer fires between the delegation and its tool call
       await tool('record', { fact: 'the caller said something' });
       expect(s.ledgerLog.some((l) => l.tool === 'record' && l.accepted)).toBe(true);
@@ -2247,3 +2258,352 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
   });
 });
 
+
+describe('free flow: calm opening, a more agentic middle', () => {
+  const thinking = () => sent().filter((m) => m.type === 'session.thinking.append').map((m) => m.content as string);
+  const ledgerTools = () => s.ledgerLog.map((l) => `${l.tool}:${l.accepted ? 'ok' : l.reason}`);
+  const hasHint = (re: RegExp) => thinking().some((t) => re.test(t));
+
+  it('a client that did not play the opening (an older page) gets it from the voice: the calm line, then the first question', async () => {
+    await begin();
+    const t = thinking();
+    const calm = t.findIndex((x) => x.includes("I'm here with you. I'll guide you, one step at a time."));
+    const ask = t.findIndex((x) => x.includes('Tap their shoulders'));
+    expect(calm).toBeGreaterThanOrEqual(0);
+    expect(ask).toBeGreaterThan(calm);
+    expect(t.some((x) => x.includes("I'm Naadi. Get someone to call 108"))).toBe(false);
+  });
+
+  it('the Hindi calm line', async () => {
+    make({ lang: 'hi' });
+    await begin();
+    expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(true);
+  });
+
+  const beginOpened = async () => {
+    await s.start('OFFER_SDP', { opened: true });
+    fake.sideband.emit({ type: 'session.started' });
+    currentDelegation = 'item_1';
+    delegationCreated('item_1');
+  };
+
+  it('the phone played the calm line at the tap (opened): the server does not say it again, and the first question is a recorded clip (Live cannot speak first)', async () => {
+    await beginOpened();
+    expect(thinking().some((x) => x.includes("I'm here with you"))).toBe(false);
+    expect(thinking().some((x) => x.includes('Tap their shoulders'))).toBe(false);
+    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(lastState()).toMatchObject({ phase: 'ASK_RESPONSIVE', counting: false });
+  });
+
+  it('a stream that opens after the session was created is told about the opening question (the page missed the live event)', async () => {
+    await beginOpened();
+    const snap = s.snapshot();
+    expect(snap.find((e) => e.event === 'play')).toMatchObject({ data: { line: 'ASK_RESPONSIVE', lang: 'en' } });
+    s.onClipEnded('ASK_RESPONSIVE');
+    expect(s.snapshot().some((e) => e.event === 'play')).toBe(false);
+  });
+
+  it('opened, in Hindi: the same, with the Hindi first question', async () => {
+    make({ lang: 'hi' });
+    await beginOpened();
+    expect(plays()[0]).toBe('ASK_RESPONSIVE');
+    expect(thinking().some((x) => x.includes('मैं आपके साथ हूँ'))).toBe(false);
+  });
+
+  it('opened: nothing is counting and nothing started until the caller says so', async () => {
+    await beginOpened();
+    clock.advance(1000);
+    expect(lastState().counting).toBe(false);
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(lastState()).toMatchObject({ phase: 'CPR', counting: true });
+  });
+
+  it('a long quiet stretch: asks once whether 108 was called, and compressions carry on', async () => {
+    await toCpr();
+    clock.advance(25_000);
+    expect(ledgerTools()).toContain('coach_action:ok');
+    expect(hasHint(/called 108/)).toBe(true);
+    const n = thinking().filter((x) => /called 108/.test(x)).length;
+    clock.advance(60_000);
+    expect(thinking().filter((x) => /called 108/.test(x)).length).toBe(n);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('does not ask about 108 when the caller already said it was called', async () => {
+    await toCpr();
+    await say('I called 108 already');
+    clock.advance(25_000);
+    expect(hasHint(/called 108/)).toBe(false);
+  });
+
+  it('after about two minutes it asks whether someone can take over, without stopping', async () => {
+    await toCpr();
+    await say('my brother is here and I called 108');
+    clock.advance(100_000);
+    expect(hasHint(/switch with the other person/)).toBe(false);
+    clock.advance(40_000);
+    expect(hasHint(/switch with the other person/)).toBe(true);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+    expect(of('state').every((e) => e.data.step === 'push' || e.data.step !== 'recovery')).toBe(true);
+  });
+
+  it('"my arms hurt" brings the swap question early; a caller who is alone is never asked', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' }); // the agent took it: the keyword fallback stays out
+    clock.advance(9000); // the voice must have been quiet for 3 s, and the check runs every 4 s
+    expect(hasHint(/whether someone else can take over/)).toBe(true);
+    make();
+    await toCpr();
+    await say('I am alone and I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' });
+    clock.advance(300_000);
+    expect(hasHint(/take over|switch with/)).toBe(false);
+  });
+
+  it('the keyword fallback\'s own tired line counts as the swap question: not asked again on top of it', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt'); // nobody answers: the fallback speaks its tired line
+    clock.advance(30_000);
+    expect(thinking().filter((x) => /take over|switch with the other/.test(x)).length).toBe(0);
+  });
+
+  it('the swap question is not repeated for a while', async () => {
+    await toCpr();
+    await say('I called 108');
+    await say('my arms hurt');
+    await tool('record', { fact: 'the caller says their arms hurt' });
+    clock.advance(10_000);
+    const n = thinking().filter((x) => /take over/.test(x)).length;
+    expect(n).toBe(1);
+    clock.advance(90_000);
+    expect(thinking().filter((x) => /take over/.test(x)).length).toBe(1);
+  });
+
+  it('nothing is raised while the confirming question plays', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    clock.advance(8000);
+    expect(hasHint(/called 108/)).toBe(false);
+    expect(ledgerTools()).not.toContain('coach_action:ok');
+  });
+
+  it('"an AED is here": told to follow the AED\'s own voice and keep pushing; compressions untouched, once', async () => {
+    await toCpr();
+    await say('there is an AED here');
+    expect(hasHint(/AED's own voice and keep pushing/)).toBe(true);
+    expect(ledgerTools()).toContain('coach_action:ok');
+    await say('the AED is open now');
+    expect(thinking().filter((x) => /AED's own voice/.test(x)).length).toBe(1);
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('the reasoning model can use coach_action and session_facts; the voice is told; no stop, no pause', async () => {
+    await toCpr();
+    await say('my brother is here');
+    await tool('session_facts');
+    expect(outputs().at(-1)).toMatchObject({ ok: true, another_person_here: true, called_108: 'not known', aed_mentioned: false });
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+    expect(hasHint(/switch with the other person/)).toBe(true);
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'asked_a_moment_ago' });
+    await tool('coach_action', { action: 'stop_pushing' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false });
+    expect(lastState().phase).toBe('CPR');
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('the reasoning model cannot ask about 108 in the first seconds of compressions (let them start pushing)', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions'); // the clips are not drained: compressions have just started
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'too_early_let_them_start_pushing' });
+    clock.advance(12_000);
+    await tool('coach_action', { action: 'ask_108' });
+    expect(outputs().at(-1)).toEqual({ ok: true });
+  });
+
+  it('coach_action is refused before compressions start (the gate) and says nothing', async () => {
+    await begin();
+    await tool('coach_action', { action: 'ask_swap' });
+    expect(outputs().at(-1)).toMatchObject({ ok: false, reason: 'wrong_phase' });
+    expect(hasHint(/take over/)).toBe(false);
+  });
+
+  it('a genuine stop still works exactly as before with all of this running', async () => {
+    await toCpr();
+    await say('I called 108');
+    clock.advance(30_000);
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    const q = of('play').at(-1)!.data.confirmationId!;
+    s.onPlayed(q);
+    clock.advance(1500);
+    await say('he is breathing normally');
+    expect(['RECOVERY', 'CONFIRM_BREATHING']).toContain(lastState().phase);
+  });
+});
+
+describe('false comfort is muted and corrected like unsafe speech', () => {
+  it.each([
+    ["Don't worry, keep pushing."], ["There's nothing to worry about."], ['Everything will be fine.'], ['He will be okay.'],
+  ])('English, during compressions: %s mutes, plays the keep-going line, ledgers it, and compressions go on', async (text) => {
+    await toCpr();
+    const before = events.length;
+    voice(text);
+    const fresh = events.slice(before);
+    expect(fresh.find((e) => e.event === 'mute')).toEqual({ event: 'mute', data: { ms: 2500 } });
+    expect(fresh.some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(true);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && m.content === STOP_NOW_INSTRUCTION)).toBe(true);
+    const g = fresh.filter((e) => e.event === 'ledger').map((e: any) => e.data).find((l) => l.tool === 'voice_guard');
+    expect(g?.summary).toMatch(/comforts falsely/);
+    expect(lastState().counting).toBe(true);
+  });
+
+  it.each([['चिंता मत कीजिए, दबाते रहिए।'], ['घबराइए मत।'], ['सब ठीक हो जाएगा।']])('Hindi, during compressions: %s', async (text) => {
+    make({ lang: 'hi' });
+    await toCpr();
+    const before = events.length;
+    voice(text);
+    const fresh = events.slice(before);
+    expect(fresh.some((e) => e.event === 'mute')).toBe(true);
+    expect(fresh.some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(true);
+    expect(lastState().counting).toBe(true);
+  });
+
+  it('in the opening (before compressions) it is muted too, but no keep-going line is played (nobody is pushing yet)', async () => {
+    await begin();
+    const before = events.length;
+    voice("Don't worry, I'm here.");
+    const fresh = events.slice(before);
+    expect(fresh.some((e) => e.event === 'mute')).toBe(true);
+    expect(fresh.some((e) => e.event === 'play')).toBe(false);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && m.content === STOP_NOW_INSTRUCTION)).toBe(true);
+  });
+
+  it('calm, honest encouragement is not touched', async () => {
+    await toCpr();
+    const before = events.length;
+    voice("I'm here with you. You're doing well. Keep going.");
+    expect(events.slice(before).some((e) => e.event === 'mute')).toBe(false);
+  });
+});
+
+describe('instruction clips are paced once compressions run', () => {
+  it('only one instruction clip plays; the next waits until the spoken count has had 8 s on its own', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    expect(plays()).toEqual(['ALERT_PRACTICE']);
+    clock.advance(5000);
+    s.onClipEnded('ALERT_PRACTICE');
+    clock.advance(7900);
+    expect(plays()).toEqual(['ALERT_PRACTICE']);
+    clock.advance(300);
+    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
+    s.onClipEnded('POSITION');
+    clock.advance(7900);
+    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION']);
+    clock.advance(300);
+    expect(plays()).toEqual(['ALERT_PRACTICE', 'POSITION', 'START']);
+  });
+
+  it('the confirming question still jumps the queue while an instruction clip waits', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    s.onClipEnded('ALERT_PRACTICE');
+    expect(s.clipsWaiting).toBeGreaterThan(0);
+    await say('he is breathing now');
+    expect(plays().at(-1)).toBe('ASK_STOP_BREATHING');
+    expect(plays()).not.toContain('POSITION');
+  });
+
+  it('an instruction still waiting when the stop question opens is dropped: it never plays over the reply window or after the stop', async () => {
+    await begin();
+    await say('he collapsed and he is not breathing');
+    await tool('start_compressions');
+    clock.advance(5000);
+    s.onClipEnded('ALERT_PRACTICE');
+    clock.advance(8100); // POSITION plays
+    s.onClipEnded('POSITION'); // START is now held
+    await say('he is breathing now');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    clock.advance(20_000);
+    expect(plays()).not.toContain('START');
+  });
+
+  it('a clip that is not an instruction (keep going) is never held', async () => {
+    await toCpr();
+    voice('You can stop now.');
+    expect(plays().at(-1)).toBe('KEEP_GOING');
+  });
+});
+
+describe('Codex sequence A: a late "don\'t worry" while the confirming question plays', () => {
+  const keepGoingPlays = () => of('play').filter((e) => e.data.line === 'KEEP_GOING').length;
+
+  it('only mutes while the question is playing: no corrective clip is sent (it would abort the question in the browser)', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    const q = of('play').at(-1)!.data;
+    expect(q.line).toBe('ASK_STOP_BREATHING');
+    const before = events.length;
+    voice("Don't worry, everything will be fine.");
+    const fresh = events.slice(before);
+    expect(fresh.some((e) => e.event === 'mute')).toBe(true);
+    expect(fresh.some((e) => e.event === 'play')).toBe(false);
+    expect(sent().some((m) => m.type === 'session.instructions.append' && m.content === STOP_NOW_INSTRUCTION)).toBe(true);
+    // the question still counts as played when its clip ends, and the caller can still stop by voice
+    s.onClipEnded('ASK_STOP_BREATHING');
+    s.onPlayed(q.confirmationId!);
+    clock.advance(1500);
+    fake.decisions.length = 0;
+    fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.9 });
+    await say('yes he is breathing normally');
+    await flush();
+    expect(lastState().phase).toBe('RECOVERY');
+    clock.advance(30_000);
+    expect(keepGoingPlays()).toBe(0); // a stop was accepted: the held correction is dropped
+  });
+
+  it('the same for unsafe speech ("you can stop now") while the question is open', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    const before = events.length;
+    voice('Good. You can stop now.');
+    expect(events.slice(before).some((e) => e.event === 'play')).toBe(false);
+    expect(events.slice(before).some((e) => e.event === 'mute')).toBe(true);
+  });
+
+  it('when the window closes with no stop, the held correction plays once, after the window', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    voice("There's nothing to worry about.");
+    expect(keepGoingPlays()).toBe(0);
+    clock.advance(30_000); // the confirm window lapses, back to compressions
+    expect(lastState().phase).toBe('CPR');
+    expect(keepGoingPlays()).toBeLessThanOrEqual(2);
+    expect(keepGoingPlays()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('with no question open the correction is still immediate', async () => {
+    await toCpr();
+    const before = events.length;
+    voice("Don't worry.");
+    expect(events.slice(before).some((e) => e.event === 'play' && e.data.line === 'KEEP_GOING')).toBe(true);
+  });
+});

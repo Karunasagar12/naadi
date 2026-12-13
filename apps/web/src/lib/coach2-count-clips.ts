@@ -102,6 +102,7 @@ export class CountClipScheduler {
     private readonly volume: () => number,
     private readonly enabled: () => boolean,
     private readonly bpm = DEFAULT_BPM,
+    private readonly continuous = false,
   ) {
     this.onsets = clips.map(onsetSec);
     this.master = ctx.createGain();
@@ -130,7 +131,7 @@ export class CountClipScheduler {
       this.anchor = now - ms / 1000;
     }
     this.syncVolume(now);
-    const due = countWordsDue(this.prev, until, true, this.bpm);
+    const due = countWordsDue(this.prev, until, true, this.bpm, this.continuous);
     this.prev = Math.max(this.prev, until);
     for (const d of due) {
       if (d.atMs <= ms) continue; // already past: a late number is worse than a missed one

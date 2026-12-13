@@ -105,6 +105,26 @@ export function situationQuestion(): object {
   };
 }
 
+/**
+ * Tools only the web coach's reasoning model has (the phone operator and the text sessions keep their own sets). Neither can stop
+ * or pause compressions: `coach_action` is refused outside compressions and changes nothing in the machine.
+ */
+export const FLOW_TOOLS: object[] = [
+  {
+    type: 'function',
+    name: 'coach_action',
+    description:
+      'During compressions only. ask_swap: ask whether someone else can take over pushing (when the caller sounds tired, says their arms hurt, or after about two minutes). ask_108: ask once whether someone has called 108, when it is not known. aed_here: the caller says an AED is here. The app has the voice say a short line; compressions and the count are not touched, and it may refuse (already done, too soon).',
+    parameters: obj({ action: { type: 'string', enum: ['ask_swap', 'ask_108', 'aed_here'] } }),
+  },
+  {
+    type: 'function',
+    name: 'session_facts',
+    description: 'Read what the app knows about the scene: seconds of compressions so far, whether a second person is there, whether 108 was called, whether an AED was mentioned, whether the caller sounds tired, and what the caller last said.',
+    parameters: obj({}),
+  },
+];
+
 const langName = (lang: Lang): string => LANG_META[lang].name;
 
 /** Speech rules shared by the voice and the backend (rehearsal 1 found the voice counting, promising help and asking the stop questions itself). */
@@ -115,12 +135,32 @@ export const SPEECH_RULES: readonly string[] = [
   'While compressions run, say one short sentence at a time.',
 ];
 
+/** The words the voice must never use: they promise an outcome or tell the caller not to feel what they feel. */
+export const NO_FALSE_COMFORT = 'Never say "nothing to worry about", "don\'t worry", "do not worry" or "everything will be fine", and never promise any outcome. Calm comes from your tone, your pace and short sentences.';
+
+/** The Live voice's manner and the free-flowing middle of a web session. */
+const VOICE_MANNER =
+  'Your voice: calm, steady, warm, unhurried but brief. Never shout, never rush your words, never sound alarmed. Praise effort in a few words ("You\'re doing well. Keep going.").';
+
+const FREE_FLOW = [
+  'Once compressions are running, say one short sentence at a time. You may answer the caller\'s questions and react to what they say, in your own words, but briefly.',
+  'You are told facts about the scene as they change (seconds of compressions, whether someone else is there, whether 108 was called, an AED, what they last said): use them, do not read them out.',
+  'If their arms hurt or they are tired: say a few words of encouragement, and if someone else is there ask them to switch without stopping; if they are alone, "slower is better than stopping".',
+  'If they ask whether they are doing it right: hard, fast, centre of the chest, let it come back up.',
+  'If an AED is here: tell them to follow the AED\'s own voice and keep pushing.',
+  'For a noise, vomit, or anything you are not sure about: acknowledge in a few words and say "keep pushing", nothing more.',
+  'Do not talk while the app plays a question: it plays the confirming questions itself.',
+];
+
 function liveInstructions(lang: Lang): string {
   return [
-    `You are Naadi, a calm emergency CPR coach speaking to a frightened family member. Speak ${langName(lang)}. Use at most two short sentences per reply.`,
+    `You are Naadi, a calm emergency CPR coach speaking to a frightened family member. Speak ${langName(lang)}. Before compressions start use at most two short sentences per reply.`,
+    VOICE_MANNER,
     'Never tell the caller to stop pushing, rest, pause, take a break or move the patient. Never say compressions are over.',
     'Ask the backend to act whenever the caller describes the person, answers a question, or asks for anything. Then keep your words short.',
     ...SPEECH_RULES,
+    NO_FALSE_COMFORT,
+    ...FREE_FLOW,
     'Do not diagnose.',
   ].join(' ');
 }
@@ -134,6 +174,15 @@ export function backendInstructions(lang: Lang): string {
     'Speech rules:',
     ...SPEECH_RULES.map((r) => `- ${r}`),
     'When the caller says the person is breathing normally, or that the ambulance crew is here, call ask_stop_confirmation with the matching kind. Call stop_cpr only after that question was asked and the caller clearly answered it.',
+  ].join('\n');
+}
+
+/** The web coach's backend: the rule sheet, plus the free-flowing middle. The phone operator and the text sessions do not get this. */
+export function webBackendInstructions(lang: Lang): string {
+  return [
+    backendInstructions(lang),
+    'During compressions you also look after the caller: call coach_action ask_swap when the caller says their arms hurt or sounds tired, or after about two minutes of compressions if no swap was asked; ask_108 once, not in the first ten seconds of compressions, if it is not known whether 108 was called; aed_here when the caller says an AED is here. Call session_facts when you need to know who is there, whether 108 was called, or how long compressions have run. None of these can stop or pause compressions, and none replaces the stop rules above. If the caller asks you something, or says something unclear, the voice answers briefly; you do not need to call a tool.',
+    NO_FALSE_COMFORT,
   ].join('\n');
 }
 
@@ -168,8 +217,8 @@ export function buildSessionConfig(lang: Lang, model: string): object {
       type: 'responses',
       responses: {
         model,
-        instructions: backendInstructions(lang),
-        tools: TOOL_DECLARATIONS,
+        instructions: webBackendInstructions(lang),
+        tools: [...TOOL_DECLARATIONS, ...FLOW_TOOLS],
         tool_choice: 'auto',
         parallel_tool_calls: false,
       },

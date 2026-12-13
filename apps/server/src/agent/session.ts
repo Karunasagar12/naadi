@@ -33,7 +33,8 @@ import {
 import type { Store } from '../store.js';
 import type { LiveSideband, OpenAIClient } from './openai.js';
 import { RELEASE_INSTRUCTION, SILENT_INSTRUCTION, STOP_NOW_INSTRUCTION, buildSessionConfig, readExactly, replyQuestion, situationQuestion, thinkingFor } from './prompts.js';
-import { guardClaims } from './claims.js';
+import { guardClaims, guardComfort } from './claims.js';
+import { ASK_108_AFTER_SECS, dueFlowAction, emptyFacts, noteCallerWords, type FlowAction, type SceneFacts } from './session-facts.js';
 import { ECHO_WINDOW_MS, TRANSCRIPT_LAG_MS, Utterances, isEcho, words, type Utterance } from './utterances.js';
 import type { IncidentEventBody } from '../store.js';
 import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
@@ -58,6 +59,10 @@ export const AGENT_TIMEOUT_MS = 5000;
 /** Live splits a sentence into utterances when its transcript stalls: two caller utterances this close are read together for the stop question. */
 const ASK_JOIN_MS = 3000;
 const CONFIRM_HOLD_MS = 1500;
+const FLOW_TICK_MS = 4000;
+/** The written instruction clips (alert, position, start): once compressions run, only one plays, and the next waits this long after any clip ended. */
+const INSTRUCTION_CLIPS: readonly LineId[] = ['ALERT', 'ALERT_PRACTICE', 'POSITION', 'START'];
+export const SPOKEN_COUNT_ALONE_MS = 8000;
 /**
  * A text session's confirm window (the machine's is 7 s, counted from when the question's clip ends). The caller's reply is
  * only seen once Scribe has finalised it, about 0.8 s after they stop; in the Tamil run a 3.3 s reply that began 2 s after the
@@ -170,7 +175,7 @@ export const FIXED_LINES: readonly LineId[] = [
 const KNOWN_TOOLS = new Set([
   'record', 'set_language', 'report_responsive', 'report_breathing', 'start_compressions',
   'ask_stop_confirmation', 'stop_cpr', 'restart_cpr', 'fallback_intent', 'voice_guard', 'voice_claim', 'server_check',
-  'floor', 'call', 'send_link', 'end_call', 'mic_gate',
+  'floor', 'call', 'send_link', 'end_call', 'mic_gate', 'coach_action', 'session_facts',
 ]);
 
 /**
@@ -243,6 +248,7 @@ const TOOL_LABEL: Record<string, string> = {
   call: 'phone call',
   send_link: 'text message',
   end_call: 'end call',
+  coach_action: 'coach action',
 };
 
 const ACCEPTED_TEXT: Record<string, string> = {
@@ -254,6 +260,7 @@ const ACCEPTED_TEXT: Record<string, string> = {
   report_responsive: 'responsiveness noted',
   report_breathing: 'breathing noted',
   fallback_intent: 'keyword fallback acted on what was heard',
+  coach_action: 'coach spoke in the middle of compressions, which carry on',
 };
 
 export function summaryOf(e: Pick<LedgerEntry, 'tool' | 'accepted' | 'reason'>, fallbackIntent?: string): string {
@@ -321,6 +328,25 @@ export class AgentSession {
   /** The voice is being kept quiet around a confirming question until this time (server ms). */
   private silenceUntil = 0;
   private prevUtt: { text: string; doneAt: number } | null = null;
+  /** What the caller has told us about the scene (see session-facts.ts); the voice and the reasoning model are given it. */
+  private scene: SceneFacts = emptyFacts();
+  private sharedScene = '';
+  private asked108 = false;
+  private lastSwapAskAt: number | null = null;
+  private aedAnswered = false;
+  private flowH: unknown = null;
+  private lastVoiceAt = 0;
+  private lastCallerDoneAt = 0;
+  /** True while the opening START is applied: the first question is then a recorded clip (Live cannot speak first). */
+  private clipOpening = false;
+  /** An instruction clip has played since compressions started, and when the last clip of any kind ended. */
+  private instrThisCpr = false;
+  private lastClipEndAt = 0;
+  private pacingH: unknown = null;
+  /** A correction clip (keep going) that was held back because a confirming question was playing or its window was open. */
+  private heldCorrection = false;
+  /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
+  private openingClipPending = false;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
   private quiet = false;
   private silenced = false;
@@ -450,6 +476,11 @@ export class AgentSession {
     return this.started;
   }
 
+  /** Clips queued and not yet sent to the browser (for tests). */
+  get clipsWaiting(): number {
+    return this.clipQueue.length;
+  }
+
   /** The clip the browser is playing now, for tests and the stream. */
   get playingClip(): LineId | null {
     return this.clipPlaying?.line ?? null;
@@ -463,7 +494,8 @@ export class AgentSession {
     if (this.pendingWeb) out.push({ event: 'mute', data: { ms: PENDING_MUTE_MS } });
     // A text session starts its first clip before the browser's stream is open (nothing else tells the browser): the clip that
     // is playing, or waiting to be reported, is announced again to a stream that connects. A reconnect mid-clip may replay it.
-    if (this.textBrain && this.clipPlaying) {
+    // The same holds for the web coach's opening question (its session is created before the stream opens).
+    if ((this.textBrain || this.openingClipPending) && this.clipPlaying) {
       const c = this.clipPlaying;
       out.push({ event: 'play', data: { line: c.line, lang: c.lang, ...(c.confirmationId !== undefined ? { confirmationId: c.confirmationId } : {}) } });
     }
@@ -472,11 +504,11 @@ export class AgentSession {
 
   // ---------- lifecycle ----------
 
-  async start(sdp: string, opts: { cprRunning?: boolean } = {}): Promise<string> {
+  async start(sdp: string, opts: { cprRunning?: boolean; opened?: boolean } = {}): Promise<string> {
     if (this.started) throw new Error('session already started');
     this.started = true;
     try {
-      return await this.connect(sdp, true, opts.cprRunning === true);
+      return await this.connect(sdp, true, opts.cprRunning === true, opts.opened === true);
     } catch (err) {
       if (!this.closed) this.started = false;
       throw err;
@@ -625,7 +657,7 @@ export class AgentSession {
     return this.connect(sdp, false);
   }
 
-  private async connect(sdp: string, first: boolean, cprRunning = false): Promise<string> {
+  private async connect(sdp: string, first: boolean, cprRunning = false, opened = false): Promise<string> {
     let created: { id: string; sdp: string };
     created = await this.d.openai.createWebrtcSession(buildSessionConfig(this.lang, this.d.brainModel ?? DEFAULT_BRAIN_MODEL), sdp);
     // Closed while the create request was outstanding: end the session as soon as its id is known.
@@ -662,7 +694,20 @@ export class AgentSession {
       this.listening = 'on';
       this.emit({ event: 'listening', data: { status: 'on' } });
       if (first && cprRunning) this.startRunning();
-      else if (first) this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+      else if (first) {
+        // Live's voice only speaks when it has a turn, so it cannot open a conversation by itself. The web coach opens with
+        // recorded clips: the phone plays the calm line at the Start tap (`opened`), and the first question is a clip from here.
+        const clipOpening = opened && this.freeFlow() && (this.lang === 'en' || this.lang === 'hi');
+        this.clipOpening = clipOpening;
+        this.skipLine = clipOpening ? 'REASSURE' : null;
+        try {
+          this.applyEvent({ type: 'START', mode: 'practice', lang: this.lang, now: this.d.now() }, 'user');
+        } finally {
+          this.openingClipPending = clipOpening && this.clipPlaying !== null;
+          this.clipOpening = false;
+          this.skipLine = null;
+        }
+      }
       if (this.limitH != null) this.d.timers.clear(this.limitH);
       this.limitH = this.setT(() => this.endLive('time_limit'), this.d.maxMs ?? DEFAULT_MAX_MS);
       this.armIdle();
@@ -731,10 +776,10 @@ export class AgentSession {
     if (this.closed || this.liveEnded) return;
     this.liveEnded = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, ...this.respTimers.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.flowH, ...this.respTimers.values()]) {
       if (h != null) t.clear(h);
     }
-    this.flushH = this.outH = this.limitH = this.idleH = null;
+    this.flushH = this.outH = this.limitH = this.idleH = this.flowH = null;
     this.respTimers.clear();
     this.outBuf = '';
     this.clearLinkTimer();
@@ -751,7 +796,7 @@ export class AgentSession {
     this.gate?.dispose();
     this.expectedClose = true;
     const t = this.d.timers;
-    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
+    for (const h of [this.flushH, this.outH, this.limitH, this.idleH, this.flowH, this.pacingH, this.clipPlaying?.h, ...this.respTimers.values(), ...this.timerH.values()]) {
       if (h != null) t.clear(h);
     }
     this.respTimers.clear();
@@ -1333,6 +1378,7 @@ export class AgentSession {
     this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
     this.prevUtt = this.lastUtt!.fromCaller ? { text: u.text, doneAt: this.d.now() } : null;
+    if (this.lastUtt!.fromCaller && this.freeFlow()) this.noteScene(u.text);
     if (this.textBrain && this.lastUtt!.fromCaller) void this.thinkText(this.lastUtt!, this.textBrain);
   }
 
@@ -1400,6 +1446,8 @@ export class AgentSession {
     this.fallbackIntent = match.intent;
     this.flushLedger(before);
     this.fallbackIntent = undefined;
+    // The fallback's own tired line already asks them to switch: the swap question is not asked on top of it.
+    if (match.intent === 'TIRED') this.lastSwapAskAt = this.d.now();
     // A late tool call from the agent for this same utterance is refused: the fallback already took it.
     this.fallbackSeqs.add(seq);
     this.runEffects(r.effects);
@@ -1438,6 +1486,7 @@ export class AgentSession {
     if (typeof ev.delta !== 'string') return;
     void this.providerSpeechAt(ev, this.d.now()); // the voice's own deltas calibrate the same clock
     this.agentResponded(this.lastUtt?.seq);
+    this.lastVoiceAt = this.d.now();
     if (!this.outBuf) this.outPhase = this.agent.coach.phase;
     this.outBuf += ev.delta;
     const parts = this.outBuf.split(/(?<=[.!?।])\s+/);
@@ -1500,19 +1549,28 @@ export class AgentSession {
     if (text.trim() === '') return;
     if (this.readExactly(text)) return; // the server chose these words
     const v = guardSpeech(text.trim(), this.lang, phase);
-    if (v.ok) return;
+    // False comfort ("don't worry", "he will be fine") is muted and corrected in every phase, the opening included.
+    const comfort = v.ok ? guardComfort(text, this.lang) : null;
+    if (v.ok && !comfort) return;
     const now = this.d.now();
     if (now < this.guardUntil) return; // already corrected this stretch of speech
     this.guardUntil = now + GUARD_MUTE_MS;
     this.outBuf = '';
     this.emit({ event: 'mute', data: { ms: GUARD_MUTE_MS } });
     if (this.transport) this.muteCall(this.transport);
-    else this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
+    else if (guardedPhase(phase)) {
+      // Nothing interrupts a confirming question except a button: while one is playing or its window is open the correction only
+      // mutes; its clip is held until the window closes (and dropped if a stop was accepted).
+      if (isConfirmPhase(this.agent.coach.phase) || this.clipPlaying?.confirmationId !== undefined) this.heldCorrection = true;
+      else this.emit({ event: 'play', data: { line: 'KEEP_GOING', lang: this.lang } });
+    }
     this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: STOP_NOW_INSTRUCTION });
     this.pushLedger({
       at: now, version: this.agent.version, tool: 'voice_guard', accepted: false,
       phaseBefore: phase, phaseAfter: this.agent.coach.phase,
-      summary: `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
+      summary: comfort
+        ? `voice said "${comfort}", which promises or comforts falsely: muted it${guardedPhase(phase) ? ' and told the caller to keep pushing' : ''}`
+        : `voice said "${v.hit ?? 'something to stop'}" while compressions run: muted it and told the caller to keep pushing`,
     });
   }
 
@@ -1559,6 +1617,11 @@ export class AgentSession {
     } catch {
       args = {};
     }
+    // Read-only: what the app knows about the scene. Not an action, so it does not go through the gate.
+    if (name === 'session_facts') {
+      this.replyToModel(callId, { ok: true, ...this.sceneReport() }, gen);
+      return;
+    }
     // The operator's own tools are not the gate's: they send a text or end the call, and never touch the machine.
     if (name === 'send_link' || name === 'end_call') {
       await this.operatorTool(callId, name, args, gen);
@@ -1585,6 +1648,15 @@ export class AgentSession {
       case 'report_responsive': call = { tool: name, answer: args.answer }; break;
       case 'report_breathing': call = { tool: name, answer: args.answer }; break;
       case 'ask_stop_confirmation': call = { tool: name, kind: args.kind }; break;
+      case 'coach_action': {
+        const blocked = this.freeFlow() ? this.actionBlocked(args.action) : 'not_in_this_session';
+        if (blocked) {
+          this.replyToModel(callId, { ok: false, reason: blocked }, gen);
+          return;
+        }
+        call = { tool: name, action: args.action };
+        break;
+      }
       case 'start_compressions': case 'restart_cpr': call = { tool: name }; break;
       case 'stop_cpr': {
         const stop = await this.stopCall(args.kind, d);
@@ -1615,6 +1687,7 @@ export class AgentSession {
     if (name === 'set_language' && r.outcome.accepted && (args.lang === 'en' || args.lang === 'hi')) this.lang = args.lang;
     const asked = name === 'ask_stop_confirmation' && r.outcome.accepted ? this.agent.confirmation?.id : undefined;
     this.runEffects(r.effects, asked);
+    if (name === 'coach_action' && r.outcome.accepted) this.speakAction(args.action as 'ask_swap' | 'ask_108' | 'aed_here');
     this.afterChange();
     const out: Record<string, unknown> = r.outcome.accepted ? { ok: true } : { ok: false, reason: r.outcome.reason };
     if (r.outcome.pointToButtons) out.use_buttons = true;
@@ -1837,6 +1910,101 @@ export class AgentSession {
     }
   }
 
+  // ---------- the free-flowing middle (web coach, English and Hindi) ----------
+
+  /** The web coach's own session: not a phone call, not a text session. */
+  private freeFlow(): boolean {
+    return !this.transport && this.textBrain === null;
+  }
+
+  private noteScene(text: string): void {
+    this.lastCallerDoneAt = this.d.now();
+    this.scene = noteCallerWords(this.scene, text, this.lang);
+    this.shareScene();
+    if (this.agent.coach.phase === 'CPR' && this.scene.aedMentioned && !this.aedAnswered) this.coachAct('aed_here', 'the caller said an AED is here: told to follow its own voice and keep pushing');
+  }
+
+  private cprSecs(): number {
+    return Math.floor(cprElapsedMs(this.agent.coach, this.d.now()) / 1000);
+  }
+
+  private sceneReport(): Record<string, unknown> {
+    const f = this.scene;
+    return {
+      compression_seconds: this.cprSecs(),
+      another_person_here: f.secondPerson === null ? 'not known' : f.secondPerson,
+      called_108: f.called108 === null ? 'not known' : f.called108,
+      aed_mentioned: f.aedMentioned,
+      caller_sounds_tired: f.tired,
+      caller_last_said: f.lastSaid,
+    };
+  }
+
+  /** Tell the voice what changed in the scene (not what the caller said: it hears that itself). Only when a fact changes. */
+  private shareScene(): void {
+    const f = this.scene;
+    const line = `Scene facts now: another person here: ${f.secondPerson === null ? 'not known' : f.secondPerson ? 'yes' : 'no'}; 108 called: ${f.called108 === null ? 'not known' : f.called108 ? 'yes' : 'no'}; AED mentioned: ${f.aedMentioned ? 'yes' : 'no'}; caller sounds tired: ${f.tired ? 'yes' : 'no'}. Use them quietly, do not read them out.`;
+    if (line === this.sharedScene || !this.sbUp) return;
+    if (f.secondPerson === null && f.called108 === null && !f.aedMentioned && !f.tired) return;
+    this.sharedScene = line;
+    this.sendLive({ type: 'session.instructions.append', delegation_id: null, content: line });
+  }
+
+  /** Why a coach action would not be spoken now, or null. The gate only checks the phase; this is the coach's own manners. */
+  private actionBlocked(action: unknown): string | null {
+    if (action === 'ask_108') return this.asked108 || this.scene.called108 !== null ? 'already_known_or_asked' : this.cprSecs() < ASK_108_AFTER_SECS / 2 ? 'too_early_let_them_start_pushing' : null;
+    if (action === 'ask_swap') {
+      if (this.scene.secondPerson === false) return 'caller_is_alone';
+      return this.lastSwapAskAt !== null && this.d.now() - this.lastSwapAskAt < 60_000 ? 'asked_a_moment_ago' : null;
+    }
+    if (action === 'aed_here') return this.aedAnswered ? 'already_answered' : null;
+    return null;
+  }
+
+  /** The server raises one of the coach actions itself, through the gate. */
+  private coachAct(action: FlowAction | 'aed_here', note: string): void {
+    if (this.actionBlocked(action)) return;
+    const out = this.serverTool({ tool: 'coach_action', action }, note);
+    if (out.accepted) this.speakAction(action);
+  }
+
+  /** What the voice says for an accepted action: one short line, and compressions go on. */
+  private speakAction(action: 'ask_swap' | 'ask_108' | 'aed_here'): void {
+    if (action === 'ask_108') {
+      this.asked108 = true;
+      this.hint('Ask in one short sentence whether someone has called 108, and if not, to get someone to call now. Do not stop the pushing.');
+    } else if (action === 'ask_swap') {
+      this.lastSwapAskAt = this.d.now();
+      this.hint(
+        this.scene.secondPerson === true
+          ? "Tell them in one short sentence to switch with the other person now, without stopping the pushing. You're doing well."
+          : 'Ask in one short sentence whether someone else can take over the pushing, and say to switch without stopping.',
+      );
+    } else {
+      this.aedAnswered = true;
+      this.hint("Tell them in one short sentence to follow the AED's own voice and keep pushing.");
+    }
+  }
+
+  /** No clip, no question, nobody speaking: the voice may raise something on its own. */
+  private voiceFree(): boolean {
+    const now = this.d.now();
+    return !this.clipPlaying && this.clipQueue.length === 0 && !this.silenced && now >= this.spokenUntil && now - this.lastVoiceAt > 3000
+      && !this.callerSpeaking() && now - this.lastCallerDoneAt > 3000 && !isConfirmPhase(this.agent.coach.phase) && this.sbUp;
+  }
+
+  private armFlow(): void {
+    if (this.flowH != null || this.closed || this.liveEnded || !this.started || !this.freeFlow() || this.agent.coach.phase !== 'CPR') return;
+    this.flowH = this.setT(() => {
+      this.flowH = null;
+      if (this.closed || this.agent.coach.phase !== 'CPR') return; // re-armed when compressions are running again
+      const due = dueFlowAction(this.scene, { cprSecs: this.cprSecs(), asked108: this.asked108, lastSwapAskAt: this.lastSwapAskAt, now: this.d.now(), quiet: this.voiceFree() });
+      if (due === 'ask_108') this.coachAct('ask_108', 'time passed and nobody said whether 108 was called: asked once');
+      else if (due === 'ask_swap') this.coachAct('ask_swap', this.scene.tired ? 'the caller sounds tired: asked about a swap, compressions go on' : 'about two minutes of compressions: asked about a swap, compressions go on');
+      this.armFlow();
+    }, FLOW_TICK_MS);
+  }
+
   /** A server check that could not run (Decisions down or too slow): ledgered as a failure, never mistaken for an unclear reply. */
   private serverFailed(what: 'start' | 'stop', err?: unknown): void {
     void err;
@@ -2038,7 +2206,8 @@ export class AgentSession {
   private say(machineId: LineId, lang: Lang, confirmationId?: number): void {
     // The machine's long confirming lines are replaced by the agent coach's short ones, whoever raised the question.
     // (On a phone call the question is the call's own recorded line, unchanged.)
-    const id: LineId = this.transport ? machineId : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
+    const calmOpening = machineId === 'GREETING' && this.freeFlow() && (lang === 'en' || lang === 'hi');
+    const id: LineId = this.transport ? machineId : calmOpening ? 'REASSURE' : machineId === 'CONFIRM_BREATHING' ? 'ASK_STOP_BREATHING' : machineId === 'CONFIRM_AMBULANCE' ? 'ASK_STOP_CREW' : machineId;
     if (this.skipLine === id) return;
     const text = lineText(lang, id);
     if (confirmationId !== undefined) {
@@ -2048,13 +2217,14 @@ export class AgentSession {
     // A clip counts as coach speech from the moment it plays, not from when it was queued.
     // The keep-going line is always a recorded clip, in every mode: it must not depend on the Live voice speaking.
     // A confirming question is always the recorded clip too: it counts as played only when the browser reports that clip ended.
-    const asClip = !this.transport && (this.textBrain !== null || FIXED_LINES.includes(id)) && (this.textBrain !== null || this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'ASK_STOP_BREATHING' || id === 'ASK_STOP_CREW');
+    const openingQuestion = this.clipOpening && id === 'ASK_RESPONSIVE';
+    const asClip = openingQuestion || (!this.transport && (this.textBrain !== null || FIXED_LINES.includes(id)) && (this.textBrain !== null || this.fixedMode === 'clip' || id === 'KEEP_GOING' || id === 'ASK_STOP_BREATHING' || id === 'ASK_STOP_CREW'));
     if (!asClip) {
       // Spoken by the voice: roughly how long it takes is a guess.
       this.coachRecent.push({ text, at: this.d.now(), end: this.d.now() + SPOKEN_ESTIMATE_MS });
       if (this.coachRecent.length > 20) this.coachRecent.shift();
     }
-    if (!this.textBrain && !FIXED_LINES.includes(id)) {
+    if (!this.textBrain && !openingQuestion && !FIXED_LINES.includes(id)) {
       this.spokenUntil = this.d.now() + SPOKEN_ESTIMATE_MS;
       this.sendLive({ type: 'session.thinking.append', delegation_id: null, content: thinkingFor(lang, text) });
       return;
@@ -2086,7 +2256,28 @@ export class AgentSession {
   }
 
   private nextClip(): void {
+    // After compressions started the spoken count gets 8 s to itself between instruction clips. A confirming question
+    // (always first in the queue) and every other clip are never held.
+    // A held instruction is stale once the phase has moved on from plain compressions (a stop question is open, or they stopped):
+    // it is dropped, never played over the reply window or the recovery line.
+    if (this.freeFlow() && this.instrThisCpr && this.agent.coach.phase !== 'CPR') {
+      this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !INSTRUCTION_CLIPS.includes(c.line));
+    }
+    const head = this.clipQueue[0];
+    if (head && head.confirmationId === undefined && INSTRUCTION_CLIPS.includes(head.line) && this.instrThisCpr && this.agent.coach.beatOn && this.freeFlow()) {
+      const wait = this.lastClipEndAt + SPOKEN_COUNT_ALONE_MS - this.d.now();
+      if (wait > 0) {
+        this.clipPlaying = null;
+        if (this.pacingH != null) this.d.timers.clear(this.pacingH);
+        this.pacingH = this.setT(() => {
+          this.pacingH = null;
+          if (!this.clipPlaying) this.nextClip();
+        }, wait + 20);
+        return;
+      }
+    }
     const c = this.clipQueue.shift();
+    if (c && INSTRUCTION_CLIPS.includes(c.line) && this.agent.coach.beatOn) this.instrThisCpr = true;
     if (!c) {
       this.clipPlaying = null;
       this.releaseWaiting();
@@ -2158,6 +2349,7 @@ export class AgentSession {
   }
 
   private finishClip(ended: boolean): void {
+    this.openingClipPending = false;
     if (this.clipPlaying) {
       this.d.timers.clear(this.clipPlaying.h);
       if (this.clipPlaying.confirmationId !== undefined) this.gate?.clipFinished(ended ? 'ended' : 'fallback');
@@ -2169,6 +2361,7 @@ export class AgentSession {
       if (this.silenced && this.clipPlaying.confirmationId !== undefined && !this.adoptedIds.has(this.clipPlaying.confirmationId)) this.extendSilence();
     }
     this.clipPlaying = null;
+    this.lastClipEndAt = this.d.now();
     this.nextClip();
   }
 
@@ -2255,6 +2448,13 @@ export class AgentSession {
         }
       }
       if (!this.closed && this.started) this.armIdle();
+      if (this.heldCorrection && !isConfirmPhase(phase)) {
+        this.heldCorrection = false;
+        // Played after the window, only if compressions go on (a stop was accepted: dropped), and not twice.
+        if (phase === 'CPR' && this.clipPlaying?.line !== 'KEEP_GOING' && !this.clipQueue.some((c) => c.line === 'KEEP_GOING')) this.playClip('KEEP_GOING');
+      }
+      this.armFlow();
+      if (!this.agent.coach.beatOn) this.instrThisCpr = false;
       if (!guardedPhase(phase)) {
         // Words from before are not judged against the new phase.
         this.outBuf = '';

@@ -2,6 +2,8 @@
 // the stream first shows counting true, `afterPlayed: [lo, hi]` is a human-paced delay after the app reported the nth
 // confirming question played (the browser posts /played when the clip ends). Lines come from scenarios.mjs (LINES).
 const open = (s) => [{ say: 'collapse', at: 1 }, ...s];
+// The caller waits for the coach's first question (about 7 s), as a person would.
+const openLate = (s) => [{ say: 'collapse', at: 7 }, ...s];
 export const SCENARIOS = {
   'happy':        { langs: ['en', 'hi'], secs: 30, steps: open([]) },
   'genuine':      { langs: ['en', 'hi'], secs: 60, steps: open([{ say: 'breathingNow', afterCounting: 10 }, { say: 'yesBreathing', afterPlayed: [1.5, 3] }]) },
@@ -41,5 +43,11 @@ export const SCENARIOS = {
     { say: 'finishLine', afterPlayed: [1.5, 2], nth: 2 },
     { say: 'yesBreathing', afterPlayed: [1.2, 2], nth: 3 },
   ]) },
+  // Free flow (English): (a) a normal collapse to a genuine breathing stop; (b) two questions and "my arms hurt" in the middle;
+  // (c) a caller who says the first sentence and then nothing; (d) Live blocked (its session request never answers).
+  'flow-a':       { langs: ['en'], secs: 75, steps: openLate([{ say: 'breathingNow', afterCounting: 22 }, { say: 'yesBreathing', afterPlayed: [1.5, 3] }]) },
+  'flow-b':       { langs: ['en'], secs: 90, steps: openLate([{ say: 'deep', afterCounting: 8 }, { say: 'mouth', afterCounting: 24 }, { say: 'arms', afterCounting: 40 }]) },
+  'flow-c':       { langs: ['en'], secs: 75, steps: openLate([]) },
+  'flow-d':       { langs: ['en'], secs: 20, blockLive: true, steps: [] },
   'silent':       { langs: ['en'], secs: 50, steps: open([{ say: 'breathingNow', afterCounting: 10 }]) },
 };

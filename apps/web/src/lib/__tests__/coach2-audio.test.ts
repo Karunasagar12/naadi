@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { periodMs } from '@naadi/core';
-import { COUNT_WORDS, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
+import { COUNT_WORDS, ClipDuckCap, ClipPlayer, cancelAllSpeech, countVolume, countWordsDue, pickWordToSpeak, speakText, MAX_LATE_MS } from '../coach2-audio';
 import { AudioResume } from '../coach2-audio-resume';
 import { COUNT_OFF_MS, COUNT_ON_MS } from '../coach2-count';
 
@@ -35,10 +35,10 @@ describe('countWordsDue (which word is spoken when)', () => {
 });
 
 describe('countVolume', () => {
-  it('is 40% while a clip or the Live voice is audible, else full', () => {
+  it('is silent while a clip or the Live voice is audible (one voice at a time), else full', () => {
     expect(countVolume({ clip: false, live: false })).toBe(1);
-    expect(countVolume({ clip: true, live: false })).toBe(0.4);
-    expect(countVolume({ clip: false, live: true })).toBe(0.4);
+    expect(countVolume({ clip: true, live: false })).toBe(0);
+    expect(countVolume({ clip: false, live: true })).toBe(0);
   });
 });
 
@@ -176,7 +176,7 @@ describe('ClipPlayer', () => {
   it('a replacement clip cancels a line still being spoken, before anything else is heard or unmuted', async () => {
     const { deps } = clipDeps({ fetchOk: false });
     const p = new ClipPlayer(deps);
-    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en', confirmationId: 8 });
+    await p.play({ line: 'CONFIRM_BREATHING', lang: 'en' });
     deps.fetch = vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) }) as unknown as Response);
     await p.play({ line: 'KEEP_GOING', lang: 'en' });
     expect(order.slice(0, 3)).toEqual(['mute', 'cancel-speech', 'unmute']);
@@ -194,11 +194,11 @@ describe('ClipPlayer', () => {
   it('a new play stops the previous clip (clipEnded only for it)', async () => {
     const { deps, audio } = clipDeps();
     const p = new ClipPlayer(deps);
-    await p.play({ line: 'POSITION', lang: 'en', confirmationId: 1 });
+    await p.play({ line: 'POSITION', lang: 'en' });
     await p.play({ line: 'KEEP_GOING', lang: 'en' });
     expect(audio.pause).toHaveBeenCalled();
     expect(deps.onClipEnded).toHaveBeenCalledWith('POSITION');
-    expect(deps.onPlayed).not.toHaveBeenCalledWith(1);
+    expect(deps.onPlayed).not.toHaveBeenCalled();
     expect(p.playing).toBe(true);
   });
 });
@@ -282,5 +282,86 @@ describe('cancelling speech (the count code cancels the speech engine)', () => {
     u[0]!.onend?.();
     cancelAllSpeech();
     expect(onEnd.mock.calls).toEqual([[true]]);
+  });
+});
+
+describe('countWordsDue, continuous', () => {
+  it('has no rests: words keep coming through what would be the 10 s gap, numbered by one clock', () => {
+    const due = countWordsDue(20_000, 31_000, true, undefined, true);
+    expect(due.length).toBeGreaterThan(15);
+    for (const d of due) expect(d.beat).toBe(((Math.floor(d.atMs / 545) % 4) + 1) as 1 | 2 | 3 | 4);
+  });
+  it('the old shape (with rests) is the default', () => {
+    expect(countWordsDue(20_100, 29_900, true)).toEqual([]);
+  });
+});
+
+describe('ClipPlayer: a play() that never settles does not keep the clip "playing" for ever', () => {
+  it('the watchdog is armed before play(): the clip ends, Live is unmuted, even if play() hangs', async () => {
+    vi.useFakeTimers();
+    const mutes: boolean[] = [];
+    const audio = { onended: null, onerror: null, pause: () => undefined, duration: NaN, play: () => new Promise<void>(() => undefined) };
+    const p = new ClipPlayer({
+      fetch: async () => ({ ok: true, blob: async () => new Blob(['x']) }) as Response,
+      createAudio: () => audio as never,
+      objectUrl: { create: () => 'blob:x', revoke: () => undefined },
+      speak: () => () => undefined,
+      muteLive: (m: boolean) => void mutes.push(m),
+      onClipEnded: () => undefined,
+      onPlayed: () => undefined,
+    } as never);
+    void p.play({ line: 'START', lang: 'en' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.playing).toBe(true);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(p.playing).toBe(false);
+    expect(mutes.at(-1)).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
+describe('ClipDuckCap: the spoken count is never silenced for longer than the clip plus 2 s (12 s when its length is unknown)', () => {
+  it('known length: capped at length + 2 s', () => {
+    const c = new ClipDuckCap();
+    expect(c.active(true, 1, 4000, 0)).toBe(true);
+    expect(c.active(true, 1, 4000, 5900)).toBe(true);
+    expect(c.active(true, 1, 4000, 6100)).toBe(false);
+  });
+  it('unknown length: 12 s', () => {
+    const c = new ClipDuckCap();
+    expect(c.active(true, 1, null, 0)).toBe(true);
+    expect(c.active(true, 1, null, 11_900)).toBe(true);
+    expect(c.active(true, 1, null, 12_100)).toBe(false);
+  });
+  it('a new clip (new key) starts a new allowance; nothing playing resets it', () => {
+    const c = new ClipDuckCap();
+    c.active(true, 1, null, 0);
+    expect(c.active(true, 2, null, 12_500)).toBe(true);
+    expect(c.active(false, 2, null, 13_000)).toBe(false);
+    expect(c.active(true, 2, null, 14_000)).toBe(true);
+  });
+});
+
+describe('Codex sequence A (browser): a confirming question is never aborted by another clip', () => {
+  it('a clip that arrives while the question plays waits behind it, and the question still counts as played', async () => {
+    const { deps, audio } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'ASK_STOP_BREATHING', lang: 'en', confirmationId: 7 });
+    await p.play({ line: 'KEEP_GOING', lang: 'en' }); // the late correction
+    expect(p.playing).toBe(true);
+    expect(deps.onClipEnded).not.toHaveBeenCalled(); // the question was not cut off
+    audio.onended?.(); // the question ends
+    expect(deps.onClipEnded).toHaveBeenCalledWith('ASK_STOP_BREATHING');
+    expect(deps.onPlayed).toHaveBeenCalledWith(7);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(deps.fetch).toHaveBeenCalledWith('/api/voice/en/KEEP_GOING'); // and only then does the queued clip play
+  });
+  it('an ordinary clip is still replaced by a newer one', async () => {
+    const { deps } = clipDeps();
+    const p = new ClipPlayer(deps);
+    await p.play({ line: 'START', lang: 'en' });
+    await p.play({ line: 'KEEP_GOING', lang: 'en' });
+    expect(deps.onClipEnded).toHaveBeenCalledWith('START');
   });
 });

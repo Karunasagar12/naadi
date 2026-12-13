@@ -24,9 +24,18 @@ export interface DueWord {
  * The beats that fall in (prevMs, nowMs] on the counting clock: nothing when `counting` is false and
  * nothing during the 10 s rests. Each burst restarts at "one". Pass prevMs = -1 for the first window.
  */
-export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, bpm = DEFAULT_BPM): DueWord[] {
+export function countWordsDue(prevMs: number, nowMs: number, counting: boolean, bpm = DEFAULT_BPM, continuous = false): DueWord[] {
   if (!counting || nowMs <= prevMs) return [];
   const period = periodMs(bpm);
+  if (continuous) {
+    // No rests: one unbroken clock, so the words never restart from 1 except on the beat that is "1".
+    const out: DueWord[] = [];
+    for (let k = Math.max(0, Math.floor(prevMs / period)); k * period <= nowMs; k++) {
+      const t = k * period;
+      if (t > prevMs && t <= nowMs) out.push({ beat: ((k % 4) + 1) as DueWord['beat'], atMs: t });
+    }
+    return out;
+  }
   const cycle = COUNT_ON_MS + COUNT_OFF_MS;
   const out: DueWord[] = [];
   for (let c = Math.max(0, Math.floor(prevMs / cycle)); c * cycle <= nowMs; c++) {
@@ -55,9 +64,12 @@ export function speechEngineBusy(): boolean {
   return typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending);
 }
 
-/** The count drops to 40% while a clip or the Live voice can be heard, and is never switched off. */
+/**
+ * One voice at a time: while a clip or the Live voice can be heard the SPOKEN count is silent, and it is back at full volume on the
+ * next beat when the speech ends. Only the sound is affected: the numbers on screen and the pace are one clock that never pauses.
+ */
 export function countVolume(a: { clip: boolean; live: boolean }): number {
-  return a.clip || a.live ? 0.4 : 1;
+  return a.clip || a.live ? 0 : 1;
 }
 
 export function speechVoiceFor(lang: Lang): SpeechSynthesisVoice | null {
@@ -169,13 +181,26 @@ const END_SLACK_MS = 3000;
  */
 export class ClipPlayer {
   playing = false;
+  /** Which play this is (changes with every clip), and the length of the one playing when it is known. */
+  token = 0;
+  durationMs: number | null = null;
   private current = 0;
   private abortActive: (() => void) | null = null;
+  /** The clip playing is a confirming question: nothing but a button may cut it off, so a clip that arrives waits here. */
+  private confirming = false;
+  private waiting: PlayEvent[] = [];
   constructor(private readonly d: ClipDeps) {}
 
   async play(ev: PlayEvent): Promise<void> {
+    if (this.playing && this.confirming) {
+      this.waiting.push(ev); // queued behind the question
+      return;
+    }
     this.abortActive?.(); // a new play stops the previous clip
+    this.confirming = ev.confirmationId !== undefined;
     const id = ++this.current;
+    this.token = id;
+    this.durationMs = null;
     this.playing = true;
     this.d.muteLive(true);
     let done = false;
@@ -192,10 +217,15 @@ export class ClipPlayer {
       if (url) this.d.objectUrl.revoke(url);
       if (id === this.current) {
         this.playing = false;
+        this.confirming = false;
         this.d.muteLive(false);
       }
       this.d.onClipEnded(ev.line);
       if (heard && ev.confirmationId !== undefined) this.d.onPlayed(ev.confirmationId);
+      if (id === this.current && this.waiting.length) {
+        const next = this.waiting.shift()!;
+        void this.play(next);
+      }
     };
     const abort = () => {
       // A line being spoken is cut off BEFORE Live is unmuted, so the two are never audible together.
@@ -226,6 +256,9 @@ export class ClipPlayer {
       audio = this.d.createAudio(url);
       audio.onended = () => finish(true);
       audio.onerror = fallback;
+      // The watchdog is armed BEFORE play(): a play() that never settles (a stalled load, a call banner) must not keep the clip
+      // "playing" (and the Live voice muted) for ever.
+      watchdog = setTimeout(abort, UNKNOWN_DURATION_MS + END_SLACK_MS);
       try {
         await audio.play();
       } catch {
@@ -235,9 +268,33 @@ export class ClipPlayer {
       }
       if (done) return;
       const ms = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : UNKNOWN_DURATION_MS;
+      if (id === this.current) this.durationMs = ms;
+      clearTimeout(watchdog);
       watchdog = setTimeout(abort, ms + END_SLACK_MS); // pauses the stalled clip first, then unmutes Live
     } catch {
       fallback();
     }
+  }
+}
+
+/** A duck's hard cap: a recorded clip is never allowed to silence the spoken count for longer than its known length plus 2 s (12 s if unknown). */
+export const DUCK_UNKNOWN_CAP_MS = 12_000;
+export const DUCK_SLACK_MS = 2000;
+
+export class ClipDuckCap {
+  private since: number | null = null;
+  private key = -1;
+  /** True while the clip may duck the count. Resets with every new clip (`key`) and when nothing plays. */
+  active(playing: boolean, key: number, durationMs: number | null, nowMs: number): boolean {
+    if (!playing) {
+      this.since = null;
+      return false;
+    }
+    if (this.since === null || key !== this.key) {
+      this.key = key;
+      this.since = nowMs;
+    }
+    const cap = durationMs !== null ? durationMs + DUCK_SLACK_MS : DUCK_UNKNOWN_CAP_MS;
+    return nowMs - this.since <= cap;
   }
 }

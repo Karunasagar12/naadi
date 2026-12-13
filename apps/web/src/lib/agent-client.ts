@@ -78,6 +78,15 @@ export interface ConnectDeps {
   muter?: MuterLike;
   /** The phone already began the count and the first instruction (Start was tapped): the server starts with compressions running. */
   cprRunning?: boolean;
+  /** The phone already played the calm opening line at the Start tap: the server does not say it again. */
+  opened?: boolean;
+  /** How long a failed or disconnected media path is tolerated before the screen is told the agent is down (default 5 s). */
+  downAfterMs?: number;
+  /**
+   * What the media path is doing, for the start machine (coach2-mode.ts): the peer connection's state right now, the remote audio
+   * really playing (its clock advanced, or a `playing` event), and playback blocked or refused.
+   */
+  onSignal?: (s: { kind: 'pc'; state: string } | { kind: 'playing' } | { kind: 'blocked' }) => void;
   /** The page was opened from a call link: the Live voice starts muted and is unmuted only by `floor` with holder `web`. */
   fromCall?: boolean;
   /** (fromCall) The floor was not handed over (ready refused, or no floor in time): the connection is closed, the page is silent. */
@@ -225,6 +234,30 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
       }
     }, 100);
   };
+  /** Reports once that the remote audio is actually playing: the element's own clock moved at least 300 ms, or it fired `playing`. */
+  let playingSignalled = false;
+  const signalPlaying = () => {
+    if (playingSignalled || closed) return;
+    playingSignalled = true;
+    d.onSignal?.({ kind: 'playing' });
+  };
+  const watchPlaying = () => {
+    if (!d.onSignal || playingSignalled) return;
+    try {
+      (d.audioEl as { addEventListener?: (n: string, f: () => void) => void }).addEventListener?.('playing', signalPlaying);
+    } catch {
+      /* no events: the clock check below still works */
+    }
+    const t0 = Number(d.audioEl.currentTime) || 0;
+    const started = Date.now();
+    const iv = setInterval(() => {
+      if (closed || playingSignalled || Date.now() - started > 30_000) return void clearInterval(iv);
+      if ((Number(d.audioEl.currentTime) || 0) - t0 >= 0.3) {
+        clearInterval(iv);
+        signalPlaying();
+      }
+    }, 100);
+  };
   let floorTimer: ReturnType<typeof setTimeout> | undefined;
   let floorFailed = false;
   /** The floor was handed to this page. It can arrive before the answer is applied, so it is state, not a timer's business. */
@@ -285,7 +318,11 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
   try {
     pc.ontrack = (e) => {
       d.audioEl.srcObject = e.streams?.[0] ?? new MediaStream([e.track]);
-      d.audioEl.play().then(watchMedia, () => d.onAudioBlocked?.());
+      d.audioEl.play().then(watchMedia, () => {
+        d.onAudioBlocked?.();
+        d.onSignal?.({ kind: 'blocked' });
+      });
+      watchPlaying();
     };
     // Order matters: tracks and the data channel exist before the offer is made.
     mic.getAudioTracks().forEach((t) => pc.addTrack(t, mic));
@@ -293,13 +330,14 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     // A dropped media path is the agent being down: the screen, the count and the buttons carry on.
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
+      d.onSignal?.({ kind: 'pc', state: st });
       if (st === 'failed' || st === 'disconnected') {
         if (downTimer === undefined && !reportedDown) {
           downTimer = setTimeout(() => {
             downTimer = undefined;
             reportedDown = true;
             d.onEvent({ event: 'listening', data: { status: 'agent_down' } });
-          }, 5000);
+          }, d.downAfterMs ?? 5000);
         }
       } else if (st === 'connected') {
         clearTimeout(downTimer);
@@ -316,7 +354,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const res = await d.fetch(`${base}/session`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang, ...(d.cprRunning ? { cprRunning: true } : {}) }),
+      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang, ...(d.cprRunning ? { cprRunning: true } : {}), ...(d.opened ? { opened: true } : {}) }),
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
