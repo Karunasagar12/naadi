@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
+import { chipStatus, actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, incidentForStart, initialView, joinFromParams, takeJoinFromAddress, leashTokenOf, liveRoute, isTextLang, Outbox, reduceView, playInOrder, whenIdle, runStart, startPolicy, countClock, carryOnStartsCount, screenFor, startedView, pressPlan, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -509,5 +509,15 @@ describe('a stop button is final (carryOnStartsCount)', () => {
     expect(carryOnStartsCount({ ...pre, counting: true, step: 'push' }, false, false)).toBe(false);
     expect(carryOnStartsCount({ ...pre, ended: true }, false, false)).toBe(false);
     expect(carryOnStartsCount(pre, false, true)).toBe(false);
+  });
+});
+
+describe('the Listening chip tells the truth (chipStatus)', () => {
+  it('on only when the server listens AND the microphone delivers; otherwise the listening-off state', () => {
+    expect(chipStatus({ ended: false, listening: 'on' }, false)).toBe('listening');
+    expect(chipStatus({ ended: false, listening: 'on' }, true)).toBe('cantHear'); // denied, muted, ended or silent microphone
+    expect(chipStatus({ ended: false, listening: 'off' }, false)).toBe('cantHear');
+    expect(chipStatus({ ended: false, listening: 'agent_down' }, false)).toBe('quiet');
+    expect(chipStatus({ ended: true, listening: 'on' }, true)).toBe('lost');
   });
 });
