@@ -115,7 +115,7 @@ describe('the machine does not start on a greeting', () => {
   });
 
   it('a collapse below the bar does not start it', async () => {
-    await caller('maybe someone fell', { choice: 'collapse_unclear', confidence: 0.6 });
+    await caller('maybe someone fell', { choice: 'collapse_unclear', confidence: 0.5 });
     expect(s.agentState.coach.phase).toBe('IDLE');
     expect(sms.sent).toHaveLength(0);
   });
@@ -266,5 +266,25 @@ describe('other emergencies, children and the awake patient', () => {
     expect(OPERATOR_LINES.en.opening).toBe("Naadi emergency coach. Tell me what's happened.");
     expect(OPERATOR_LINES.en.notA108).toBe("No. I'm an automated CPR coach. For an ambulance call 108.");
     for (const k of ['otherEmergency', 'childPatient', 'notA108'] as const) expect(OPERATOR_LINES.hi[k].length).toBeGreaterThan(10);
+  });
+});
+
+describe('the bars on a call', () => {
+  it('a collapse at 0.69 (the Decisions model is careful with "he is not waking up") starts the coaching and the text', async () => {
+    await caller('My husband has collapsed. He is not waking up', { choice: 'collapse_unclear', confidence: 0.69 });
+    expect(s.agentState.coach.phase).toBe('ASK_RESPONSIVE');
+    expect(sms.sent).toHaveLength(1);
+  });
+  it('a child at 0.67 is redirected; the model cannot end the call itself after the redirect', async () => {
+    await caller('My baby is not breathing', { choice: 'child', confidence: 0.67 });
+    expect(thinking().some((t) => t.includes(OPERATOR_LINES.en.childPatient))).toBe(true);
+    sock.emit({ type: 'session.delegation.created', delegation: { id: 'dEnd', type: 'delegation', target: 'responses' } });
+    sock.emit({ type: 'response.event', delegation_id: 'dEnd', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'cEnd', name: 'end_call', arguments: JSON.stringify({ reason: 'other_emergency' }) } } });
+    await flush();
+    expect(closing).toEqual([]);
+  });
+  it('wrong number needs the full bar to end the call', async () => {
+    await caller('is this the pizza shop', { choice: 'not_an_emergency', confidence: 0.7 });
+    expect(closing).toEqual([]);
   });
 });

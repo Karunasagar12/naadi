@@ -68,6 +68,8 @@ export const SPOKEN_COUNT_ALONE_MS = 8000;
 /** Before compressions every completed caller utterance gets a spoken reply: Live first, a recorded guiding line if Live has not spoken within this. */
 export const REPLY_WITHIN_MS = 3000;
 /** A call whose audio is never transcribed: a caller who was heard but has produced no transcript this long is treated as needing the steps. */
+/** The situation verdict a call acts on to start coaching or to redirect (a collapse, another emergency, a child). */
+export const CALL_START_MIN_CONFIDENCE = 0.6;
 export const NO_TRANSCRIPT_START_MS = 8000;
 /** On a call a timer-driven re-ask waits while the caller is speaking and this long after. */
 export const CALL_REASK_QUIET_MS = 2000;
@@ -1885,6 +1887,11 @@ export class AgentSession {
       return;
     }
     const reason = args.reason;
+    // After the server's own redirect the server decides when the call ends (one more exchange first).
+    if (this.redirected) {
+      this.replyToModel(callId, { ok: false, reason: 'wrong_phase', note: 'the app ends the call itself' }, gen);
+      return;
+    }
     if (reason !== 'not_emergency' && reason !== 'other_emergency') {
       this.refuseHere(callId, name, 'bad_arguments', 'end call refused: the call was malformed', gen);
       return;
@@ -2333,7 +2340,10 @@ export class AgentSession {
     this.noteVerdict(u.seq, ans.choice);
     this.convo('verdict', { seq: u.seq, question: 'situation', choice: ans.choice, confidence: ans.confidence });
     if (this.agent.callerSeq !== u.seq) return; // the caller has spoken again: that sentence has its own check
-    const bar = ans.confidence >= SITUATION_MIN_CONFIDENCE;
+    // On a call someone who says "he has collapsed" is taken at a lower bar than the web's: the cost of coaching a call that did not
+    // need it is small, the cost of silence is not. Ending a call still needs the full bar.
+    const bar = ans.confidence >= CALL_START_MIN_CONFIDENCE;
+    const endBar = ans.confidence >= SITUATION_MIN_CONFIDENCE;
     const down = bar && (ans.choice === 'collapse_unclear' || ans.choice === 'collapse_not_breathing');
     // After the one redirect the operator stays for one more exchange in case the person then collapses; otherwise it ends politely.
     if (this.redirected && !down) {
@@ -2353,7 +2363,7 @@ export class AgentSession {
       this.startCallMachine('direct yes to the question about a collapse');
       return;
     }
-    if (bar && ans.choice === 'not_an_emergency') this.endCallPolitely('not_emergency', ans);
+    if (endBar && ans.choice === 'not_an_emergency') this.endCallPolitely('not_emergency', ans);
   }
 
   /** Not a collapse of an adult: one calm redirect (the voice's own words, the written line as the fallback), no steps, no text. */
