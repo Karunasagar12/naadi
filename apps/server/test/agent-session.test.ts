@@ -2733,3 +2733,146 @@ describe('listen-fix: the microphone report', () => {
     expect(logs.filter((x) => x.evt === 'microphone')).toHaveLength(1);
   });
 });
+
+describe('Codex review of 544f542: escalation, stale guiding clips, the microphone line', () => {
+  const SIT = (choice: string, confidence = 0.9) => ({ name: 'situation', choice, confidence });
+  const guides = () => plays().filter((l) => l === 'GUIDE_RESPONSIVE' || l === 'GUIDE_BREATHING' || l === 'ASK_RESPONSIVE');
+  const compressions = () => s.ledgerLog.some((l) => l.tool === 'start_compressions' && l.accepted);
+  /** The Decisions verdict for the next utterance arrives only after `ms` (a slow verdict). */
+  const slowVerdict = (choice: string) => {
+    fake.decisions.length = 0;
+    fake.decisions.push(SIT(choice));
+  };
+
+  it('"he is awake and fine" after one unclear reply never starts compressions, even when its verdict is slow', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    slowVerdict('unclear');
+    await say("I don't know what to do");
+    await flush();
+    // the second sentence's verdict has NOT arrived yet when 3 s pass: the previous sentence's verdict must not be counted for it
+    fake.decisions.length = 0; // no verdict available for the second utterance yet
+    await say('he is awake and fine');
+    clock.advance(3500);
+    expect(compressions()).toBe(false);
+    slowVerdict('responsive_or_breathing');
+    await say('he is talking to me');
+    await flush();
+    clock.advance(5000);
+    expect(compressions()).toBe(false);
+  });
+
+  it('an answer between two unclear replies resets the count', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    for (const [t, v] of [["I don't know", 'unclear'], ['hmm let me see', 'not_an_emergency'], ['please help me', 'unclear']] as const) {
+      slowVerdict(v);
+      await say(t);
+      await flush();
+      clock.advance(3500);
+    }
+    expect(compressions()).toBe(false);
+  });
+
+  it('a failed verdict never counts as unclear', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    slowVerdict('unclear');
+    await say("I don't know what to do");
+    await flush();
+    fake.decisions.length = 0; // Decisions has nothing for the second one (down or too slow)
+    await say('please help me');
+    await flush();
+    clock.advance(10_000);
+    expect(compressions()).toBe(false);
+  });
+
+  it('an utterance of fewer than 4 characters never counts', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    for (const t of ['I do not know what', 'uh']) {
+      slowVerdict('unclear');
+      await say(t);
+      await flush();
+      clock.advance(3500);
+    }
+    expect(compressions()).toBe(false);
+  });
+
+  it('two verdicts that are unclear start compressions, once per session', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    for (const t of ["I don't know what to do", 'please help me']) {
+      slowVerdict('unclear');
+      await say(t);
+      await flush();
+      clock.advance(3500);
+    }
+    expect(compressions()).toBe(true);
+    expect(s.ledgerLog.filter((l) => l.tool === 'start_compressions' && l.accepted)).toHaveLength(1);
+  });
+
+  it('never after the person was reported awake or breathing', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    slowVerdict('responsive_or_breathing');
+    await say('he is awake');
+    await flush();
+    clock.advance(3500);
+    for (const t of ["I don't know what to do", 'please help me']) {
+      slowVerdict('unclear');
+      await say(t);
+      await flush();
+      clock.advance(3500);
+    }
+    expect(compressions()).toBe(false);
+  });
+
+  it('guiding and re-ask clips still queued when compressions start are dropped', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await begin();
+    await say("I don't know what to do");
+    clock.advance(3200); // the guiding clip is sent
+    expect(plays()).toContain('GUIDE_RESPONSIVE');
+    await say('hmm');
+    clock.advance(3200); // a second one is queued behind the first (still playing)
+    await tool('start_compressions');
+    s.onClipEnded('GUIDE_RESPONSIVE');
+    clock.advance(10_000);
+    expect(plays().filter((l) => l === 'GUIDE_RESPONSIVE')).toHaveLength(1);
+  });
+
+  it('a guiding clip never plays inside a confirm window', async () => {
+    make({ agentTimeoutMs: 60_000 });
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    (s as any).playClip('GUIDE_BREATHING');
+    (s as any).playClip('ASK_RESPONSIVE');
+    s.onClipEnded('ASK_STOP_BREATHING');
+    clock.advance(3000);
+    expect(plays().filter((l) => l === 'GUIDE_BREATHING' || l === 'ASK_RESPONSIVE')).toHaveLength(0);
+  });
+
+  it('the "I can\'t hear you" line plays at most once per 30 s however the states alternate', async () => {
+    await begin();
+    s.onClipEnded('ASK_RESPONSIVE');
+    for (let i = 0; i < 3; i++) {
+      s.onMic('muted');
+      if (s.playingClip) s.onClipEnded(s.playingClip);
+      s.onMic('ok');
+    }
+    expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(1);
+    clock.advance(31_000);
+    s.onMic('ended');
+    expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(2);
+  });
+
+  it('never during a confirming question or its window', async () => {
+    await toCpr();
+    await say('he is breathing now');
+    expect(lastState().phase).toBe('CONFIRM_BREATHING');
+    s.onMic('muted');
+    expect(plays().filter((l) => l === 'NO_VOICE')).toHaveLength(0);
+  });
+});

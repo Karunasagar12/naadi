@@ -225,7 +225,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     if (!openai) return reply.code(503).send({ reason: 'agent_unavailable' });
     const hub = hubFor(inc.id);
     // Too close to the purge: the incident would vanish under the session.
-    if (inc.createdAt + ctx.config.retentionMs - PURGE_MARGIN_MS < now()) return reply.code(503).send({ reason: 'agent_unavailable' });
+    if (inc.createdAt + ctx.config.retentionMs - PURGE_MARGIN_MS <= now()) return reply.code(503).send({ reason: 'agent_unavailable' });
     // A call holds the floor: the screen joins as a prepared session and waits, listened to by no one, until it is ready.
     const call = hub.session;
     if (call && call.floor === 'call' && call.live && !hub.reviving) {

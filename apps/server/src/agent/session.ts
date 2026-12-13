@@ -68,6 +68,8 @@ export const REPLY_WITHIN_MS = 3000;
 /** Clips that ask or prompt again (never a correction, never a confirming question) wait while the Live voice is talking, up to this long. */
 const PROMPT_CLIPS: readonly LineId[] = ['ASK_RESPONSIVE', 'ASK_BREATHING', 'GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'NO_MATCH', 'NO_VOICE', 'CONSCIOUS'];
 const VOICE_WAIT_MAX_MS = 6000;
+/** Guiding and re-ask clips belong to the questions before compressions: once they run, or inside a confirm window, they are dropped. */
+const REASK_CLIPS: readonly LineId[] = ['GUIDE_RESPONSIVE', 'GUIDE_BREATHING', 'ASK_RESPONSIVE', 'ASK_BREATHING'];
 /**
  * A text session's confirm window (the machine's is 7 s, counted from when the question's clip ends). The caller's reply is
  * only seen once Scribe has finalised it, about 0.8 s after they stop; in the Tamil run a 3.3 s reply that began 2 s after the
@@ -355,8 +357,12 @@ export class AgentSession {
   /** Caller utterances before compressions: when each ended and how it was answered (for the log and the 3 s rule). */
   private utts = new Map<number, { phase: Phase; endedAt: number; chars: number; durMs: number; via?: 'live' | 'clip'; ms?: number; logged: boolean }>();
   private lastAnswerMs = 0;
-  private unclearStreak = 0;
-  private lastSituation: string | null = null;
+  /** The latest from-caller utterances before compressions, with the verdict on each (null until ITS verdict arrives). */
+  private recentUtts: Array<{ seq: number; chars: number; unclear: boolean | null }> = [];
+  /** The caller said the person is awake or breathing: compressions are never started on "unclear" replies after that. */
+  private awakeReported = false;
+  private escalated = false;
+  private lastMicClipAt = -Infinity;
   private micBad: string | null = null;
   private voiceWaitSince: number | null = null;
   /** The opening question went out as a clip before the browser's stream was open: the first stream to connect is told. */
@@ -1953,6 +1959,8 @@ export class AgentSession {
     const now = this.d.now();
     const phase = this.agent.coach.phase;
     this.utts.set(seq, { phase, endedAt: now, chars: u.text.length, durMs: Math.max(0, u.endedAt - u.at), logged: false });
+    this.recentUtts.push({ seq, chars: u.text.trim().length, unclear: null });
+    if (this.recentUtts.length > 6) this.recentUtts.shift();
     this.setT(() => this.logUtt(seq, this.utts.get(seq)?.via ?? 'none'), 8000);
     if (phase !== 'LISTEN' && phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING') return;
     // The caller has the floor: a timer-driven re-ask starts counting again after this, so it cannot talk over the reply.
@@ -1963,22 +1971,36 @@ export class AgentSession {
     this.setT(() => this.checkReplied(seq, phase), REPLY_WITHIN_MS);
   }
 
-  /** 3 s after the utterance: Live has produced no audio, so the recorded guiding line plays. Two unclear utterances in a row move on the safe way. */
+  /** An utterance's OWN verdict arrived (keyed by its seq, so an older one never overwrites a newer one). */
+  private noteVerdict(seq: number, choice: string): void {
+    const e = this.recentUtts.find((x) => x.seq === seq);
+    if (choice === 'responsive_or_breathing') this.awakeReported = true;
+    if (!e) return;
+    e.unclear = choice === 'unclear' || choice === 'collapse_unclear';
+    this.maybeEscalate();
+  }
+
+  /**
+   * Two unclear replies in a row start compressions (the safe mistake), once per session. Only the two most recent from-caller
+   * utterances count, each with a verdict of its own that says unclear and at least 4 characters of words; a pending or failed
+   * verdict never counts, an answer resets it, and never after the person was reported awake or breathing.
+   */
+  private maybeEscalate(): void {
+    if (this.escalated || this.awakeReported || this.closed) return;
+    const phase = this.agent.coach.phase;
+    if (phase !== 'LISTEN' && phase !== 'ASK_RESPONSIVE' && phase !== 'ASK_BREATHING') return;
+    const [a, b] = this.recentUtts.slice(-2);
+    if (!a || !b || a.unclear !== true || b.unclear !== true || a.chars < 4 || b.chars < 4) return;
+    this.escalated = true;
+    const out = this.serverTool({ tool: 'start_compressions' }, 'two unclear replies in a row: starting compressions is the safe mistake');
+    if (out.accepted) this.hint('Compressions are starting now because you could not tell what is happening. Say one short sentence: put both hands on the centre of the chest and push hard and fast with the count. Do not count aloud.');
+  }
+
+  /** 3 s after the utterance: Live has produced no audio, so the recorded guiding line plays. */
   private checkReplied(seq: number, phase: Phase): void {
-    if (this.closed) return;
-    if (this.agent.coach.phase !== phase) this.unclearStreak = 0;
-    if (this.agent.coach.phase !== phase || this.agent.callerSeq !== seq) return;
+    if (this.closed || this.agent.coach.phase !== phase || this.agent.callerSeq !== seq) return;
     const r = this.utts.get(seq);
     const spoke = r?.via !== undefined || this.clipPlaying !== null || this.clipQueue.length > 0;
-    // Only an utterance that did not move the call on counts as unclear; a wrong number or an answer is never pushed into compressions.
-    const unclear = this.lastSituation === null || this.lastSituation === 'unclear' || this.lastSituation === 'collapse_unclear';
-    this.unclearStreak = unclear ? this.unclearStreak + 1 : 0;
-    if (this.unclearStreak >= 2 && (this.lastSituation === 'unclear' || this.lastSituation === 'collapse_unclear')) {
-      this.unclearStreak = 0;
-      const out = this.serverTool({ tool: 'start_compressions' }, 'two unclear replies in a row: starting compressions is the safe mistake');
-      if (out.accepted) this.hint('Compressions are starting now because you could not tell what is happening. Say one short sentence: put both hands on the centre of the chest and push hard and fast with the count. Do not count aloud.');
-      return;
-    }
     if (!spoke) this.playClip(phase === 'ASK_BREATHING' ? 'GUIDE_BREATHING' : 'GUIDE_RESPONSIVE');
   }
 
@@ -1999,7 +2021,13 @@ export class AgentSession {
     this.setListening('off');
     // Digital silence alone is not proof (a quiet caller on a noise-gated phone): the chip and the log say so, but the spoken line is for a
     // microphone the phone has muted, ended or refused.
-    if (state !== 'dead' && !this.transport && this.textBrain === null && !this.clipPlaying) this.playClip('NO_VOICE');
+    // At most once per 30 s (states can alternate), never inside a confirming question or its window, never on a phone call.
+    const now = this.d.now();
+    const confirming = isConfirmPhase(this.agent.coach.phase) || this.clipPlaying?.confirmationId !== undefined;
+    if (state !== 'dead' && !this.transport && this.textBrain === null && !this.clipPlaying && !confirming && now - this.lastMicClipAt >= 30_000) {
+      this.lastMicClipAt = now;
+      this.playClip('NO_VOICE');
+    }
   }
 
   // ---------- the free-flowing middle (web coach, English and Hindi) ----------
@@ -2115,6 +2143,7 @@ export class AgentSession {
 
   /** A recorded clip played by the server, queued like any other, whatever the fixed-lines mode. */
   private playClip(line: LineId): void {
+    if (REASK_CLIPS.includes(line) && this.reaskObsolete()) return;
     if (this.transport) {
       // A call has no browser to play a clip: the Live voice reads the same line exactly, and it is never a confirming question.
       const text = lineText(this.lang, line);
@@ -2182,7 +2211,7 @@ export class AgentSession {
       }
     }
     // Dropped if the caller has spoken again since (a late verdict on an older sentence), or the phase moved on.
-    if (ans) this.lastSituation = ans.choice;
+    if (ans) this.noteVerdict(u.seq, ans.choice);
     if (!ans || this.closed || !PRE_CPR.includes(this.agent.coach.phase) || this.agent.callerSeq !== u.seq) return;
     if (ans.confidence < SITUATION_MIN_CONFIDENCE) return;
     if (ans.choice === 'collapse_not_breathing') {
@@ -2349,7 +2378,12 @@ export class AgentSession {
     if (stale.length) this.clipQueue = this.clipQueue.filter((c) => !stale.includes(c.line));
   }
 
+  private reaskObsolete(): boolean {
+    return this.freeFlow() && (this.agent.coach.beatOn || isConfirmPhase(this.agent.coach.phase));
+  }
+
   private nextClip(): void {
+    if (this.reaskObsolete()) this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !REASK_CLIPS.includes(c.line));
     // After compressions started the spoken count gets 8 s to itself between instruction clips. A confirming question
     // (always first in the queue) and every other clip are never held.
     // A held instruction is stale once the phase has moved on from plain compressions (a stop question is open, or they stopped):
@@ -2564,6 +2598,7 @@ export class AgentSession {
         if (phase === 'CPR' && this.clipPlaying?.line !== 'KEEP_GOING' && !this.clipQueue.some((c) => c.line === 'KEEP_GOING')) this.playClip('KEEP_GOING');
       }
       this.armFlow();
+      if (this.reaskObsolete()) this.clipQueue = this.clipQueue.filter((c) => c.confirmationId !== undefined || !REASK_CLIPS.includes(c.line));
       if (!this.agent.coach.beatOn) this.instrThisCpr = false;
       if (!guardedPhase(phase)) {
         // Words from before are not judged against the new phase.
