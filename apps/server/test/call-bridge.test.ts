@@ -30,9 +30,11 @@ let ended: string[];
 let bridge: CallBridge;
 let incidentId: string;
 let sms: FakeSms;
+let lines: string[];
 
 function rig(o: { maxMs?: number; reconnectMs?: number; noVoice?: boolean } = {}) {
   sms = fakeSms();
+  lines = [];
   clock = makeClock();
   fake = fakeOpenAI();
   vobiz = fakeVobiz();
@@ -49,7 +51,7 @@ function rig(o: { maxMs?: number; reconnectMs?: number; noVoice?: boolean } = {}
     operator: new Operator({ publicUrl: 'https://naadi.example', sms, phone: () => '+919876501234', incidentId, incidentToken: 'tk', linkTimeoutMs: 40_000 }),
     callId: 'C1',
     liveConfig: (format: LiveFormat) => ({ model: 'gpt-live-1.1', audio: { format: format === 'pcmu' ? { type: 'audio/pcmu', rate: 8000 } : { type: 'audio/pcm', rate: 24000 } } }),
-    opening: 'Emergency line. Tell me what happened.',
+    opening: "Emergency line. Tell me what's happened.",
     sendToVobiz: (t) => void toVobiz.push(t),
     endVobiz: () => void vobizClosed++,
     now: clock.now,
@@ -59,6 +61,8 @@ function rig(o: { maxMs?: number; reconnectMs?: number; noVoice?: boolean } = {}
     ...(o.noVoice ? {} : { noVoiceMs: 1e12 }),
     reconnectMs: o.reconnectMs ?? 20_000,
     onEnded: (r) => void ended.push(r),
+    log: (l) => void lines.push(l),
+    tag: 'abc12345',
   });
 }
 beforeEach(() => {
@@ -99,14 +103,17 @@ describe('the call bridge: audio both ways', () => {
     expect(agent.live).toBe(true);
   });
 
-  it('the operator\'s opening line is asked of the Live voice once both the call and Live are up', async () => {
+  it('the opening is a hint for the voice\'s own greeting once both the call and Live are up, and the written line only if the voice is silent for 2.5 s', async () => {
     await bridge.start();
-    expect(live().sent.some((m) => String(m.content).includes('Emergency line. Tell me what happened.'))).toBe(false);
+    expect(live().sent.some((m) => String(m.content).includes('Emergency line'))).toBe(false);
     bridge.onVobizMessage(START);
-    const opens = live().sent.filter((m) => m.type === 'session.instructions.append' && String(m.content).includes('Emergency line. Tell me what happened.'));
-    expect(opens).toHaveLength(1);
+    const hints = live().sent.filter((m) => m.type === 'session.thinking.append' && String(m.content).includes("Emergency line. Tell me what's happened."));
+    expect(hints).toHaveLength(1);
     bridge.onVobizMessage(START);
     expect(live().sent.filter((m) => String(m.content ?? '').includes('Emergency line'))).toHaveLength(1);
+    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes('Emergency line'))).toBe(false);
+    clock.advance(2600);
+    expect(live().sent.some((m) => m.type === 'session.instructions.append' && String(m.content).includes("Read the following exactly") && String(m.content).includes('Emergency line'))).toBe(true);
   });
 
   it('forwards each caller frame to Live as input audio, unchanged', async () => {
@@ -540,7 +547,7 @@ describe('the call dropping with compressions running and no screen', () => {
     bridge.onVobizClosed();
     await flush();
     expect(sms.sent).toHaveLength(1);
-    expect(sms.sent[0]!.body).toMatch(/^The call dropped\. Tap to keep going: https:\/\/naadi\.example\/coach2#i=/);
+    expect(sms.sent[0]!.body).toMatch(/^Call dropped\. Open: https:\/\/naadi\.example\/coach2#i=/);
     expect(agent.agentState.coach.beatOn).toBe(true);
     expect(agent.ledgerLog.some((e) => e.summary.startsWith('call_dropped'))).toBe(true);
   });
@@ -550,12 +557,12 @@ describe('the call dropping with compressions running and no screen', () => {
     live().drop();
     await flush();
     expect(ended).toEqual(['agent_lost_on_call']);
-    expect(sms.sent.filter((m) => m.body.startsWith('The call dropped.'))).toHaveLength(1);
+    expect(sms.sent.filter((m) => m.body.startsWith('Call dropped.'))).toHaveLength(1);
   });
   it('the call cap: the same', async () => {
     await pushing();
     clock.advance(25 * 60_000);
-    expect(sms.sent.filter((m) => m.body.startsWith('The call dropped.'))).toHaveLength(1);
+    expect(sms.sent.filter((m) => m.body.startsWith('Call dropped.'))).toHaveLength(1);
   });
   it('a handover is not a drop', async () => {
     await pushing();
@@ -666,5 +673,95 @@ describe('the call ending and Live failing', () => {
     silence(3100);
     await done;
     expect(vobiz.hangups).toEqual(['C1']);
+  });
+});
+
+
+describe('call events in the log: one INFO line each, with the call\'s short id, and nothing the caller said', () => {
+  const caller = (ms: number, buf = LOUD) => {
+    for (let t = 0; t < ms; t += 20) {
+      bridge.onVobizMessage(media(buf));
+      clock.advance(20);
+    }
+  };
+  const callerQuiet = (ms: number) => caller(ms, QUIET);
+
+  it('stream_started, live_ready, first_operator_audio, then ended with the reason and the seconds', async () => {
+    expect(await bridge.start()).toBe(true);
+    clock.advance(300);
+    bridge.onVobizMessage(START);
+    clock.advance(1000);
+    live().emitAudio(LOUD);
+    clock.advance(4000);
+    bridge.end('operator_ended');
+    expect(lines).toEqual([
+      'call abc12345 stream_started',
+      'call abc12345 first_operator_audio ms=1000',
+      'call abc12345 ended reason=operator_ended total_s=5',
+    ]);
+  });
+
+  it('a caller turn: its length, the time until the operator began to reply, and whether it was live or a fallback line', async () => {
+    await up();
+    live().emitAudio(LOUD); // the opening
+    clock.advance(40);
+    silence(1500);
+    caller(1000);
+    callerQuiet(900); // the turn ends 700 ms after the last loud frame
+    clock.advance(300);
+    live().emitAudio(LOUD);
+    const t1 = lines.find((l) => l.includes('caller_turn'))!;
+    expect(t1).toMatch(/^call abc12345 caller_turn dur_ms=9\d\d reply_ms=\d+ reply=live$/);
+    caller(500);
+    callerQuiet(900);
+    bridge.noteFallback();
+    clock.advance(100);
+    live().emitAudio(LOUD);
+    expect(lines.filter((l) => l.includes('caller_turn'))[1]).toContain('reply=fallback');
+    caller(500);
+    callerQuiet(800);
+    clock.advance(100);
+    live().emitAudio(LOUD);
+    expect(lines.filter((l) => l.includes('caller_turn'))[2]).toContain('reply=live');
+  });
+
+  it('a turn that began before the operator replied to the last one has no reply', async () => {
+    await up();
+    caller(600);
+    callerQuiet(900);
+    caller(400);
+    expect(lines.some((l) => /caller_turn dur_ms=\d+ reply_ms=none reply=none/.test(l))).toBe(true);
+  });
+
+  it('log lines carry no caller words, no phone number and no call id', async () => {
+    await up();
+    live().emitAudio(LOUD);
+    live().emit({ type: 'session.output_transcript.delta', delta: ' he is not breathing 9198765' });
+    clock.advance(5000);
+    bridge.end('call_closed');
+    for (const l of lines) expect(l).not.toMatch(/breathing|9198|C1\b/);
+  });
+
+  it('barge-in: sustained caller speech over operator audio still queued clears it at Vobiz', async () => {
+    await up();
+    for (let i = 0; i < 100; i++) live().emitAudio(LOUD); // 2 s of audio streamed ahead of real time
+    const before = clears().length;
+    caller(400);
+    expect(clears().length).toBe(before + 1);
+    expect(lines).toContain('call abc12345 barge_in');
+    // frames of the old reply still in flight are dropped for a moment, newer ones are heard again
+    const n = plays().length;
+    live().emitAudio(LOUD);
+    expect(plays().length).toBe(n);
+    clock.advance(400);
+    live().emitAudio(LOUD);
+    expect(plays().length).toBe(n + 1);
+  });
+
+  it('a quiet caller (line noise below the speech level) never barges in', async () => {
+    await up();
+    for (let i = 0; i < 100; i++) live().emitAudio(LOUD);
+    caller(1000, ulawEncode(new Int16Array(160).fill(300)));
+    expect(lines).not.toContain('call abc12345 barge_in');
   });
 });

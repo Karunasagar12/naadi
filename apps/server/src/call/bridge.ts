@@ -1,8 +1,8 @@
 import type { Lang, LineId } from '@naadi/core';
 import type { LiveCallSocket, OpenAIClient } from '../agent/openai.js';
-import { readExactly } from '../agent/prompts.js';
+import { openingHint, readExactly } from '../agent/prompts.js';
 import type { AgentSession, AgentTimers } from '../agent/session.js';
-import type { AgentTransport, OperatorHooks } from '../agent/transport.js';
+import { OWN_WORDS_GRACE_MS, type AgentTransport, type OperatorHooks } from '../agent/transport.js';
 import { bufferToPcm, downsample24to8, pcmToBuffer, peak, ulawDecode, ulawEncode, upsample8to24 } from './g711.js';
 import { operatorLines } from './operator-lines.js';
 import type { VobizClient } from './vobiz.js';
@@ -50,7 +50,20 @@ export interface CallBridgeDeps {
   /** The stream is closed if no valid `start` arrives this long after it opened (default 2 s). */
   startWaitMs?: number;
   onEnded?: (reason: string) => void;
+  /** One INFO line per call event (never a transcript, a number or a value). Optional. */
+  log?: (line: string) => void;
+  /** A short id for this call in the log lines (derived from the call id, never the id itself). */
+  tag?: string;
 }
+
+/** The caller's own voice, on the inbound frames: how loud counts as speech, and how long a pause ends a turn. */
+export const CALLER_LOUD = 0.04;
+export const CALLER_TURN_GAP_MS = 700;
+/** Sustained caller speech this long over operator audio that is still queued at Vobiz: the queue is cleared (barge-in). */
+export const BARGE_IN_MS = 240;
+/** After a barge-in clear, operator frames already in flight are dropped for this long. */
+export const BARGE_DROP_MS = 350;
+
 
 /** At least this share of a line's words, in order, must be in what the Live voice said for it to be that line. */
 export const LINE_MATCH = 0.8;
@@ -110,6 +123,31 @@ export class CallBridge implements AgentTransport {
   /** How many characters have been trimmed off the front of `transcript`, so a line's start stays comparable. */
   private trimmed = 0;
   private closing: { resolve: () => void } | null = null;
+  // ----- call log and the caller's turns
+  private streamAt = 0;
+  private firstAudioLogged = false;
+  private callerTurn: { start: number; lastLoud: number; loudMs: number; barged: boolean } | null = null;
+  /** A finished caller turn waiting for the operator's first audio after it. */
+  private awaiting: { dur: number; endAt: number } | null = null;
+  private fallbackUsed = false;
+  private dropUntil = 0;
+
+  /** One call event line: `call <tag> <event> k=v ...`. Values are numbers or plain words, never text the caller said. */
+  event(name: string, fields: Record<string, string | number> = {}): void {
+    const l = this.d.log;
+    if (!l) return;
+    try {
+      const kv = Object.entries(fields).map(([k, v]) => `${k}=${typeof v === 'string' ? v.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 40) : v}`).join(' ');
+      l(`call ${this.d.tag ?? '-'} ${name}${kv ? ' ' + kv : ''}`);
+    } catch {
+      /* logging never breaks a call */
+    }
+  }
+
+  /** The session sent a written line because the voice produced nothing in time: the next reply is a fallback. */
+  noteFallback(): void {
+    this.fallbackUsed = true;
+  }
 
   constructor(private readonly d: CallBridgeDeps) {
     this.startedAt = d.now();
@@ -135,6 +173,7 @@ export class CallBridge implements AgentTransport {
       return false;
     }
     this.sock = r.sock;
+    if (this.streamAt) this.event('live_ready', { ms: this.d.now() - this.streamAt });
     try {
       this.d.agent.startCall(r.sock, this, { sessionId: r.id, maxMs: this.d.maxMs, ...(this.d.operator ? { operator: this.d.operator } : {}) });
     } catch {
@@ -187,10 +226,16 @@ export class CallBridge implements AgentTransport {
   private greet(): void {
     if (this.greeted || !this.streamId || !this.sock || this.finished) return;
     this.greeted = true;
-    this.sock.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(this.d.opening) });
-    // The opening goes through the same hearing check as every fixed line. And a call where Live never speaks is a call
-    // the caller will redial: it is ended rather than left in silence.
-    this.sayFixed('GREETING', 'en', this.d.opening).catch(() => {});
+    // The opening is the voice's own short greeting (the written line is only an example of it, and the fallback if
+    // the voice has produced nothing within the grace): a person picks up, they do not read.
+    this.sock.send({ type: 'session.thinking.append', delegation_id: null, content: openingHint(this.d.opening) });
+    this.sayFixed('GREETING', 'en', this.d.opening, {
+      graceMs: OWN_WORDS_GRACE_MS,
+      onSilent: () => {
+        this.fallbackUsed = true;
+        this.sock?.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(this.d.opening) });
+      },
+    }).catch(() => {});
     this.armVoice();
   }
 
@@ -218,6 +263,8 @@ export class CallBridge implements AgentTransport {
           return;
         }
         this.streamId = m.streamId;
+        this.streamAt = this.d.now();
+        this.event('stream_started');
         if (this.startH != null) this.d.timers.clear(this.startH);
         this.startH = null;
         this.greet();
@@ -225,6 +272,7 @@ export class CallBridge implements AgentTransport {
         // Nothing reaches Live until a valid start has been seen: otherwise the caller could be heard but never answered.
         const s = this.sock;
         if (!s || !this.streamId || m.payload.length === 0) return;
+        this.watchCaller(m.payload);
         s.sendAudio(this.format === 'pcmu' ? m.payload : pcmToBuffer(upsample8to24(ulawDecode(m.payload))));
       }
     } catch {
@@ -239,15 +287,67 @@ export class CallBridge implements AgentTransport {
 
   // ---------- the Live side ----------
 
+  /** The caller's inbound frames: where their turns begin and end, and barge-in over operator audio still queued. */
+  private watchCaller(ulaw: Buffer): void {
+    const t = this.d.now();
+    const loud = peak(ulaw) > CALLER_LOUD;
+    const cur = this.callerTurn;
+    if (cur && t - cur.lastLoud > CALLER_TURN_GAP_MS) this.endCallerTurn();
+    if (!loud) return;
+    if (!this.callerTurn) {
+      // A turn that began before the operator answered the last one: that reply never came.
+      if (this.awaiting) {
+        this.event('caller_turn', { dur_ms: this.awaiting.dur, reply_ms: 'none', reply: 'none' });
+        this.awaiting = null;
+      }
+      this.callerTurn = { start: t, lastLoud: t, loudMs: 0, barged: false };
+      this.fallbackUsed = false; // a fallback line counts for the reply to the turn that was open when it was sent
+    }
+    const turn = this.callerTurn;
+    turn.lastLoud = t;
+    turn.loudMs += ulaw.length / 8;
+    // Barge-in: the caller talks over a voice whose audio is still queued at Vobiz. Live stops generating by itself, but
+    // what it already streamed would play on for seconds: clear it now, and drop what is still in flight.
+    if (!turn.barged && turn.loudMs >= BARGE_IN_MS && this.streamId && this.playEnd > t + 150) {
+      turn.barged = true;
+      this.playEnd = t;
+      this.dropUntil = t + BARGE_DROP_MS;
+      this.d.sendToVobiz(this.d.vobiz.clear(this.streamId));
+      this.event('barge_in');
+    }
+  }
+
+  private endCallerTurn(): void {
+    const c = this.callerTurn;
+    this.callerTurn = null;
+    if (!c) return;
+    this.awaiting = { dur: Math.round(c.lastLoud - c.start), endAt: c.lastLoud };
+  }
+
+  /** Loud operator audio went out. */
+  private operatorLoud(): void {
+    const t = this.d.now();
+    if (!this.firstAudioLogged && this.streamAt) {
+      this.firstAudioLogged = true;
+      this.event('first_operator_audio', { ms: t - this.streamAt });
+    }
+    if (this.callerTurn && t - this.callerTurn.lastLoud > CALLER_TURN_GAP_MS) this.endCallerTurn();
+    if (this.awaiting && !this.callerTurn) {
+      this.event('caller_turn', { dur_ms: this.awaiting.dur, reply_ms: Math.round(t - this.awaiting.endAt), reply: this.fallbackUsed ? 'fallback' : 'live' });
+      this.awaiting = null;
+    }
+  }
+
   private onLiveAudio(from: LiveCallSocket, audio: Buffer): void {
     try {
       if (this.finished || from !== this.sock || audio.length === 0) return;
       const ulaw = this.format === 'pcmu' ? audio : ulawEncode(downsample24to8(bufferToPcm(audio)));
-      if (this.d.now() < this.mutedUntil || !this.streamId) return;
+      if (this.d.now() < this.mutedUntil || this.d.now() < this.dropUntil || !this.streamId) return;
       this.d.sendToVobiz(this.d.vobiz.play(this.streamId, ulaw));
       // 8 kHz mu-law is one byte per 1/8 ms: when this frame will have been played, behind everything already queued.
       this.playEnd = Math.max(this.d.now(), this.playEnd) + ulaw.length / 8;
       if (peak(ulaw) > LOUD) {
+        this.operatorLoud();
         for (const say of this.says) say.loudMs += ulaw.length / 8;
         this.heardLoud(this.playEnd);
       }
@@ -298,7 +398,7 @@ export class CallBridge implements AgentTransport {
 
   // ---------- AgentTransport ----------
 
-  sayFixed(_line: LineId, _lang: Lang, text: string): Promise<void> {
+  sayFixed(_line: LineId, _lang: Lang, text: string, own?: { graceMs: number; onSilent: () => void }): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const t = this.d.now();
       // Asking for a line clears what the caller was about to hear and restarts the playout clock, and any line still
@@ -328,6 +428,17 @@ export class CallBridge implements AgentTransport {
         say.reject();
       }, START_WITHIN_MS);
       this.says.push(say);
+      if (own) {
+        // The voice has the grace to start in its own words; if it has not by then the written line is read instead.
+        const g = this.d.timers.set(() => {
+          if (!say.started && this.says.includes(say) && !this.finished) own.onSilent();
+        }, own.graceMs);
+        const done = () => this.d.timers.clear(g);
+        const r0 = say.resolve;
+        say.resolve = () => { done(); r0(); };
+        const j0 = say.reject;
+        say.reject = (why?: string) => { done(); j0(why); };
+      }
     });
   }
 
@@ -394,6 +505,7 @@ export class CallBridge implements AgentTransport {
    */
   async closeWithLine(text: string, maxMs: number, reason = 'handover'): Promise<void> {
     if (this.finished) return;
+    if (reason === 'handover') this.event('handover');
     const sock = this.sock;
     if (!sock) return this.end(reason);
     sock.send({ type: 'session.instructions.append', delegation_id: null, content: readExactly(text) });
@@ -419,6 +531,7 @@ export class CallBridge implements AgentTransport {
   private finish(reason: string): void {
     if (this.finished) return;
     this.finished = true;
+    this.event('ended', { reason, total_s: Math.round((this.d.now() - this.startedAt) / 1000) });
     const sock = this.sock;
     this.sock = null;
     for (const s of this.says.splice(0)) {
