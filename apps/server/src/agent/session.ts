@@ -52,6 +52,8 @@ import type { AgentTransport, Floor, OperatorHooks } from './transport.js';
 /** How long the agent has to answer a caller utterance before the keyword coach takes the turn (AGENT_TIMEOUT_MS). The reasoning model takes 2.5 to 4 s. */
 export const AGENT_TIMEOUT_MS = 5000;
 /** The confirm window waits (1.5 s at a time, up to 4 times) for a reply being said or evaluated. */
+/** Live splits a sentence into utterances when its transcript stalls: two caller utterances this close are read together for the stop question. */
+const ASK_JOIN_MS = 3000;
 const CONFIRM_HOLD_MS = 1500;
 const MAX_CONFIRM_HOLDS = 4;
 /** Words of the confirming question heard back as the caller: refused as a reply if its speech began less than this after the clip ended. */
@@ -289,6 +291,7 @@ export class AgentSession {
   private readonly stopEvals = new Map<number, Promise<StopOutcome | null>>();
   /** The voice is being kept quiet around a confirming question until this time (server ms). */
   private silenceUntil = 0;
+  private prevUtt: { text: string; doneAt: number } | null = null;
   /** True while the opening of a session that began with compressions running is applied: its spoken lines are dropped. */
   private quiet = false;
   private silenced = false;
@@ -1142,11 +1145,13 @@ export class AgentSession {
     // The confirming question's own words heard back are never a reply, whatever the estimated timing.
     const echoOfQuestion = this.echoesOpenQuestion(u.text);
     this.lastUtt = { text: u.text, at: u.at, seq: cur.seq, versionAtNote: cur.versionAtNote, fromCaller: !echo && !echoOfQuestion, ...(echoOfQuestion ? { echoOfQuestion: true } : {}), ...(u.lastEventId ? { eventId: u.lastEventId } : {}) };
+    this.d.trace?.({ t: this.d.now(), type: 'server.utterance', text: u.text.slice(0, 120), fromCaller: !echo && !echoOfQuestion, echo, echoOfQuestion, phase: this.agent.coach.phase });
     this.persist({ kind: 'utterance', text: u.text.slice(0, 500), lang: this.lang, source: 'voice', intent: null }, this.d.now());
     this.fallbackArgs.set(cur.seq, { text: u.text, echo });
     if (this.fallbackArgs.size > 50) this.fallbackArgs.delete(this.fallbackArgs.keys().next().value!);
     this.armFallback(cur.seq);
     this.serverTurn(this.lastUtt!);
+    this.prevUtt = this.lastUtt!.fromCaller ? { text: u.text, doneAt: this.d.now() } : null;
   }
 
   /**
@@ -1629,9 +1634,12 @@ export class AgentSession {
    * the played question, a clear yes that names the thing, and everything else the gate asks for.
    */
   private serverAsk(u: NonNullable<AgentSession['lastUtt']>): void {
-    if (this.transport || isHedged(u.text)) return; // on a phone call a voice stop cannot count as played: the screen's question and buttons apply
-    
-    const intent = matchIntent(u.text, this.lang)?.intent;
+    if (this.transport) return; // on a phone call a voice stop cannot count as played: the screen's question and buttons apply
+    const prev = this.prevUtt;
+    const joined = prev && this.d.now() - prev.doneAt <= ASK_JOIN_MS ? `${prev.text} ${u.text}` : null;
+    const heard = matchIntent(u.text, this.lang) ? u.text : joined && matchIntent(joined, this.lang) ? joined : u.text;
+    if (isHedged(heard) || (joined !== null && isHedged(joined))) return;
+    const intent = matchIntent(heard, this.lang)?.intent;
     const kind: StopKind | null = intent === 'BREATHING' ? 'breathing' : intent === 'AMBULANCE' ? 'crew' : null;
     if (!kind) return;
     const out = this.serverTool({ tool: 'ask_stop_confirmation', kind }, 'server check: the caller said ' + (kind === 'breathing' ? 'they are breathing' : 'the crew is here') + ', confirming question asked, compressions continue');

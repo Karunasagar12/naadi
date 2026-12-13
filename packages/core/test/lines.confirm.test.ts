@@ -49,13 +49,13 @@ describe('ASK_STOP_* (the agent coach asks short)', () => {
     return qw.filter((x) => heard.has(x)).length / qw.length;
   };
   const SHORT = {
-    en: { b: 'breathing normally', a: 'the ambulance is here' },
+    en: { b: 'breathing normally', a: 'ambulance is here' },
     hi: { b: 'साँस ले रहे हैं', a: 'एम्बुलेंस आ गई' },
   } as const;
   const REPLIES = {
     en: {
       b: ['Yes he is breathing normally', 'Yes, she is breathing normally now', 'Yes they are breathing normally', 'breathing normally', "Yes he's breathing normally", 'Yes breathing normally now'],
-      a: ['Yes the ambulance is here', 'The ambulance is here', 'Yes, the ambulance team is here, they have taken over', 'ambulance is here now'],
+      a: ['Yes the ambulance is here', 'The ambulance is here', 'Yes, the ambulance team is here, they have taken over', 'ambulance is here now', 'The ambulance crew is here', 'Yes the ambulance has arrived'],
     },
     hi: {
       b: ['हाँ, वे साँस ले रहे हैं', 'हाँ साँस ले रहे हैं', 'साँस ले रहे हैं', 'हाँ वे ठीक से साँस ले रहे हैं', 'जी हाँ, पापा साँस ले रहे हैं'],

@@ -23,8 +23,8 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     SCARED: "You're doing the right thing. Pushing hard can't make this worse. Keep going with the beat.",
     CONFIRM_BREATHING: "Keep pushing. Are they breathing normally now? If they are, say breathing normally. If not, keep going.",
     CONFIRM_AMBULANCE: "Keep pushing. Has the ambulance team taken over? If they have, say the ambulance is here. Until then, keep going.",
-    ASK_STOP_BREATHING: "Keep pushing. If breathing is back to normal, say: breathing normally.",
-    ASK_STOP_CREW: "Keep pushing. If the crew has arrived, say: the ambulance is here.",
+    ASK_STOP_BREATHING: "Keep pushing. Normal breathing? Say: breathing normally.",
+    ASK_STOP_CREW: "Keep pushing. Has help arrived? Say: ambulance is here.",
     KEEP_GOING: 'Okay. Keep pushing with the beat.',
     RECOVERY:
       'Stop pushing. Turn them on their side and keep watching their breathing. If they stop breathing, say not breathing.',
@@ -56,7 +56,7 @@ export const LINES: Record<Lang, Record<LineId, string>> = {
     SCARED: 'आप सही कर रहे हैं। ज़ोर से दबाने से कुछ बिगड़ेगा नहीं। बीट के साथ करते रहिए।',
     CONFIRM_BREATHING: "दबाते रहिए। क्या अब वे ठीक से साँस ले रहे हैं? अगर हाँ, तो कहिए, साँस ले रहे हैं। नहीं तो दबाते रहिए।",
     CONFIRM_AMBULANCE: "दबाते रहिए। क्या एम्बुलेंस टीम ने संभाल लिया है? अगर हाँ, तो कहिए, एम्बुलेंस आ गई। तब तक दबाते रहिए।",
-    ASK_STOP_BREATHING: "दबाते रहिए। अगर साँस ठीक चल रही हो, तो कहिए: साँस ले रहे हैं।",
+    ASK_STOP_BREATHING: "दबाते रहिए। क्या अब साँस ठीक चल रही है? हाँ तो कहिए: साँस ले रहे हैं।",
     ASK_STOP_CREW: "दबाते रहिए। अगर बचाव दल पहुँच गया है, तो कहिए: एम्बुलेंस आ गई।",
     KEEP_GOING: 'ठीक है। बीट के साथ दबाते रहिए।',
     RECOVERY:

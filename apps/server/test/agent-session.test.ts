@@ -1569,7 +1569,7 @@ describe('stop version when the delegation predates the reply', () => {
       fake.decisions.length = 0;
       fake.decisions.push({ name: 'reply', choice: 'clear_yes', confidence: 0.97 });
       clock.advance(1700); // the delta arrives 1.7 s after the clip ended: estimated start 0.8 s after it
-      await say('the ambulance is here');
+      await say('ambulance is here'); // the tail of the question ("Say: ambulance is here")
       await flush();
       expect((s as any).lastUtt.fromCaller).toBe(false);
       expect(lastState().phase).not.toBe('HANDOVER');
@@ -1598,7 +1598,7 @@ describe('stop version when the delegation predates the reply', () => {
       // The mic heard the clip's last words 400 ms before it ended; the transcript only arrives 2.4 s after it ended.
       const startMs = endedAt - 400 - T0 - 300;
       clock.advance(2400);
-      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' the ambulance is here', start_ms: startMs, end_ms: startMs + 200, event_id: `t${++dn}` });
+      fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ' ambulance is here', start_ms: startMs, end_ms: startMs + 200, event_id: `t${++dn}` });
       clock.advance(1500);
       await flush();
       expect((s as any).lastUtt.at).toBeLessThan(endedAt);
@@ -1861,7 +1861,7 @@ describe('stop version when the delegation predates the reply', () => {
       // Spoken while the question played; the transcript has no start_ms/end_ms and arrives 2.5 s after the clip ended,
       // so "arrival minus 900 ms" would land 1.6 s after it.
       clock.advance(2500);
-      for (const w of ['the', 'ambulance', 'is', 'here']) {
+      for (const w of ['ambulance', 'is', 'here']) {
         fake.sideband.emit({ type: 'session.input_transcript.delta', delta: ` ${w}`, event_id: `n${++dn}` });
         clock.advance(100);
       }
@@ -2045,6 +2045,31 @@ describe('coach polish: faster stop, Start tap, voice back after a stop', () => 
       voice('he is breathing now');
       await say('he is breathing now');
       expect(ledgerTools()).not.toContain('ask_stop_confirmation:ok');
+    });
+
+    it('Live often splits a sentence into two utterances ("he is" ... "breathing now"): the two are read together if they are close', async () => {
+      await toCpr();
+      await say('he is');
+      clock.advance(1400);
+      await say('breathing now');
+      expect(lastState().phase).toBe('CONFIRM_BREATHING');
+      expect(of('play').at(-1)!.data.line).toBe('ASK_STOP_BREATHING');
+    });
+
+    it('two fragments far apart are not joined', async () => {
+      await toCpr();
+      await say('he is');
+      clock.advance(6000);
+      await say('breathing now');
+      expect(lastState().phase).toBe('CPR');
+    });
+
+    it('a hedge in the first fragment still counts ("i think he is" ... "breathing now")', async () => {
+      await toCpr();
+      await say('i think he is');
+      clock.advance(1000);
+      await say('breathing now');
+      expect(lastState().phase).toBe('CPR');
     });
 
     it('the whole path: question, played, a clear yes: the gate accepts, RECOVERY', async () => {

@@ -54,6 +54,6 @@ New on 12 Dec (issue #36): four more on-screen labels in `apps/web/src/lib/coach
 The recorded count words (en "one two three four", hi "एक दो तीन चार") are spoken by the same ElevenLabs voices the server uses for each language (en Alisha, hi Devi). The Hindi words have not been heard by a native speaker.
 
 New on 13 Dec (branch coach-polish): two shorter stop questions for the agent coach, `ASK_STOP_BREATHING` and `ASK_STOP_CREW`, in `packages/core/src/lines.ts`. They are written in English and Hindi only; the Hindi has not been heard by a native speaker. The other six languages carry the same text as `CONFIRM_BREATHING` and `CONFIRM_AMBULANCE` for now (the agent coach serves en and hi only), so nothing new is unreviewed there. The old `CONFIRM_*` lines are unchanged and still used by the old coach.
-- en breathing: "Keep pushing. If breathing is back to normal, say: breathing normally." en crew: "Keep pushing. If the crew has arrived, say: the ambulance is here."
-- hi breathing: "दबाते रहिए। अगर साँस ठीक चल रही हो, तो कहिए: साँस ले रहे हैं।" hi crew: "दबाते रहिए। अगर बचाव दल पहुँच गया है, तो कहिए: एम्बुलेंस आ गई।"
+- en breathing: "Keep pushing. Normal breathing? Say: breathing normally." en crew: "Keep pushing. Has help arrived? Say: ambulance is here."
+- hi breathing: "दबाते रहिए। क्या अब साँस ठीक चल रही है? हाँ तो कहिए: साँस ले रहे हैं।" hi crew: "दबाते रहिए। अगर बचाव दल पहुँच गया है, तो कहिए: एम्बुलेंस आ गई।"
 - Each still asks for the words the gate needs (a reply must name breathing or the ambulance), and a natural reply stays under the server's echo bar (checked in `packages/core/test/lines.confirm.test.ts`). They are voiced on first use only; the voice cache is not warmed.
