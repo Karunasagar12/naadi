@@ -22,6 +22,12 @@ export const LINES = {
     pizza: 'Hi, is this the pizza place?',
     crewHere: 'The ambulance crew is here.',
     yesCrew: 'Yes, the ambulance is here.',
+    // coach-test-fixes (report scenarios S10 and S03)
+    coughed: 'He is coughing, and he just moved his arm.',
+    eyesOpen: 'His eyes are open, I think he is breathing.',
+    alone: 'I am alone here, there is no one else.',
+    noAed: 'There is no AED nearby.',
+    how108: 'How do I call 108 on my phone?',
   },
   hi: {
     collapse: 'हेलो? मेरे पिताजी गिर गए हैं। वो जवाब नहीं दे रहे और साँस नहीं ले रहे।',

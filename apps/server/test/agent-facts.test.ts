@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_108_AFTER_SECS, SWAP_AFTER_SECS, SWAP_EVERY_MS, dueFlowAction, emptyFacts, noteCallerWords } from '../src/agent/session-facts.js';
+import { ASK_108_AFTER_SECS, SWAP_AFTER_SECS, SWAP_EVERY_MS, dueFlowAction, emptyFacts, noteCallerWords, signOfLife } from '../src/agent/session-facts.js';
 
 const say = (t: string, f = emptyFacts()) => noteCallerWords(f, t, 'en');
 const base = { cprSecs: 0, asked108: false, lastSwapAskAt: null, now: 1_000_000, quiet: true };
@@ -51,4 +51,66 @@ describe('what the coach raises by itself', () => {
   it('says nothing while the voice is busy', () => {
     expect(dueFlowAction(emptyFacts(), { ...base, cprSecs: 300, quiet: false })).toBeNull();
   });
+});
+
+describe('"no AED" is never "AED here"', () => {
+  const aed = (t: string) => noteCallerWords(emptyFacts(), t, 'en').aedMentioned;
+  it.each([
+    'the AED is here',
+    'someone brought an AED',
+    'we have an AED',
+    'there is an AED right here',
+    'AED hai',
+    'एईडी है',
+    'एईडी आ गया',
+    'AED aa gaya',
+  ])('is here: %s', (t) => expect(aed(t)).toBe(true));
+  it.each([
+    'no AED nearby',
+    'there is no AED here',
+    "we don't have an AED",
+    'we do not have a defibrillator',
+    "I can't find an AED",
+    'without an AED',
+    'AED nahi hai',
+    'AED nahin hai',
+    'एईडी नहीं है',
+    'हमारे पास एईडी नहीं है',
+    'where is the AED?',
+    'should I use the AED',
+    'is there an AED nearby?',
+    'AED kahan hai',
+    'the AED',
+  ])('is not recorded: %s', (t) => expect(aed(t)).toBe(false));
+});
+
+describe('signs of life while pushing', () => {
+  it.each([
+    'he is coughing',
+    'he coughed and moved his arm',
+    "he's moving",
+    'he moved his hand',
+    'his eyes are open',
+    'he opened his eyes',
+    'breathing I think',
+    'he is breathing i think',
+    'वो खांस रहा है',
+    'उसका हाथ हिला',
+    'उसने आँखें खोल दीं',
+    'आंखें खुल गईं',
+    'saans le raha hai shayad',
+    'wo khaans raha hai',
+  ])('is one: %s', (t) => expect(signOfLife(t)).toBe(true));
+  it.each([
+    'he is not moving',
+    'no cough',
+    "he isn't moving at all",
+    'his eyes are closed',
+    'he is not breathing',
+    'should I move him',
+    'is he moving?',
+    'वो नहीं हिल रहा',
+    'आँखें नहीं खुल रहीं',
+    'keep going what do I do',
+  ])('is not one: %s', (t) => expect(signOfLife(t)).toBe(false));
 });
