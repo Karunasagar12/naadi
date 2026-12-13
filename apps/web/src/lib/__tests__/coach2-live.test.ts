@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, withTimeout } from '../coach2-live';
+import { actionsFor, createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, leashTokenOf, liveRoute, Outbox, reduceView, runStart, screenFor, startedView, withTimeout } from '../coach2-live';
 import type { AgentConnection, AgentStreamEvent } from '../agent-client';
 
 const st = (step: string, counting = false, version = 1, cprMs = 0): AgentStreamEvent =>
@@ -221,5 +221,78 @@ describe('withTimeout', () => {
     await vi.advanceTimersByTimeAsync(4001);
     expect(await p).toBe(0);
     vi.useRealTimers();
+  });
+});
+
+describe('Start tapped: the count and the first instruction begin before Live connects', () => {
+  it('startedView: the push screen with the count running from the tap, marked as local', () => {
+    const v = startedView(initialView, 5000);
+    expect(v).toMatchObject({ step: 'push', counting: true, cprMs: 0, cprAt: 5000, localStart: true });
+  });
+  it('the server\'s first states while it is still at the opening do not take the count away', () => {
+    let v = startedView(initialView, 0);
+    v = reduceView(v, st('start', false, 1), 10);
+    expect(v).toMatchObject({ step: 'push', counting: true });
+    v = reduceView(v, st('shout', false, 2), 20);
+    expect(v).toMatchObject({ step: 'push', counting: true });
+  });
+  it('the first state that counts replaces the local one: the server\'s clock from then on', () => {
+    let v = startedView(initialView, 0);
+    v = reduceView(v, st('push', true, 3, 1200), 2000);
+    expect(v).toMatchObject({ step: 'push', counting: true, cprMs: 1200, cprAt: 2000, localStart: false });
+    // and from then on a state that stops the count is believed
+    v = reduceView(v, st('recovery', false, 4), 3000);
+    expect(v).toMatchObject({ step: 'recovery', counting: false });
+  });
+  it('a stop shown by the server (recovery, handover) is never ignored, even before a counting state', () => {
+    let v = startedView(initialView, 0);
+    v = reduceView(v, st('recovery', false, 7), 100);
+    expect(v).toMatchObject({ step: 'recovery', counting: false, localStart: false });
+  });
+  it('the local count has the same stay-on-screen rule as a server count if the session ends', () => {
+    const v = reduceView(startedView(initialView, 0), { event: 'ended', data: { reason: 'x' } }, 1);
+    expect(endedAction(v)).toBe('stay');
+  });
+  it('a button before the server is there acts on the local count', () => {
+    const v = degradedButton(startedView(initialView, 0), 'breathing');
+    expect(v).toMatchObject({ counting: false, step: 'recovery' });
+  });
+  it('without a local start nothing changes', () => {
+    expect(initialView.localStart).toBe(false);
+    const v = reduceView(initialView, st('shout', false, 1), 0);
+    expect(v).toMatchObject({ step: 'shout', counting: false });
+  });
+});
+
+describe('runStart when the count already runs', () => {
+  const track = { stopped: false, stop() { this.stopped = true; } };
+  const mk = () => ({
+    mic: Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
+    createIncident: vi.fn(async () => ({ id: 'i', token: 't', leashToken: 'l' })),
+    connect: vi.fn(async (): Promise<AgentConnection> => { throw new Error('agent_unavailable'); }),
+    isDisposed: () => false,
+    onConnected: vi.fn(),
+    onFallback: vi.fn(),
+    onCarryOn: vi.fn(),
+  });
+  it('if the agent never connects the count carries on: no navigation away, the mic is released', async () => {
+    track.stopped = false;
+    const d = { ...mk(), countRuns: () => true };
+    await runStart(d);
+    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
+    expect(d.onFallback).not.toHaveBeenCalled();
+    expect(track.stopped).toBe(true);
+  });
+  it('a failed incident does the same', async () => {
+    const d = { ...mk(), createIncident: vi.fn(async () => { throw new Error('net'); }), countRuns: () => true };
+    await runStart(d);
+    expect(d.onCarryOn).toHaveBeenCalledTimes(1);
+    expect(d.onFallback).not.toHaveBeenCalled();
+  });
+  it('with no count running the old fallback is used', async () => {
+    const d = { ...mk(), countRuns: () => false };
+    await runStart(d);
+    expect(d.onFallback).toHaveBeenCalledTimes(1);
+    expect(d.onCarryOn).not.toHaveBeenCalled();
   });
 });

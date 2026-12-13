@@ -26,7 +26,7 @@ export interface AgentRouteCtx {
   address: (req: FastifyRequest) => string;
 }
 
-const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']) });
+const SessionBodyZ = z.object({ sdp: z.string().min(1).max(60_000), lang: z.enum(['en', 'hi']), cprRunning: z.boolean().optional() });
 const PlayedZ = z.object({ confirmationId: z.number().int().nonnegative() });
 const ClipEndedZ = z.object({ line: z.enum(LINE_IDS as [LineId, ...LineId[]]) });
 const ButtonZ = z.object({ action: z.enum(['breathing', 'crew', 'not_breathing', 'ready', 'resume', 'reset']) });
@@ -188,7 +188,7 @@ export function registerAgentRoutes(ctx: AgentRouteCtx): { closeAll(): void; ava
     hub.session = session;
     hub.addr = addr;
     try {
-      return reply.code(201).send({ sdp: await session.start(body.data.sdp) });
+      return reply.code(201).send({ sdp: await session.start(body.data.sdp, { cprRunning: body.data.cprRunning === true }) });
     } catch {
       session.close('start_failed');
       hub.session = null;

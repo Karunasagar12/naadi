@@ -207,6 +207,40 @@ describe('connectAgent', () => {
     expect(audioEl.muted).toBe(false);
   });
 
+  it('unmute releases the mute at once (an accepted stop), and a later mute works again', async () => {
+    const { deps, streams, audioEl } = setup();
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    streams[0]!.emit('mute', { ms: 9000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(audioEl.muted).toBe(true);
+    streams[0]!.emit('unmute', {});
+    expect(audioEl.muted).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(audioEl.muted).toBe(false);
+    streams[0]!.emit('mute', { ms: 1000 });
+    expect(audioEl.muted).toBe(true);
+  });
+
+  it('unmute is passed on to the screen like the other events', async () => {
+    const { deps, streams, events } = setup();
+    const p = connectAgent(deps);
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    streams[0]!.emit('unmute', {});
+    expect(events).toEqual([{ event: 'unmute', data: {} }]);
+  });
+
+  it('cprRunning is sent with the offer only when asked for (the phone already started the count)', async () => {
+    const a = setup();
+    const pa = connectAgent({ ...a.deps, cprRunning: true });
+    await vi.advanceTimersByTimeAsync(20);
+    await pa;
+    const [, init] = a.fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/session'))!;
+    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ lang: 'en', cprRunning: true });
+  });
+
   it('played, clipEnded and button post to the contract endpoints with the token', async () => {
     const { deps, fetchMock } = setup();
     const p = connectAgent(deps);
@@ -519,7 +553,7 @@ describe('connectAgent: resilience', () => {
   });
   it('uses a shared muter when given one, so clips and server mutes have one owner', async () => {
     const x = setup();
-    const muter = { muteFor: vi.fn(), setClip: vi.fn(), dispose: vi.fn() };
+    const muter = { muteFor: vi.fn(), setClip: vi.fn(), release: vi.fn(), dispose: vi.fn() };
     const p = connectAgent({ ...x.deps, muter });
     await vi.advanceTimersByTimeAsync(20);
     const conn = await p;

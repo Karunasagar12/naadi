@@ -16,6 +16,8 @@ export type AgentStreamEvent =
   | { event: 'state'; data: { phase: Phase; step: AgentStep; counting: boolean; version: number; cprMs: number } }
   | { event: 'play'; data: { line: LineId; lang: Lang; confirmationId?: number } }
   | { event: 'mute'; data: { ms: number } }
+  /** The server accepted a stop: the voice may speak again at once (the mute window is released). */
+  | { event: 'unmute'; data: Record<string, never> }
   | { event: 'listening'; data: { status: 'on' | 'off' | 'agent_down' } }
   | { event: 'ledger'; data: LedgerEntry & { summary: string } }
   | { event: 'ended'; data: { reason: string } };
@@ -23,7 +25,7 @@ export type AgentStreamEvent =
 /** What `onEvent` receives: the server's events plus one the client adds when a stream (re)connects. */
 export type ClientEvent = AgentStreamEvent | { event: 'stream_open' };
 
-const EVENT_NAMES = new Set(['state', 'play', 'mute', 'listening', 'ledger', 'ended']);
+const EVENT_NAMES = new Set(['state', 'play', 'mute', 'unmute', 'listening', 'ledger', 'ended']);
 
 export type AgentFailure = 'agent_unavailable' | 'session_live' | 'mic_denied' | 'connect_failed';
 
@@ -70,6 +72,8 @@ export interface ConnectDeps {
   onButtonFailed?: (action: AgentAction) => void;
   /** The single owner of the Live element's `muted`. Pass the same one to the clip player. */
   muter?: MuterLike;
+  /** The phone already began the count and the first instruction (Start was tapped): the server starts with compressions running. */
+  cprRunning?: boolean;
 }
 
 const ICE_TIMEOUT_MS = 10_000;
@@ -248,7 +252,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     const res = await d.fetch(`${base}/session`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang }),
+      body: JSON.stringify({ sdp: pc.localDescription?.sdp ?? '', lang: d.lang, ...(d.cprRunning ? { cprRunning: true } : {}) }),
     });
     if (res.status === 409) throw new AgentConnectError('session_live');
     if (!res.ok) throw new AgentConnectError(res.status === 503 ? 'agent_unavailable' : 'connect_failed');
@@ -274,6 +278,7 @@ export async function connectAgent(d: ConnectDeps): Promise<AgentConnection> {
     }
     const ev = { event: name, data: parsed } as AgentStreamEvent;
     if (ev.event === 'mute' && typeof ev.data?.ms === 'number') muteVoice(ev.data.ms); // at once, before any screen work
+    if (ev.event === 'unmute') muter.release();
     d.onEvent(ev);
     },
     {

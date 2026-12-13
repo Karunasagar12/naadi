@@ -11,7 +11,7 @@ import { countAt, formatElapsed, type CountState } from '../../lib/coach2-count'
 import { CountClipScheduler, CountDriver, isClipLang, loadCountClips, type CountCtx } from '../../lib/coach2-count-clips';
 import { readCountAloud, writeCountAloud } from '../../lib/coach2-prefs';
 import { loadHandoverSummary, type SummaryResult } from '../../lib/coach2-handover';
-import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, type LiveView } from '../../lib/coach2-live';
+import { createPracticeIncident, degradedButton, endedAction, fallbackPath, initialView, Outbox, reduceView, runStart, startedView, type LiveView } from '../../lib/coach2-live';
 import { Coach2View, type Status } from './Coach2View';
 
 /**
@@ -128,6 +128,9 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
     muterRef.current = muter;
     clipRef.current = clips;
     void wake.start();
+    // The count and the first instruction begin now, inside the tap, before Live has connected. The spoken count only: no tick, no pulse.
+    setView((v) => startedView(v, performance.now()));
+    void clips.play({ line: 'START', lang });
     void runStart({
       mic,
       createIncident: () => createPracticeIncident(timedFetch, lang),
@@ -144,9 +147,16 @@ export default function Coach2Live({ lang, theme }: { lang: Lang; theme: string 
           EventSource: (url, init, on, hooks) => fetchSseStream(url, init, on, hooks),
           onAudioBlocked: () => resume.markBlocked(),
           muter,
+          cprRunning: true,
           onButtonFailed: (a) => setView((v) => degradedButton(v, a)),
         }),
       isDisposed: () => disposed.current,
+      countRuns: () => viewRef.current.counting,
+      onCarryOn: () => {
+        // The agent never connected: the count, the buttons and this screen carry on locally (nobody is sent back to the start).
+        setConnecting(false);
+        setView((v) => ({ ...v, ended: true, localStart: false }));
+      },
       onConnected: (conn, inc) => {
         connRef.current = conn;
         outbox.current.attach(conn);
