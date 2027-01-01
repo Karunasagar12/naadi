@@ -23,6 +23,7 @@
       "Bash(git fetch*)", "Bash(git pull*)", "Bash(git add*)", "Bash(git commit*)",
       "Bash(git switch*)", "Bash(git checkout*)", "Bash(git branch*)", "Bash(git revert*)",
       "Bash(git push origin*)", "Bash(git push -u origin*)",
+      "Bash(railway *)", "Bash(npx railway*)",
       "Bash(gh pr *)", "Bash(gh issue *)", "Bash(gh run *)", "Bash(gh label *)",
       "Bash(curl -s*)", "Bash(orca *)", "Bash(orca-ide *)"
     ],
@@ -32,7 +33,6 @@
       "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push origin --force*)",
       "Bash(git push origin +*)", "Bash(git reset --hard origin*)",
       "Bash(git filter-branch*)", "Bash(git filter-repo*)",
-      "Bash(railway *)", "Bash(npx railway*)",
       "Bash(gh repo delete*)", "Bash(gh repo edit*)",
       "Bash(rm -rf /*)", "Bash(rm -rf ~*)"
     ]
